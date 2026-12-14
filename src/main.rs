@@ -85,6 +85,7 @@ struct Meetlog {
     live: bool,
     started: Option<Instant>,
     tab: Tab,
+    renaming: bool,
 }
 
 fn clock(seconds: f64) -> String {
@@ -116,8 +117,9 @@ fn title_of(entry: &session::Entry) -> String {
 }
 
 fn level_bar(level: f32, cx: &mut Context<Meetlog>) -> impl IntoElement {
+    let width = 140.;
     div()
-        .w(px(64.))
+        .w(px(width))
         .h(px(6.))
         .rounded_full()
         .bg(cx.theme().muted)
@@ -126,7 +128,7 @@ fn level_bar(level: f32, cx: &mut Context<Meetlog>) -> impl IntoElement {
                 .h_full()
                 .rounded_full()
                 .bg(cx.theme().primary)
-                .w(px(64. * level.clamp(0.0, 1.0))),
+                .w(px(width * level.clamp(0.0, 1.0))),
         )
 }
 
@@ -177,6 +179,7 @@ impl Meetlog {
             live: false,
             started: None,
             tab: Tab::Transcript,
+            renaming: false,
         };
         match std::env::var("MEETLOG_VIEW").as_deref() {
             Ok("settings") => this.route = Route::Settings,
@@ -240,6 +243,7 @@ impl Meetlog {
             meeting: meeting::read(&entry.path).unwrap_or_default(),
         });
         self.tab = Tab::Transcript;
+        self.renaming = false;
         self.route = Route::Meeting(entry.path);
         self.live = false;
         cx.notify();
@@ -301,6 +305,7 @@ impl Meetlog {
         self.handle = Some(handle);
         self.meter(cx);
         self.notice = None;
+        self.renaming = false;
         self.session = Some(session);
         self.lines.clear();
         self.viewing = None;
@@ -334,6 +339,7 @@ impl Meetlog {
             self.route = Route::Meeting(path);
             self.viewing = Some(Open { meeting });
             self.tab = Tab::Summary;
+            self.renaming = false;
         }
         cx.notify();
     }
@@ -511,22 +517,41 @@ impl Meetlog {
             .label("Stop")
             .on_click(cx.listener(|this, _, window, cx| this.stop(window, cx)));
 
+        let top = div()
+            .v_flex()
+            .gap_4()
+            .w_full()
+            .child(page_heading("Recording", file, stop, cx))
+            .child(divider(cx));
+
         centered(
             column()
                 .children(self.notice_view(cx))
-                .child(page_heading("Recording", file, stop, cx))
+                .child(top)
                 .child(
                     div()
                         .h_flex()
-                        .items_center()
-                        .gap_4()
+                        .items_end()
+                        .gap_6()
                         .w_full()
                         .child(
                             Label::new(clock(elapsed))
                                 .text_3xl()
-                                .font_family(cx.theme().mono_font_family.clone()),
+                                .font_family(cx.theme().mono_font_family.clone())
+                                .font_weight(FontWeight::MEDIUM),
                         )
-                        .child(level_bar(self.level, cx)),
+                        .child(
+                            div()
+                                .v_flex()
+                                .gap_2()
+                                .pb(px(6.))
+                                .child(
+                                    Label::new("Microphone")
+                                        .text_xs()
+                                        .text_color(cx.theme().muted_foreground),
+                                )
+                                .child(level_bar(self.level, cx)),
+                        ),
                 )
                 .child(
                     div()
@@ -590,7 +615,7 @@ impl Meetlog {
                     )
                     .child(
                         Label::new("No recordings yet")
-                            .text_lg()
+                            .text_2xl()
                             .font_weight(FontWeight::SEMIBOLD),
                     )
                     .child(
@@ -659,7 +684,7 @@ impl Meetlog {
                             .min_w_0()
                             .child(
                                 Label::new(title_of(entry))
-                                    .text_sm()
+                                    .text_base()
                                     .font_weight(FontWeight::MEDIUM),
                             )
                             .child(
@@ -677,10 +702,17 @@ impl Meetlog {
             card(cx).overflow_hidden().child(list)
         };
 
+        let top = div()
+            .v_flex()
+            .gap_4()
+            .w_full()
+            .child(page_heading("Meetings", subtitle, action, cx))
+            .child(divider(cx));
+
         centered(
             column()
                 .children(self.notice_view(cx))
-                .child(page_heading("Meetings", subtitle, action, cx))
+                .child(top)
                 .child(
                     div()
                         .id("meetings-scroll")
@@ -763,8 +795,7 @@ impl Meetlog {
                                     .id(format!("summary-heading-{index}"))
                                     .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(cx.theme().muted_foreground)
-                                    .pt(px(6.)),
+                                    .pt(px(8.)),
                             );
                         } else {
                             rows = rows.child(
@@ -793,7 +824,6 @@ impl Meetlog {
         };
         let tabs = TabBar::new("meeting-tabs")
             .segmented()
-            .max_w(px(360.))
             .selected_index(match self.tab {
                 Tab::Transcript => 0,
                 Tab::Notes => 1,
@@ -815,69 +845,116 @@ impl Meetlog {
 
         let for_reveal = path.to_path_buf();
         let for_copy = path.to_path_buf();
+        let title_text = self
+            .sessions
+            .iter()
+            .find(|entry| entry.path == path)
+            .map(title_of)
+            .unwrap_or_else(|| "Meeting".to_string());
+        let title_row = if self.renaming {
+            div()
+                .h_flex()
+                .items_center()
+                .gap_3()
+                .w_full()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .children(self.title_input.as_ref().map(|input| {
+                            Input::new(input).aria_label("Meeting title")
+                        })),
+                )
+                .child(
+                    Button::new("rename-done")
+                        .compact()
+                        .label("Done")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.renaming = false;
+                            this.sessions = session::list();
+                            cx.notify();
+                        })),
+                )
+        } else {
+            div()
+                .h_flex()
+                .items_center()
+                .gap_3()
+                .w_full()
+                .child(
+                    div().flex_1().min_w_0().child(
+                        Label::new(title_text)
+                            .text_3xl()
+                            .font_weight(FontWeight::SEMIBOLD),
+                    ),
+                )
+                .child(
+                    Button::new("rename")
+                        .ghost()
+                        .compact()
+                        .label("Rename")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.renaming = true;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    Button::new("reveal")
+                        .ghost()
+                        .compact()
+                        .icon(IconName::FolderOpen)
+                        .label("Reveal")
+                        .on_click(move |_, _, _| {
+                            let _ = std::process::Command::new("open")
+                                .arg("-R")
+                                .arg(&for_reveal)
+                                .spawn();
+                        }),
+                )
+                .child(
+                    Button::new("copy")
+                        .ghost()
+                        .compact()
+                        .icon(IconName::Copy)
+                        .label("Copy")
+                        .on_click(move |_, _, _| {
+                            if let Ok(text) = std::fs::read_to_string(&for_copy) {
+                                if let Ok(mut child) = std::process::Command::new("pbcopy")
+                                    .stdin(std::process::Stdio::piped())
+                                    .spawn()
+                                {
+                                    use std::io::Write;
+                                    if let Some(stdin) = child.stdin.as_mut() {
+                                        let _ = stdin.write_all(text.as_bytes());
+                                    }
+                                }
+                            }
+                        }),
+                )
+        };
         let heading = div()
             .v_flex()
             .gap_2()
             .w_full()
-            .child(
-                div()
-                    .h_flex()
-                    .items_center()
-                    .gap_3()
-                    .w_full()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .children(self.title_input.as_ref().map(|input| {
-                                Input::new(input).aria_label("Meeting title")
-                            })),
-                    )
-                    .child(
-                        Button::new("reveal")
-                            .ghost()
-                            .compact()
-                            .icon(IconName::FolderOpen)
-                            .label("Reveal")
-                            .on_click(move |_, _, _| {
-                                let _ = std::process::Command::new("open")
-                                    .arg("-R")
-                                    .arg(&for_reveal)
-                                    .spawn();
-                            }),
-                    )
-                    .child(
-                        Button::new("copy")
-                            .ghost()
-                            .compact()
-                            .icon(IconName::Copy)
-                            .label("Copy")
-                            .on_click(move |_, _, _| {
-                                if let Ok(text) = std::fs::read_to_string(&for_copy) {
-                                    if let Ok(mut child) = std::process::Command::new("pbcopy")
-                                        .stdin(std::process::Stdio::piped())
-                                        .spawn()
-                                    {
-                                        use std::io::Write;
-                                        if let Some(stdin) = child.stdin.as_mut() {
-                                            let _ = stdin.write_all(text.as_bytes());
-                                        }
-                                    }
-                                }
-                            }),
-                    ),
-            )
+            .child(title_row)
             .child(
                 Label::new(subtitle)
                     .text_sm()
                     .text_color(cx.theme().muted_foreground),
             );
 
+        let top = div()
+            .v_flex()
+            .gap_4()
+            .w_full()
+            .child(heading)
+            .child(divider(cx))
+            .child(div().h_flex().w_full().child(tabs));
+
         centered(
             column()
                 .children(self.notice_view(cx))
-                .child(heading)
-                .child(tabs)
+                .child(top)
                 .child(
                     div()
                         .id("meeting-body")
@@ -896,7 +973,7 @@ impl Meetlog {
 
         let transcription = card(cx).p_5().gap_2().child(
             Label::new("Transcription")
-                .text_base()
+                .text_lg()
                 .font_weight(FontWeight::SEMIBOLD),
         )
         .child(
@@ -918,7 +995,7 @@ impl Meetlog {
 
         let storage = card(cx).p_5().gap_2().child(
             Label::new("Recordings")
-                .text_base()
+                .text_lg()
                 .font_weight(FontWeight::SEMIBOLD),
         )
         .child(
@@ -957,15 +1034,22 @@ impl Meetlog {
                 ),
         );
 
+        let top = div()
+            .v_flex()
+            .gap_4()
+            .w_full()
+            .child(page_heading(
+                "Settings",
+                "Endpoint and where recordings are kept.",
+                div(),
+                cx,
+            ))
+            .child(divider(cx));
+
         centered(
             column()
                 .children(self.notice_view(cx))
-                .child(page_heading(
-                    "Settings",
-                    "Endpoint and where recordings are kept.",
-                    div(),
-                    cx,
-                ))
+                .child(top)
                 .child(
                     div()
                         .id("settings-scroll")
@@ -992,15 +1076,19 @@ fn card(cx: &mut Context<Meetlog>) -> Div {
         .bg(cx.theme().background)
 }
 
+fn divider(cx: &mut Context<Meetlog>) -> Div {
+    div().w_full().h(px(1.)).bg(cx.theme().border)
+}
+
 fn column() -> Div {
     div()
         .v_flex()
-        .gap_6()
+        .gap_5()
         .w_full()
         .max_w(px(760.))
         .h_full()
         .min_h_0()
-        .px(px(32.))
+        .px(px(36.))
         .py(px(32.))
 }
 
@@ -1034,7 +1122,7 @@ fn page_heading(
                 .min_w_0()
                 .child(
                     Label::new(title)
-                        .text_2xl()
+                        .text_3xl()
                         .font_weight(FontWeight::SEMIBOLD),
                 )
                 .child(
@@ -1136,7 +1224,7 @@ fn line_row(
             div().flex_1().min_w_0().child(
                 Label::new(text.to_string())
                     .text_base()
-                    .line_height(rems(1.45)),
+                    .line_height(rems(1.5)),
             ),
         )
 }
@@ -1161,7 +1249,7 @@ fn note_row(id: String, at: f64, text: &str, cx: &mut Context<Meetlog>) -> impl 
             div().flex_1().min_w_0().child(
                 Label::new(text.to_string())
                     .text_base()
-                    .line_height(rems(1.45)),
+                    .line_height(rems(1.5)),
             ),
         )
 }
