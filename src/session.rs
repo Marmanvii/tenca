@@ -1,7 +1,7 @@
 //! One markdown file per listening session, flushed as lines arrive.
 
 use anyhow::Result;
-use std::fs::File;
+use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
@@ -102,7 +102,6 @@ pub fn read_lines(path: &Path) -> Vec<String> {
 
 pub struct Session {
     path: PathBuf,
-    file: File,
     started: OffsetDateTime,
 }
 
@@ -142,7 +141,7 @@ impl Session {
         let mut file = File::create(&path)?;
         writeln!(
             file,
-            "---\ntitle: Meeting {:02}:{:02}\nstarted: {:04}-{:02}-{:02} {:02}:{:02}\n---\n",
+            "---\ntitle: Meeting {:02}:{:02}\nstarted: {:04}-{:02}-{:02} {:02}:{:02}\n---\n\n## Notes\n\n## Transcript",
             started.hour(),
             started.minute(),
             started.year(),
@@ -151,11 +150,7 @@ impl Session {
             started.hour(),
             started.minute()
         )?;
-        Ok(Self {
-            path,
-            file,
-            started,
-        })
+        Ok(Self { path, started })
     }
 
     pub fn path(&self) -> &Path {
@@ -172,14 +167,17 @@ impl Session {
     pub fn append(&mut self, channel: usize, at: f64, text: &str) -> Result<()> {
         let who = if channel == 0 { "You" } else { "Them" };
         let wall = self.started + time::Duration::milliseconds((at * 1000.0) as i64);
+        // Open per line: adding a note rewrites the file, so a long-lived handle
+        // would keep writing at its old offset.
+        let mut file = OpenOptions::new().append(true).open(&self.path)?;
         writeln!(
-            self.file,
+            file,
             "**{who}** `{}` · {:02}:{:02} · {text}",
             clock(at),
             wall.hour(),
             wall.minute()
         )?;
-        self.file.flush()?;
+        file.flush()?;
         Ok(())
     }
 }
@@ -215,7 +213,7 @@ mod tests {
     }
 
     #[test]
-    fn writes_header_and_lines() {
+    fn writes_header_sections_and_lines() {
         let dir = std::env::temp_dir().join("meetlog-session-test");
         let _ = std::fs::remove_dir_all(&dir);
         let mut session = Session::create_in(dir.clone()).unwrap();
@@ -223,9 +221,27 @@ mod tests {
         session.append(1, 62.0, "Hello").unwrap();
         let text = std::fs::read_to_string(session.path()).unwrap();
         assert!(text.starts_with("---\ntitle: Meeting "));
+        assert!(text.contains("## Notes\n\n## Transcript"));
         assert!(text.contains("**You** `00:01`"));
         assert!(text.contains("**Them** `01:02`"));
         assert!(text.contains("Hola"));
         assert!(text.contains("Hello"));
+        let meeting = crate::meeting::read(session.path()).unwrap();
+        assert!(meeting.notes.is_empty());
+        assert_eq!(meeting.lines.len(), 2);
+    }
+
+    #[test]
+    fn transcript_lines_survive_a_note_rewrite() {
+        let dir = std::env::temp_dir().join("meetlog-session-notes-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut session = Session::create_in(dir).unwrap();
+        session.append(0, 1.0, "one").unwrap();
+        crate::meeting::add_note(session.path(), 2.0, "a note").unwrap();
+        session.append(1, 3.0, "two").unwrap();
+        let meeting = crate::meeting::read(session.path()).unwrap();
+        assert_eq!(meeting.lines.len(), 2);
+        assert_eq!(meeting.notes.len(), 1);
+        assert_eq!(meeting.lines[1].text, "two");
     }
 }

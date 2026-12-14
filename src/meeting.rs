@@ -188,6 +188,105 @@ pub fn transcript_line(line: &Line) -> String {
     format!("**{who}** `{}` · {}", clock(line.at), line.text)
 }
 
+
+/// Rewrite the Notes section in place, leaving front matter and other sections alone.
+pub fn write_notes(path: &Path, notes: &[Note]) -> Result<()> {
+    let text = std::fs::read_to_string(path).with_context(|| format!("read {path:?}"))?;
+    let lines: Vec<&str> = text.lines().collect();
+    let body = notes
+        .iter()
+        .map(note_line)
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let notes_start = lines.iter().position(|line| line.trim_end() == "## Notes");
+    let next_section = notes_start.and_then(|start| {
+        lines
+            .iter()
+            .enumerate()
+            .skip(start + 1)
+            .find(|(_, line)| line.trim_end().starts_with("## "))
+            .map(|(index, _)| index)
+    });
+
+    let mut out = String::with_capacity(text.len() + body.len());
+    match notes_start {
+        Some(start) => {
+            for line in &lines[..=start] {
+                out.push_str(line);
+                out.push('\n');
+            }
+            out.push('\n');
+            if !body.is_empty() {
+                out.push_str(&body);
+                out.push('\n');
+                out.push('\n');
+            }
+            if let Some(next) = next_section {
+                for line in &lines[next..] {
+                    out.push_str(line);
+                    out.push('\n');
+                }
+            }
+        }
+        None => match lines.iter().position(|line| line.trim_end() == "## Transcript") {
+            Some(transcript) => {
+                for line in &lines[..transcript] {
+                    out.push_str(line);
+                    out.push('\n');
+                }
+                out.push_str("## Notes\n\n");
+                if !body.is_empty() {
+                    out.push_str(&body);
+                    out.push('\n');
+                    out.push('\n');
+                }
+                for line in &lines[transcript..] {
+                    out.push_str(line);
+                    out.push('\n');
+                }
+            }
+            None => {
+                out.push_str(text.trim_end());
+                out.push_str("\n\n## Notes\n");
+                if !body.is_empty() {
+                    out.push('\n');
+                    out.push_str(&body);
+                    out.push('\n');
+                }
+            }
+        },
+    }
+    std::fs::write(path, out).with_context(|| format!("write {path:?}"))?;
+    Ok(())
+}
+
+pub fn add_note(path: &Path, at: f64, text: &str) -> Result<()> {
+    let mut notes = read(path)?.notes;
+    notes.push(Note {
+        at,
+        text: text.trim().to_string(),
+    });
+    notes.sort_by(|a, b| a.at.total_cmp(&b.at));
+    write_notes(path, &notes)
+}
+
+pub fn update_note(path: &Path, index: usize, text: &str) -> Result<()> {
+    let mut notes = read(path)?.notes;
+    if let Some(note) = notes.get_mut(index) {
+        note.text = text.trim().to_string();
+    }
+    write_notes(path, &notes)
+}
+
+pub fn remove_note(path: &Path, index: usize) -> Result<()> {
+    let mut notes = read(path)?.notes;
+    if index < notes.len() {
+        notes.remove(index);
+    }
+    write_notes(path, &notes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -258,4 +357,57 @@ mod tests {
             "- `12:47` decide"
         );
     }
+
+    #[test]
+    fn notes_can_be_added_edited_and_removed_without_touching_the_rest() {
+        let dir = std::env::temp_dir().join("meetlog-notes-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("note.md");
+        std::fs::write(
+            &path,
+            "---\ntitle: Notes test\nstarted: 2026-12-10 15:50\n---\n\n\
+             ## Notes\n\n## Transcript\n**You** `00:01` · 15:50 · hello\n\n\
+             ## Summary\nDone.\n",
+        )
+        .unwrap();
+
+        add_note(&path, 90.0, "second note").unwrap();
+        add_note(&path, 10.0, "first note").unwrap();
+        let meeting = read(&path).unwrap();
+        assert_eq!(meeting.notes.len(), 2);
+        assert_eq!(meeting.notes[0].text, "first note");
+        assert_eq!(meeting.notes[1].at, 90.0);
+        assert_eq!(meeting.lines.len(), 1);
+        assert_eq!(meeting.lines[0].text, "hello");
+        assert!(meeting.summary.unwrap().markdown.contains("Done."));
+        assert_eq!(meeting.title, "Notes test");
+
+        update_note(&path, 0, "edited note").unwrap();
+        assert_eq!(read(&path).unwrap().notes[0].text, "edited note");
+
+        remove_note(&path, 0).unwrap();
+        let meeting = read(&path).unwrap();
+        assert_eq!(meeting.notes.len(), 1);
+        assert_eq!(meeting.notes[0].text, "second note");
+        assert_eq!(meeting.lines.len(), 1);
+    }
+
+    #[test]
+    fn write_notes_adds_a_section_to_old_files() {
+        let dir = std::env::temp_dir().join("meetlog-notes-old-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("old.md");
+        std::fs::write(
+            &path,
+            "---\ntitle: Old\n---\n\n**You** `00:05` · hi\n",
+        )
+        .unwrap();
+        add_note(&path, 5.0, "a note").unwrap();
+        let meeting = read(&path).unwrap();
+        assert_eq!(meeting.notes.len(), 1);
+        assert_eq!(meeting.lines.len(), 1);
+    }
+
 }

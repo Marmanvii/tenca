@@ -17,7 +17,8 @@ next, system audio), sends it to `stt-bridge`, and keeps the transcript on disk.
 | Pre-flight | endpoint, screen recording and microphone checked before listening |
 | Titles and search | front matter per file, sidebar search over title and body |
 | Navigation | collapsible icon sidebar, Meetings, Meeting detail, Settings |
-| Meeting detail | Transcript, Notes and Summary tabs, read from the file |
+| Meeting detail | Transcript, Notes and Summary tabs; notes jump to their line, edit and delete |
+| Live notes | notes pane during recording, stamped with the elapsed time |
 | Live transcript (VAD windows) | works, one line per utterance |
 | Meeting title, search, export | not started |
 
@@ -26,9 +27,9 @@ next, system audio), sends it to `stt-bridge`, and keeps the transcript on disk.
 The app needs Screen Recording permission, not just the separate System Audio
 Recording grant, because ScreenCaptureKit builds its filter from a display. Run
 `./scripts/make-app.sh` and open `dist/Meetlog.app` so the permission attaches to
-Meetlog instead of the terminal. Run `./scripts/make-signing-identity.sh` once first:
-it installs a local signing certificate, and the permission grants then survive
-rebuilds instead of resetting on every ad hoc signature.
+Meetlog instead of the terminal. The bundle is signed ad hoc, so macOS may ask
+for the grant again after a rebuild. A trusted local certificate keeps the grants
+across rebuilds, but trusting it needs a keychain prompt.
 
 ```bash
 # engine (any model the bridge can load)
@@ -55,6 +56,7 @@ remote endpoint instead.
 3. **M3**: VAD-gated rolling windows for a live transcript.
 4. **M4**: titles, search, reveal and copy (done). No SQLite; files are the store.
 5. **M5**: `.app` packaging (done), single instance, updater (reuse the one in stt-bridge).
+6. **M6**: sectioned meeting files and live notes (done), summarizer next.
 
 Known gap: GPUI has no tray/menu-bar support (zed PR #44047 is closed, unmerged), so
 menu-bar presence needs an `NSStatusItem` beside it or a floating always-on-top bar.

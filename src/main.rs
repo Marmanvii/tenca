@@ -12,7 +12,7 @@ use gpui_kit::component::TitleBar;
 use gpui_kit::component::*;
 use gpui_kit::*;
 use meetlog::config::Config;
-use meetlog::meeting::{self, Meeting};
+use meetlog::meeting::{self, Meeting, Note};
 use meetlog::preflight;
 use meetlog::session::{self, Session};
 use meetlog::stream::{self, Handle, Line};
@@ -86,6 +86,11 @@ struct Meetlog {
     started: Option<Instant>,
     tab: Tab,
     renaming: bool,
+    note_input: Entity<InputState>,
+    notes: Vec<Note>,
+    transcript_scroll: ScrollHandle,
+    editing_note: Option<usize>,
+    note_edit: Option<Entity<InputState>>,
 }
 
 fn clock(seconds: f64) -> String {
@@ -141,7 +146,17 @@ impl Meetlog {
                 .placeholder("http://127.0.0.1:8477/v1")
         });
         let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+        let note_input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("Add a note and press Enter")
+        });
         let subscriptions = vec![
+            cx.subscribe_in(&note_input, window, {
+                move |this, _, event: &InputEvent, window, cx| {
+                    if let InputEvent::PressEnter { .. } = event {
+                        this.add_note(window, cx);
+                    }
+                }
+            }),
             cx.subscribe_in(&query, window, {
                 let query = query.clone();
                 move |this, _, event: &InputEvent, _window, cx| {
@@ -180,6 +195,11 @@ impl Meetlog {
             started: None,
             tab: Tab::Transcript,
             renaming: false,
+            note_input,
+            notes: Vec::new(),
+            transcript_scroll: ScrollHandle::new(),
+            editing_note: None,
+            note_edit: None,
         };
         match std::env::var("MEETLOG_VIEW").as_deref() {
             Ok("settings") => this.route = Route::Settings,
@@ -244,6 +264,9 @@ impl Meetlog {
         });
         self.tab = Tab::Transcript;
         self.renaming = false;
+        self.editing_note = None;
+        self.note_edit = None;
+        self.transcript_scroll = ScrollHandle::new();
         self.route = Route::Meeting(entry.path);
         self.live = false;
         cx.notify();
@@ -308,6 +331,10 @@ impl Meetlog {
         self.renaming = false;
         self.session = Some(session);
         self.lines.clear();
+        self.notes.clear();
+        self.editing_note = None;
+        self.note_edit = None;
+        self.transcript_scroll = ScrollHandle::new();
         self.viewing = None;
         self.title_input = None;
         self.live = true;
@@ -340,7 +367,85 @@ impl Meetlog {
             self.viewing = Some(Open { meeting });
             self.tab = Tab::Summary;
             self.renaming = false;
+            self.editing_note = None;
+            self.note_edit = None;
+            self.transcript_scroll = ScrollHandle::new();
         }
+        cx.notify();
+    }
+
+    fn add_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.note_input.read(cx).value().trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        let Some(session) = self.session.as_ref() else {
+            return;
+        };
+        let at = self
+            .started
+            .map(|started| started.elapsed().as_secs_f64())
+            .unwrap_or(0.0);
+        if let Err(err) = meeting::add_note(session.path(), at, &text) {
+            eprintln!("note: {err:#}");
+            return;
+        }
+        self.notes.push(Note { at, text });
+        self.note_input
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        cx.notify();
+    }
+
+    fn reload_meeting(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if let Some(open) = self.viewing.as_mut() {
+            open.meeting = meeting::read(path).unwrap_or_default();
+        }
+        self.sessions = session::list();
+        cx.notify();
+    }
+
+    fn save_note(&mut self, path: &Path, index: usize, cx: &mut Context<Self>) {
+        let Some(input) = self.note_edit.as_ref() else {
+            return;
+        };
+        let text = input.read(cx).value().trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        if let Err(err) = meeting::update_note(path, index, &text) {
+            eprintln!("note: {err:#}");
+            return;
+        }
+        self.editing_note = None;
+        self.note_edit = None;
+        self.reload_meeting(path, cx);
+    }
+
+    fn delete_note(&mut self, path: &Path, index: usize, cx: &mut Context<Self>) {
+        if let Err(err) = meeting::remove_note(path, index) {
+            eprintln!("note: {err:#}");
+            return;
+        }
+        self.editing_note = None;
+        self.note_edit = None;
+        self.reload_meeting(path, cx);
+    }
+
+    fn jump_to_note_time(&mut self, at: f64, cx: &mut Context<Self>) {
+        let Some(open) = self.viewing.as_ref() else {
+            return;
+        };
+        let Some(index) = open
+            .meeting
+            .lines
+            .iter()
+            .position(|line| line.at >= at)
+            .or_else(|| open.meeting.lines.len().checked_sub(1))
+        else {
+            return;
+        };
+        self.tab = Tab::Transcript;
+        self.transcript_scroll.scroll_to_item(index);
         cx.notify();
     }
 
@@ -493,20 +598,36 @@ impl Meetlog {
             .map(|session| format!("Writing {}", session.file_name()))
             .unwrap_or_default();
 
-        let mut rows = div().v_flex().gap_0();
+        let mut transcript_rows = div().v_flex().gap_0();
         if self.lines.is_empty() {
-            rows = rows.child(
+            transcript_rows = transcript_rows.child(
                 Label::new("Listening for speech. The first line appears a second or two after someone starts talking.")
                     .text_sm()
                     .text_color(cx.theme().muted_foreground),
             );
         }
         for (index, line) in self.lines.iter().enumerate() {
-            rows = rows.child(line_row(
+            transcript_rows = transcript_rows.child(line_row(
                 format!("live-line-{index}"),
                 line.channel,
                 line.at,
                 &line.text,
+                cx,
+            ));
+        }
+
+        let mut note_rows = div().v_flex().gap_1();
+        if self.notes.is_empty() {
+            note_rows = note_rows.child(
+                Label::new("No notes yet. Type above and press Enter.")
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground),
+            );
+        }
+        for (index, note) in self.notes.iter().enumerate() {
+            note_rows = note_rows.child(live_note_row(
+                format!("live-note-{index}"),
+                note,
                 cx,
             ));
         }
@@ -524,8 +645,60 @@ impl Meetlog {
             .child(page_heading("Recording", file, stop, cx))
             .child(divider(cx));
 
+        let panes = div()
+            .h_flex()
+            .items_stretch()
+            .gap_6()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .min_w_0()
+            .child(
+                div()
+                    .v_flex()
+                    .gap_3()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .h_full()
+                    .child(section_label("Transcript"))
+                    .child(
+                        div()
+                            .id("live-transcript")
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .overflow_y_scroll()
+                            .child(transcript_rows),
+                    ),
+            )
+            .child(
+                div()
+                    .v_flex()
+                    .gap_3()
+                    .w(px(280.))
+                    .flex_shrink_0()
+                    .min_h_0()
+                    .h_full()
+                    .child(section_label("Notes"))
+                    .child(
+                        Input::new(&self.note_input)
+                            .aria_label("Add a note")
+                            .cleanable(false),
+                    )
+                    .child(
+                        div()
+                            .id("live-notes")
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .overflow_y_scroll()
+                            .child(note_rows),
+                    ),
+            );
+
         centered(
-            column()
+            column(960.)
                 .children(self.notice_view(cx))
                 .child(top)
                 .child(
@@ -553,15 +726,7 @@ impl Meetlog {
                                 .child(level_bar(self.level, cx)),
                         ),
                 )
-                .child(
-                    div()
-                        .id("live-transcript")
-                        .flex_1()
-                        .min_h_0()
-                        .w_full()
-                        .overflow_y_scroll()
-                        .child(rows),
-                ),
+                .child(panes),
         )
     }
 
@@ -710,7 +875,7 @@ impl Meetlog {
             .child(divider(cx));
 
         centered(
-            column()
+            column(760.)
                 .children(self.notice_view(cx))
                 .child(top)
                 .child(
@@ -746,41 +911,96 @@ impl Meetlog {
         };
         let subtitle = format!("{} · {line_label}", when(&name));
 
-        let mut rows = div().v_flex().gap_0();
+        let mut rows: Vec<AnyElement> = Vec::new();
         match self.tab {
             Tab::Transcript => {
                 if lines.is_empty() {
-                    rows = rows.child(
+                    rows.push(
                         Label::new("No transcript in this file.")
                             .text_sm()
-                            .text_color(cx.theme().muted_foreground),
+                            .text_color(cx.theme().muted_foreground)
+                            .into_any_element(),
                     );
                 }
                 for (index, line) in lines.iter().enumerate() {
-                    rows = rows.child(line_row(
-                        format!("saved-line-{index}"),
-                        line.channel,
-                        line.at,
-                        &line.text,
-                        cx,
-                    ));
+                    rows.push(
+                        line_row(
+                            format!("saved-line-{index}"),
+                            line.channel,
+                            line.at,
+                            &line.text,
+                            cx,
+                        )
+                        .into_any_element(),
+                    );
                 }
             }
             Tab::Notes => {
                 if notes.is_empty() {
-                    rows = rows.child(
-                        Label::new("No notes yet.")
+                    rows.push(
+                        Label::new("No notes yet. Notes taken during a recording appear here.")
                             .text_sm()
-                            .text_color(cx.theme().muted_foreground),
+                            .text_color(cx.theme().muted_foreground)
+                            .into_any_element(),
                     );
                 }
                 for (index, note) in notes.iter().enumerate() {
-                    rows = rows.child(note_row(
-                        format!("saved-note-{index}"),
-                        note.at,
-                        &note.text,
-                        cx,
-                    ));
+                    if self.editing_note == Some(index) {
+                        let edit_input = self
+                            .note_edit
+                            .as_ref()
+                            .map(|input| Input::new(input).aria_label("Note text"));
+                        let save_path = path.to_path_buf();
+                        rows.push(
+                            div()
+                                .id(format!("edit-note-{index}"))
+                                .h_flex()
+                                .items_center()
+                                .gap_3()
+                                .w_full()
+                                .py(px(6.))
+                                .child(
+                                    Label::new(clock(note.at))
+                                        .text_xs()
+                                        .font_family(cx.theme().mono_font_family.clone())
+                                        .text_color(cx.theme().muted_foreground),
+                                )
+                                .child(div().flex_1().min_w_0().children(edit_input))
+                                .child(
+                                    Button::new(format!("note-save-{index}"))
+                                        .compact()
+                                        .label("Save")
+                                        .on_click(cx.listener(
+                                            move |this, _, _, cx| {
+                                                this.save_note(&save_path, index, cx)
+                                            },
+                                        )),
+                                )
+                                .child(
+                                    Button::new(format!("note-cancel-{index}"))
+                                        .ghost()
+                                        .compact()
+                                        .label("Cancel")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.editing_note = None;
+                                            this.note_edit = None;
+                                            cx.notify();
+                                        })),
+                                )
+                                .into_any_element(),
+                        );
+                    } else {
+                        rows.push(
+                            saved_note_row(
+                                format!("saved-note-{index}"),
+                                index,
+                                note,
+                                path,
+                                cx,
+                            )
+                            .into_any_element(),
+                        );
+                    }
                 }
             }
             Tab::Summary => match &summary {
@@ -788,30 +1008,33 @@ impl Meetlog {
                     for (index, line) in summary.markdown.lines().enumerate() {
                         let trimmed = line.trim();
                         if trimmed.is_empty() {
-                            rows = rows.child(div().h(px(6.)));
+                            rows.push(div().h(px(6.)).into_any_element());
                         } else if let Some(heading) = trimmed.strip_prefix('#') {
-                            rows = rows.child(
+                            rows.push(
                                 Label::new(heading.trim_start_matches('#').trim().to_string())
                                     .id(format!("summary-heading-{index}"))
                                     .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .pt(px(8.)),
+                                    .pt(px(8.))
+                                    .into_any_element(),
                             );
                         } else {
-                            rows = rows.child(
+                            rows.push(
                                 Label::new(trimmed.to_string())
                                     .id(format!("summary-line-{index}"))
                                     .text_base()
-                                    .line_height(rems(1.45)),
+                                    .line_height(rems(1.45))
+                                    .into_any_element(),
                             );
                         }
                     }
                 }
                 _ => {
-                    rows = rows.child(
+                    rows.push(
                         Label::new("No summary yet. Summaries arrive in the next step.")
                             .text_sm()
-                            .text_color(cx.theme().muted_foreground),
+                            .text_color(cx.theme().muted_foreground)
+                            .into_any_element(),
                     );
                 }
             },
@@ -952,17 +1175,19 @@ impl Meetlog {
             .child(div().h_flex().w_full().child(tabs));
 
         centered(
-            column()
+            column(760.)
                 .children(self.notice_view(cx))
                 .child(top)
                 .child(
                     div()
                         .id("meeting-body")
+                        .v_flex()
                         .flex_1()
                         .min_h_0()
                         .w_full()
                         .overflow_y_scroll()
-                        .child(rows),
+                        .track_scroll(&self.transcript_scroll)
+                        .children(rows),
                 ),
         )
     }
@@ -1047,7 +1272,7 @@ impl Meetlog {
             .child(divider(cx));
 
         centered(
-            column()
+            column(760.)
                 .children(self.notice_view(cx))
                 .child(top)
                 .child(
@@ -1080,12 +1305,12 @@ fn divider(cx: &mut Context<Meetlog>) -> Div {
     div().w_full().h(px(1.)).bg(cx.theme().border)
 }
 
-fn column() -> Div {
+fn column(width: f32) -> Div {
     div()
         .v_flex()
         .gap_5()
         .w_full()
-        .max_w(px(760.))
+        .max_w(px(width))
         .h_full()
         .min_h_0()
         .px(px(36.))
@@ -1229,28 +1454,90 @@ fn line_row(
         )
 }
 
-fn note_row(id: String, at: f64, text: &str, cx: &mut Context<Meetlog>) -> impl IntoElement {
+fn section_label(text: impl Into<SharedString>) -> Label {
+    Label::new(text)
+        .text_sm()
+        .font_weight(FontWeight::SEMIBOLD)
+}
+
+fn live_note_row(id: String, note: &Note, cx: &mut Context<Meetlog>) -> impl IntoElement {
+    div()
+        .id(id)
+        .v_flex()
+        .gap(px(2.))
+        .w_full()
+        .py(px(4.))
+        .child(
+            Label::new(clock(note.at))
+                .text_xs()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_color(cx.theme().muted_foreground),
+        )
+        .child(
+            Label::new(note.text.clone())
+                .text_sm()
+                .line_height(rems(1.4)),
+        )
+}
+
+fn saved_note_row(
+    id: String,
+    index: usize,
+    note: &Note,
+    path: &Path,
+    cx: &mut Context<Meetlog>,
+) -> impl IntoElement {
+    let jump_at = note.at;
+    let delete_path = path.to_path_buf();
     div()
         .id(id)
         .h_flex()
-        .items_start()
+        .items_center()
         .gap_3()
         .w_full()
         .py(px(6.))
         .child(
-            div().w(px(44.)).flex_shrink_0().child(
-                Label::new(clock(at))
-                    .text_xs()
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .text_color(cx.theme().muted_foreground),
-            ),
+            Button::new(format!("note-jump-{index}"))
+                .ghost()
+                .compact()
+                .label(clock(note.at))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.jump_to_note_time(jump_at, cx)
+                })),
         )
         .child(
             div().flex_1().min_w_0().child(
-                Label::new(text.to_string())
+                Label::new(note.text.clone())
                     .text_base()
                     .line_height(rems(1.5)),
             ),
+        )
+        .child(
+            Button::new(format!("note-edit-{index}"))
+                .ghost()
+                .compact()
+                .label("Edit")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let text = this
+                        .viewing
+                        .as_ref()
+                        .and_then(|open| open.meeting.notes.get(index))
+                        .map(|note| note.text.clone())
+                        .unwrap_or_default();
+                    let input = cx.new(|cx| InputState::new(window, cx).default_value(text));
+                    this.note_edit = Some(input);
+                    this.editing_note = Some(index);
+                    cx.notify();
+                })),
+        )
+        .child(
+            Button::new(format!("note-delete-{index}"))
+                .ghost()
+                .compact()
+                .label("Delete")
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.delete_note(&delete_path, index, cx)
+                })),
         )
 }
 
