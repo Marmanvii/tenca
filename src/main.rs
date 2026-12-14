@@ -3,9 +3,10 @@ extern crate gpui_kit as gpui;
 use gpui_kit::component::button::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::label::Label;
+use gpui_kit::base::component_traits::Collapsible;
 use gpui_kit::component::sidebar::{
-    Sidebar, SidebarCollapsible, SidebarFooter, SidebarItem, SidebarMenu, SidebarMenuItem,
-    SidebarToggleButton,
+    Sidebar, SidebarCollapsible, SidebarFooter, SidebarGroup, SidebarItem, SidebarMenu,
+    SidebarMenuItem, SidebarToggleButton,
 };
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab as UiTab, TabBar};
@@ -27,6 +28,61 @@ enum Route {
     Meetings,
     Meeting(PathBuf),
     Settings,
+}
+
+actions!(
+    meetlog,
+    [
+        NewMeeting,
+        StopRecording,
+        ShowMeetings,
+        ShowLive,
+        ShowSettings,
+        ToggleSidebar
+    ]
+);
+
+#[derive(Clone, Copy, PartialEq)]
+enum SpeakerFilter {
+    All,
+    You,
+    Them,
+}
+
+#[derive(Clone)]
+enum NavItem {
+    Menu(SidebarMenu),
+    Group(SidebarGroup<SidebarMenuItem>),
+}
+
+impl Collapsible for NavItem {
+    fn collapsed(self, collapsed: bool) -> Self {
+        match self {
+            NavItem::Menu(menu) => NavItem::Menu(menu.collapsed(collapsed)),
+            NavItem::Group(group) => NavItem::Group(group.collapsed(collapsed)),
+        }
+    }
+
+    fn is_collapsed(&self) -> bool {
+        match self {
+            NavItem::Menu(menu) => menu.is_collapsed(),
+            NavItem::Group(group) => group.is_collapsed(),
+        }
+    }
+}
+
+impl SidebarItem for NavItem {
+    fn render(
+        self,
+        id: impl Into<ElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> impl IntoElement {
+        match self {
+            NavItem::Menu(menu) => menu.render(id, window, cx).into_any_element(),
+            NavItem::Group(group) => group.render(id, window, cx).into_any_element(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -98,6 +154,10 @@ struct Meetlog {
     summary_key: Entity<InputState>,
     summary_target: Option<PathBuf>,
     summary_error: Option<(PathBuf, String)>,
+    focus_handle: FocusHandle,
+    speaker: SpeakerFilter,
+    confirm_delete: bool,
+    live_scroll: ScrollHandle,
 }
 
 fn clock(seconds: f64) -> String {
@@ -258,7 +318,12 @@ impl Meetlog {
             summary_key,
             summary_target: None,
             summary_error: None,
+            focus_handle: cx.focus_handle(),
+            speaker: SpeakerFilter::All,
+            confirm_delete: false,
+            live_scroll: ScrollHandle::new(),
         };
+        window.focus(&this.focus_handle, cx);
         match std::env::var("MEETLOG_VIEW").as_deref() {
             Ok("settings") => this.route = Route::Settings,
             Ok(view @ ("meeting" | "transcript" | "notes" | "summary")) => {
@@ -326,6 +391,8 @@ impl Meetlog {
         self.note_edit = None;
         self.transcript_scroll = ScrollHandle::new();
         self.summary_error = None;
+        self.speaker = SpeakerFilter::All;
+        self.confirm_delete = false;
         self.route = Route::Meeting(entry.path);
         self.live = false;
         cx.notify();
@@ -395,6 +462,9 @@ impl Meetlog {
         self.note_edit = None;
         self.transcript_scroll = ScrollHandle::new();
         self.summary_error = None;
+        self.speaker = SpeakerFilter::All;
+        self.confirm_delete = false;
+        self.live_scroll = ScrollHandle::new();
         self.viewing = None;
         self.title_input = None;
         self.live = true;
@@ -439,6 +509,8 @@ impl Meetlog {
             self.note_edit = None;
             self.transcript_scroll = ScrollHandle::new();
             self.summary_error = None;
+            self.speaker = SpeakerFilter::All;
+            self.confirm_delete = false;
             if auto {
                 self.generate_summary(path, cx);
             }
@@ -451,15 +523,20 @@ impl Meetlog {
         if text.is_empty() {
             return;
         }
-        let Some(session) = self.session.as_ref() else {
+        let Some(session_path) = self
+            .session
+            .as_ref()
+            .map(|session| session.path().to_path_buf())
+        else {
             return;
         };
         let at = self
             .started
             .map(|started| started.elapsed().as_secs_f64())
             .unwrap_or(0.0);
-        if let Err(err) = meeting::add_note(session.path(), at, &text) {
-            eprintln!("note: {err:#}");
+        if let Err(err) = meeting::add_note(&session_path, at, &text) {
+            self.notice = Some(Notice::error(format!("Could not save the note: {err:#}"), None));
+            cx.notify();
             return;
         }
         self.notes.push(Note { at, text });
@@ -517,8 +594,70 @@ impl Meetlog {
             return;
         };
         self.tab = Tab::Transcript;
+        self.speaker = SpeakerFilter::All;
         self.transcript_scroll.scroll_to_item(index);
         cx.notify();
+    }
+
+    fn delete_meeting(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if let Err(err) = std::fs::remove_file(path) {
+            if err.kind() != std::io::ErrorKind::NotFound {
+                self.notice = Some(Notice::error(format!("Could not delete: {err}"), None));
+                cx.notify();
+                return;
+            }
+        }
+        self.confirm_delete = false;
+        self.viewing = None;
+        self.title_input = None;
+        self.summary_error = None;
+        self.route = Route::Meetings;
+        self.live = false;
+        self.sessions = session::list();
+        cx.notify();
+    }
+
+    fn recording_banner(&self, cx: &mut Context<Self>) -> Option<Div> {
+        self.handle.as_ref()?;
+        let elapsed = self
+            .started
+            .map(|started| started.elapsed().as_secs_f64())
+            .unwrap_or(0.0);
+        Some(
+            div()
+                .h_flex()
+                .items_center()
+                .gap_3()
+                .w_full()
+                .rounded_lg()
+                .border_1()
+                .border_color(cx.theme().danger.opacity(0.35))
+                .bg(cx.theme().danger.opacity(0.06))
+                .px_4()
+                .py_3()
+                .child(
+                    div()
+                        .w(px(8.))
+                        .h(px(8.))
+                        .rounded_full()
+                        .bg(cx.theme().danger),
+                )
+                .child(
+                    Label::new(format!("Recording in progress · {}", clock(elapsed)))
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM),
+                )
+                .child(div().flex_1())
+                .child(
+                    Button::new("open-live")
+                        .compact()
+                        .label("Open live")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.live = true;
+                            cx.notify();
+                        })),
+                ),
+        )
     }
 
     fn apply_summary_preset(
@@ -684,6 +823,13 @@ impl Meetlog {
                     .id("live")
                     .icon(IconName::Mic)
                     .active(self.live)
+                    .suffix(|_, cx| {
+                        div()
+                            .w(px(6.))
+                            .h(px(6.))
+                            .rounded_full()
+                            .bg(cx.theme().danger)
+                    })
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.live = true;
                         cx.notify();
@@ -701,10 +847,12 @@ impl Meetlog {
                     cx.notify();
                 })),
         );
+
+        let mut session_items = Vec::new();
         for entry in self.sessions.iter().take(6) {
             let path = entry.path.clone();
             let active = !self.live && route == Route::Meeting(path.clone());
-            items.push(
+            session_items.push(
                 SidebarMenuItem::new(title_of(entry))
                     .id(format!("recent-{}", entry.name))
                     .icon(IconName::FileText)
@@ -722,13 +870,22 @@ impl Meetlog {
             );
         }
 
+        let mut content = vec![NavItem::Menu(SidebarMenu::new().children(items))];
+        if !session_items.is_empty() {
+            content.push(NavItem::Group(
+                SidebarGroup::new("Library")
+                    .collapsed(collapsed)
+                    .children(session_items),
+            ));
+        }
+
         Sidebar::new("nav")
             .w(px(240.))
             .h_full()
             .collapsible(SidebarCollapsible::Icon)
             .collapsed(collapsed)
             .header(header)
-            .child(SidebarMenu::new().children(items))
+            .children(content)
             .footer(
                 SidebarFooter::new().collapsed(collapsed).child(
                     SidebarMenuItem::new("Settings")
@@ -807,6 +964,25 @@ impl Meetlog {
             .child(page_heading("Recording", file, stop, cx))
             .child(divider(cx));
 
+        let at_bottom = self.live_scroll.max_offset().y + self.live_scroll.offset().y <= px(24.);
+        let transcript_header = div()
+            .h_flex()
+            .items_center()
+            .gap_3()
+            .w_full()
+            .child(section_label("Transcript"))
+            .child(div().flex_1())
+            .children((!at_bottom && !self.lines.is_empty()).then(|| {
+                Button::new("jump-latest")
+                    .ghost()
+                    .compact()
+                    .label("Jump to latest")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.live_scroll.scroll_to_bottom();
+                        cx.notify();
+                    }))
+            }));
+
         let panes = div()
             .h_flex()
             .items_stretch()
@@ -823,7 +999,7 @@ impl Meetlog {
                     .min_w_0()
                     .min_h_0()
                     .h_full()
-                    .child(section_label("Transcript"))
+                    .child(transcript_header)
                     .child(
                         div()
                             .id("live-transcript")
@@ -831,6 +1007,7 @@ impl Meetlog {
                             .min_h_0()
                             .w_full()
                             .overflow_y_scroll()
+                            .track_scroll(&self.live_scroll)
                             .child(transcript_rows),
                     ),
             )
@@ -1038,6 +1215,7 @@ impl Meetlog {
 
         centered(
             column(760.)
+                .children(self.recording_banner(cx))
                 .children(self.notice_view(cx))
                 .child(top)
                 .child(
@@ -1076,15 +1254,14 @@ impl Meetlog {
         let mut rows: Vec<AnyElement> = Vec::new();
         match self.tab {
             Tab::Transcript => {
-                if lines.is_empty() {
-                    rows.push(
-                        Label::new("No transcript in this file.")
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .into_any_element(),
-                    );
-                }
-                for (index, line) in lines.iter().enumerate() {
+                let visible = lines.iter().enumerate().filter(|(_, line)| match self.speaker {
+                    SpeakerFilter::All => true,
+                    SpeakerFilter::You => line.channel == 0,
+                    SpeakerFilter::Them => line.channel != 0,
+                });
+                let mut any = false;
+                for (index, line) in visible {
+                    any = true;
                     rows.push(
                         line_row(
                             format!("saved-line-{index}"),
@@ -1094,6 +1271,19 @@ impl Meetlog {
                             cx,
                         )
                         .into_any_element(),
+                    );
+                }
+                if !any {
+                    let message = if lines.is_empty() {
+                        "No transcript in this file."
+                    } else {
+                        "No lines for this speaker."
+                    };
+                    rows.push(
+                        Label::new(message)
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .into_any_element(),
                     );
                 }
             }
@@ -1406,6 +1596,17 @@ impl Meetlog {
                             }
                         }),
                 )
+                .child(
+                    Button::new("delete")
+                        .ghost()
+                        .compact()
+                        .label("Delete")
+                        .disabled(self.summary_target.as_deref() == Some(path))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.confirm_delete = true;
+                            cx.notify();
+                        })),
+                )
         };
         let heading = div()
             .v_flex()
@@ -1426,10 +1627,96 @@ impl Meetlog {
             .child(divider(cx))
             .child(div().h_flex().w_full().child(tabs));
 
+        let filter_bar = if self.tab == Tab::Transcript && !lines.is_empty() {
+            let you = lines.iter().filter(|line| line.channel == 0).count();
+            let them = lines.len() - you;
+            let mut bar = div()
+                .h_flex()
+                .items_center()
+                .gap_2()
+                .w_full()
+                .child(
+                    Label::new("Speaker")
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground),
+                );
+            for (filter, id, label) in [
+                (SpeakerFilter::All, "speaker-all", format!("All ({})", lines.len())),
+                (SpeakerFilter::You, "speaker-you", format!("You ({you})")),
+                (SpeakerFilter::Them, "speaker-them", format!("Them ({them})")),
+            ] {
+                let active = self.speaker == filter;
+                let button = if active {
+                    Button::new(id).outline().compact()
+                } else {
+                    Button::new(id).ghost().compact()
+                };
+                bar = bar.child(button.label(label).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.speaker = filter;
+                        this.transcript_scroll = ScrollHandle::new();
+                        cx.notify();
+                    },
+                )));
+            }
+            Some(bar)
+        } else {
+            None
+        };
+
+        let delete_banner = if self.confirm_delete {
+            let delete_path = path.to_path_buf();
+            let delete_blocked = self.summary_target.as_deref() == Some(path);
+            Some(
+                div()
+                    .h_flex()
+                    .items_center()
+                    .gap_3()
+                    .w_full()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(cx.theme().danger.opacity(0.35))
+                    .bg(cx.theme().danger.opacity(0.06))
+                    .px_4()
+                    .py_3()
+                    .child(
+                        div().flex_1().min_w_0().child(
+                            Label::new("Delete this meeting? Its markdown file is removed from disk.")
+                                .text_sm(),
+                        ),
+                    )
+                    .child(
+                        Button::new("confirm-delete")
+                            .danger()
+                            .compact()
+                            .label("Delete")
+                            .disabled(delete_blocked)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.delete_meeting(&delete_path, cx)
+                            })),
+                    )
+                    .child(
+                        Button::new("cancel-delete")
+                            .ghost()
+                            .compact()
+                            .label("Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.confirm_delete = false;
+                                cx.notify();
+                            })),
+                    ),
+            )
+        } else {
+            None
+        };
+
         centered(
             column(760.)
+                .children(self.recording_banner(cx))
                 .children(self.notice_view(cx))
                 .child(top)
+                .children(delete_banner)
+                .children(filter_bar)
                 .child(
                     div()
                         .id("meeting-body")
@@ -1616,6 +1903,7 @@ impl Meetlog {
 
         centered(
             column(760.)
+                .children(self.recording_banner(cx))
                 .children(self.notice_view(cx))
                 .child(top)
                 .child(
@@ -1916,6 +2204,11 @@ fn pump(lines: Receiver<Line>, cx: &mut Context<Meetlog>) {
                                 }
                             }
                             this.lines.push(line);
+                            if this.live_scroll.max_offset().y + this.live_scroll.offset().y
+                                <= px(24.)
+                            {
+                                this.live_scroll.scroll_to_bottom();
+                            }
                             cx.notify();
                         });
                         if updated.is_err() {
@@ -1949,6 +2242,32 @@ impl Render for Meetlog {
         };
 
         div()
+            .id("root")
+            .key_context("Meetlog")
+            .track_focus(&self.focus_handle)
+            .on_action(cx.listener(|this, _: &NewMeeting, _, cx| this.start(cx)))
+            .on_action(cx.listener(|this, _: &StopRecording, window, cx| {
+                if this.handle.is_some() {
+                    this.stop(window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ShowMeetings, _, cx| {
+                this.route = Route::Meetings;
+                this.live = false;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ShowSettings, _, cx| {
+                this.route = Route::Settings;
+                this.live = false;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ShowLive, _, cx| {
+                if this.handle.is_some() {
+                    this.live = true;
+                    cx.notify();
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
             .v_flex()
             .size_full()
             .child(TitleBar::new())
@@ -1968,6 +2287,14 @@ fn main() {
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            cx.bind_keys([
+                KeyBinding::new("cmd-n", NewMeeting, None),
+                KeyBinding::new("cmd-.", StopRecording, None),
+                KeyBinding::new("cmd-1", ShowMeetings, None),
+                KeyBinding::new("cmd-2", ShowLive, None),
+                KeyBinding::new("cmd-,", ShowSettings, None),
+                KeyBinding::new("cmd-b", ToggleSidebar, None),
+            ]);
             let options = WindowOptions {
                 window_min_size: Some(size(px(820.), px(560.))),
                 ..TitleBar::window_options()
