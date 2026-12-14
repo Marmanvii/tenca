@@ -19,6 +19,7 @@ next, system audio), sends it to `stt-bridge`, and keeps the transcript on disk.
 | Navigation | collapsible icon sidebar, Meetings, Meeting detail, Settings |
 | Meeting detail | Transcript, Notes and Summary tabs; notes jump to their line, edit and delete |
 | Live notes | notes pane during recording, stamped with the elapsed time |
+| Summaries | OpenAI-compatible chat model, OpenRouter and Ollama presets, auto or on demand |
 | Live transcript (VAD windows) | works, one line per utterance |
 | Meeting title, search, export | not started |
 
@@ -56,7 +57,7 @@ remote endpoint instead.
 3. **M3**: VAD-gated rolling windows for a live transcript.
 4. **M4**: titles, search, reveal and copy (done). No SQLite; files are the store.
 5. **M5**: `.app` packaging (done), single instance, updater (reuse the one in stt-bridge).
-6. **M6**: sectioned meeting files and live notes (done), summarizer next.
+6. **M6**: sectioned meeting files, live notes and summaries (done). Next: polish and the capture path.
 
 Known gap: GPUI has no tray/menu-bar support (zed PR #44047 is closed, unmerged), so
 menu-bar presence needs an `NSStatusItem` beside it or a floating always-on-top bar.

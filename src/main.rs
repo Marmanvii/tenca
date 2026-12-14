@@ -7,6 +7,7 @@ use gpui_kit::component::sidebar::{
     Sidebar, SidebarCollapsible, SidebarFooter, SidebarItem, SidebarMenu, SidebarMenuItem,
     SidebarToggleButton,
 };
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab as UiTab, TabBar};
 use gpui_kit::component::TitleBar;
 use gpui_kit::component::*;
@@ -15,6 +16,7 @@ use meetlog::config::Config;
 use meetlog::meeting::{self, Meeting, Note};
 use meetlog::preflight;
 use meetlog::session::{self, Session};
+use meetlog::summarize;
 use meetlog::stream::{self, Handle, Line};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -91,6 +93,11 @@ struct Meetlog {
     transcript_scroll: ScrollHandle,
     editing_note: Option<usize>,
     note_edit: Option<Entity<InputState>>,
+    summary_endpoint: Entity<InputState>,
+    summary_model: Entity<InputState>,
+    summary_key: Entity<InputState>,
+    summary_target: Option<PathBuf>,
+    summary_error: Option<(PathBuf, String)>,
 }
 
 fn clock(seconds: f64) -> String {
@@ -149,7 +156,53 @@ impl Meetlog {
         let note_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder("Add a note and press Enter")
         });
+        let summary_endpoint = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(config.summary.base_url.clone())
+                .placeholder("https://openrouter.ai/api/v1")
+        });
+        let summary_model = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(config.summary.model.clone())
+                .placeholder("openai/gpt-4o-mini")
+        });
+        let summary_key = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(config.summary.api_key.clone())
+                .placeholder("sk-...")
+                .masked(true)
+        });
         let subscriptions = vec![
+            cx.subscribe_in(&summary_endpoint, window, {
+                let summary_endpoint = summary_endpoint.clone();
+                move |this, _, event: &InputEvent, _window, cx| {
+                    if let InputEvent::Change = event {
+                        this.config.summary.base_url =
+                            summary_endpoint.read(cx).value().trim().to_string();
+                        this.config.save();
+                    }
+                }
+            }),
+            cx.subscribe_in(&summary_model, window, {
+                let summary_model = summary_model.clone();
+                move |this, _, event: &InputEvent, _window, cx| {
+                    if let InputEvent::Change = event {
+                        this.config.summary.model =
+                            summary_model.read(cx).value().trim().to_string();
+                        this.config.save();
+                    }
+                }
+            }),
+            cx.subscribe_in(&summary_key, window, {
+                let summary_key = summary_key.clone();
+                move |this, _, event: &InputEvent, _window, cx| {
+                    if let InputEvent::Change = event {
+                        this.config.summary.api_key =
+                            summary_key.read(cx).value().trim().to_string();
+                        this.config.save();
+                    }
+                }
+            }),
             cx.subscribe_in(&note_input, window, {
                 move |this, _, event: &InputEvent, window, cx| {
                     if let InputEvent::PressEnter { .. } = event {
@@ -200,6 +253,11 @@ impl Meetlog {
             transcript_scroll: ScrollHandle::new(),
             editing_note: None,
             note_edit: None,
+            summary_endpoint,
+            summary_model,
+            summary_key,
+            summary_target: None,
+            summary_error: None,
         };
         match std::env::var("MEETLOG_VIEW").as_deref() {
             Ok("settings") => this.route = Route::Settings,
@@ -267,6 +325,7 @@ impl Meetlog {
         self.editing_note = None;
         self.note_edit = None;
         self.transcript_scroll = ScrollHandle::new();
+        self.summary_error = None;
         self.route = Route::Meeting(entry.path);
         self.live = false;
         cx.notify();
@@ -335,6 +394,7 @@ impl Meetlog {
         self.editing_note = None;
         self.note_edit = None;
         self.transcript_scroll = ScrollHandle::new();
+        self.summary_error = None;
         self.viewing = None;
         self.title_input = None;
         self.live = true;
@@ -362,14 +422,26 @@ impl Meetlog {
             } else {
                 meeting.title.clone()
             };
+            let auto = self.config.summary.auto
+                && summarize::configured(&self.config.summary)
+                && !meeting.lines.is_empty()
+                && meeting
+                    .summary
+                    .as_ref()
+                    .map(|summary| summary.markdown.trim().is_empty())
+                    .unwrap_or(true);
             self.attach_title(&path, title, window, cx);
-            self.route = Route::Meeting(path);
+            self.route = Route::Meeting(path.clone());
             self.viewing = Some(Open { meeting });
             self.tab = Tab::Summary;
             self.renaming = false;
             self.editing_note = None;
             self.note_edit = None;
             self.transcript_scroll = ScrollHandle::new();
+            self.summary_error = None;
+            if auto {
+                self.generate_summary(path, cx);
+            }
         }
         cx.notify();
     }
@@ -447,6 +519,96 @@ impl Meetlog {
         self.tab = Tab::Transcript;
         self.transcript_scroll.scroll_to_item(index);
         cx.notify();
+    }
+
+    fn apply_summary_preset(
+        &mut self,
+        base_url: &str,
+        model: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.config.summary.base_url = base_url.to_string();
+        self.config.summary.model = model.to_string();
+        self.config.save();
+        let endpoint = self.config.summary.base_url.clone();
+        let model = self.config.summary.model.clone();
+        self.summary_endpoint
+            .update(cx, |state, cx| state.set_value(endpoint, window, cx));
+        self.summary_model
+            .update(cx, |state, cx| state.set_value(model, window, cx));
+        cx.notify();
+    }
+
+    fn generate_summary(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if self.summary_target.is_some() {
+            return;
+        }
+        let settings = self.config.summary.clone();
+        if !summarize::configured(&settings) {
+            self.summary_error = Some((
+                path,
+                "Set a summary endpoint and model in Settings first.".to_string(),
+            ));
+            cx.notify();
+            return;
+        }
+        let meeting = match meeting::read(&path) {
+            Ok(meeting) => meeting,
+            Err(err) => {
+                self.summary_error = Some((path, format!("{err:#}")));
+                cx.notify();
+                return;
+            }
+        };
+        if meeting.lines.is_empty() && meeting.notes.is_empty() {
+            self.summary_error = Some((
+                path,
+                "Nothing to summarize yet. This meeting has no transcript or notes.".to_string(),
+            ));
+            cx.notify();
+            return;
+        }
+        self.summary_error = None;
+        self.summary_target = Some(path.clone());
+        cx.notify();
+        let active_path = path.clone();
+        cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let mut cx = cx.clone();
+            async move {
+                let result = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let markdown = summarize::summarize(&settings, &meeting)?;
+                        meeting::write_summary(&path, &markdown, &settings.model)?;
+                        Ok::<(), anyhow::Error>(())
+                    })
+                    .await;
+                this.update(&mut cx, |this, cx| {
+                    this.summary_target = None;
+                    match result {
+                        Ok(()) => {
+                            this.summary_error = None;
+                            if let Route::Meeting(current) = &this.route {
+                                if current == &active_path {
+                                    if let Some(open) = this.viewing.as_mut() {
+                                        open.meeting =
+                                            meeting::read(&active_path).unwrap_or_default();
+                                    }
+                                }
+                            }
+                            this.sessions = session::list();
+                        }
+                        Err(err) => {
+                            this.summary_error = Some((active_path, format!("{err:#}")));
+                        }
+                    }
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
     }
 
     fn meter(&mut self, cx: &mut Context<Self>) {
@@ -1003,41 +1165,131 @@ impl Meetlog {
                     }
                 }
             }
-            Tab::Summary => match &summary {
-                Some(summary) if !summary.markdown.is_empty() => {
-                    for (index, line) in summary.markdown.lines().enumerate() {
-                        let trimmed = line.trim();
-                        if trimmed.is_empty() {
-                            rows.push(div().h(px(6.)).into_any_element());
-                        } else if let Some(heading) = trimmed.strip_prefix('#') {
+            Tab::Summary => {
+                let generating = self.summary_target.as_deref() == Some(path);
+                let error = self
+                    .summary_error
+                    .as_ref()
+                    .filter(|(at, _)| at == path)
+                    .map(|(_, message)| message.clone());
+                match &summary {
+                    Some(entry) if !entry.markdown.trim().is_empty() => {
+                        let generate_path = path.to_path_buf();
+                        let mut bar = div().h_flex().items_center().gap_3().w_full().pb(px(4.));
+                        if let Some(model) = entry.model.clone() {
+                            bar = bar.child(
+                                Label::new(format!("Generated by {model}"))
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground),
+                            );
+                        }
+                        bar = bar.child(div().flex_1()).child(
+                            Button::new("regenerate-summary")
+                                .outline()
+                                .compact()
+                                .loading(generating)
+                                .disabled(generating)
+                                .label(if generating { "Generating…" } else { "Regenerate" })
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.generate_summary(generate_path.clone(), cx)
+                                })),
+                        );
+                        rows.push(bar.into_any_element());
+                        if let Some(message) = error {
                             rows.push(
-                                Label::new(heading.trim_start_matches('#').trim().to_string())
+                                Label::new(message)
+                                    .text_sm()
+                                    .text_color(cx.theme().danger)
+                                    .into_any_element(),
+                            );
+                        }
+                        for (index, line) in entry.markdown.lines().enumerate() {
+                            let trimmed = line.trim();
+                            if trimmed.is_empty() {
+                                rows.push(div().h(px(6.)).into_any_element());
+                            } else if let Some(heading) = trimmed.strip_prefix('#') {
+                                rows.push(
+                                    Label::new(
+                                        heading.trim_start_matches('#').trim().to_string(),
+                                    )
                                     .id(format!("summary-heading-{index}"))
                                     .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .pt(px(8.))
                                     .into_any_element(),
+                                );
+                            } else {
+                                rows.push(
+                                    Label::new(trimmed.to_string())
+                                        .id(format!("summary-line-{index}"))
+                                        .text_base()
+                                        .line_height(rems(1.45))
+                                        .into_any_element(),
+                                );
+                            }
+                        }
+                    }
+                    _ => {
+                        if generating {
+                            rows.push(
+                                div()
+                                    .h_flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .w_full()
+                                    .pt(px(4.))
+                                    .child(
+                                        Icon::new(IconName::LoaderCircle)
+                                            .text_color(cx.theme().muted_foreground),
+                                    )
+                                    .child(
+                                        Label::new("Generating summary…")
+                                            .text_sm()
+                                            .text_color(cx.theme().muted_foreground),
+                                    )
+                                    .into_any_element(),
                             );
                         } else {
+                            let generate_path = path.to_path_buf();
                             rows.push(
-                                Label::new(trimmed.to_string())
-                                    .id(format!("summary-line-{index}"))
-                                    .text_base()
-                                    .line_height(rems(1.45))
+                                div()
+                                    .v_flex()
+                                    .items_start()
+                                    .gap_3()
+                                    .w_full()
+                                    .pt(px(4.))
+                                    .child(
+                                        Label::new("No summary yet.")
+                                            .text_base()
+                                            .font_weight(FontWeight::MEDIUM),
+                                    )
+                                    .child(
+                                        Label::new("Meetlog can summarize the transcript and notes with the model set in Settings.")
+                                            .text_sm()
+                                            .text_color(cx.theme().muted_foreground),
+                                    )
+                                    .child(
+                                        Button::new("generate-summary")
+                                            .primary()
+                                            .label("Generate summary")
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.generate_summary(generate_path.clone(), cx)
+                                            })),
+                                    )
+                                    .into_any_element(),
+                            );
+                        }
+                        if let Some(message) = error {
+                            rows.push(
+                                Label::new(message)
+                                    .text_sm()
+                                    .text_color(cx.theme().danger)
                                     .into_any_element(),
                             );
                         }
                     }
                 }
-                _ => {
-                    rows.push(
-                        Label::new("No summary yet. Summaries arrive in the next step.")
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .into_any_element(),
-                    );
-                }
-            },
+            }
         }
 
         let notes_label = if notes.is_empty() {
@@ -1206,17 +1458,108 @@ impl Meetlog {
                 .text_sm()
                 .text_color(cx.theme().muted_foreground),
         )
-        .child(
-            div()
-                .w_full()
-                .mt(px(8.))
-                .child(Input::new(&self.endpoint).aria_label("Transcription endpoint")),
-        )
+        .child(field(
+            "Endpoint",
+            Input::new(&self.endpoint).aria_label("Transcription endpoint"),
+            cx,
+        ))
         .child(
             Label::new("Saved as you type.")
                 .text_xs()
                 .text_color(cx.theme().muted_foreground),
         );
+
+        let summary_card = card(cx)
+            .p_5()
+            .gap_3()
+            .child(
+                div()
+                    .v_flex()
+                    .gap_2()
+                    .w_full()
+                    .child(
+                        Label::new("Summary")
+                            .text_lg()
+                            .font_weight(FontWeight::SEMIBOLD),
+                    )
+                    .child(
+                        Label::new("Summarize the transcript and notes with an OpenAI-compatible chat model.")
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground),
+                    ),
+            )
+            .child(
+                div()
+                    .h_flex()
+                    .items_center()
+                    .gap_2()
+                    .w_full()
+                    .child(
+                        Label::new("Presets")
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground),
+                    )
+                    .child(
+                        Button::new("preset-openrouter")
+                            .outline()
+                            .compact()
+                            .label("OpenRouter")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.apply_summary_preset(
+                                    "https://openrouter.ai/api/v1",
+                                    "openai/gpt-4o-mini",
+                                    window,
+                                    cx,
+                                )
+                            })),
+                    )
+                    .child(
+                        Button::new("preset-ollama")
+                            .outline()
+                            .compact()
+                            .label("Ollama")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.apply_summary_preset(
+                                    "http://127.0.0.1:11434/v1",
+                                    "llama3.2",
+                                    window,
+                                    cx,
+                                )
+                            })),
+                    ),
+            )
+            .child(field(
+                "Endpoint",
+                Input::new(&self.summary_endpoint).aria_label("Summary endpoint"),
+                cx,
+            ))
+            .child(field(
+                "Model",
+                Input::new(&self.summary_model).aria_label("Summary model"),
+                cx,
+            ))
+            .child(field(
+                "API key",
+                Input::new(&self.summary_key)
+                    .mask_toggle()
+                    .aria_label("Summary API key"),
+                cx,
+            ))
+            .child(
+                Switch::new("auto-summary")
+                    .checked(self.config.summary.auto)
+                    .label("Summarize when a recording stops")
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        this.config.summary.auto = *checked;
+                        this.config.save();
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Label::new("Saved as you type. The key is kept in config.json.")
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground),
+            );
 
         let storage = card(cx).p_5().gap_2().child(
             Label::new("Recordings")
@@ -1265,7 +1608,7 @@ impl Meetlog {
             .w_full()
             .child(page_heading(
                 "Settings",
-                "Endpoint and where recordings are kept.",
+                "Transcription, summaries and where recordings are kept.",
                 div(),
                 cx,
             ))
@@ -1285,6 +1628,7 @@ impl Meetlog {
                         .v_flex()
                         .gap_4()
                         .child(transcription)
+                        .child(summary_card)
                         .child(storage),
                 ),
         )
@@ -1452,6 +1796,23 @@ fn line_row(
                     .line_height(rems(1.5)),
             ),
         )
+}
+
+fn field(
+    label: &str,
+    input: impl IntoElement,
+    cx: &mut Context<Meetlog>,
+) -> Div {
+    div()
+        .v_flex()
+        .gap_1()
+        .w_full()
+        .child(
+            Label::new(label.to_string())
+                .text_xs()
+                .text_color(cx.theme().muted_foreground),
+        )
+        .child(input)
 }
 
 fn section_label(text: impl Into<SharedString>) -> Label {

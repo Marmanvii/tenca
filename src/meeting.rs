@@ -287,6 +287,63 @@ pub fn remove_note(path: &Path, index: usize) -> Result<()> {
     write_notes(path, &notes)
 }
 
+
+/// Write the Summary section and record which model produced it.
+pub fn write_summary(path: &Path, markdown: &str, model: &str) -> Result<()> {
+    let text = std::fs::read_to_string(path).with_context(|| format!("read {path:?}"))?;
+    let mut lines: Vec<String> = text.lines().map(|line| line.to_string()).collect();
+    let body = markdown.trim();
+
+    if lines.first().map(|line| line.trim() == "---").unwrap_or(false) {
+        if let Some(close) = lines
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find(|(_, line)| line.trim() == "---")
+            .map(|(index, _)| index)
+        {
+            let key = format!("summary_model: {}", model.trim());
+            if let Some(existing) = lines[..close]
+                .iter()
+                .position(|line| line.starts_with("summary_model:"))
+            {
+                lines[existing] = key;
+            } else {
+                lines.insert(close, key);
+            }
+        }
+    }
+
+    if let Some(start) = lines.iter().position(|line| line.trim() == "## Summary") {
+        let end = lines
+            .iter()
+            .enumerate()
+            .skip(start + 1)
+            .find(|(_, line)| line.trim_start().starts_with("## "))
+            .map(|(index, _)| index)
+            .unwrap_or(lines.len());
+        let mut replacement = vec![String::new()];
+        if !body.is_empty() {
+            replacement.extend(body.lines().map(str::to_string));
+            replacement.push(String::new());
+        }
+        lines.splice(start + 1..end, replacement);
+    } else if !body.is_empty() {
+        while lines.last().map(|line| line.is_empty()).unwrap_or(false) {
+            lines.pop();
+        }
+        lines.push(String::new());
+        lines.push("## Summary".to_string());
+        lines.push(String::new());
+        lines.extend(body.lines().map(str::to_string));
+    }
+
+    let mut out = lines.join("\n");
+    out.push('\n');
+    std::fs::write(path, out).with_context(|| format!("write {path:?}"))?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -408,6 +465,42 @@ mod tests {
         let meeting = read(&path).unwrap();
         assert_eq!(meeting.notes.len(), 1);
         assert_eq!(meeting.lines.len(), 1);
+    }
+
+
+    #[test]
+    fn summary_is_written_with_its_model() {
+        let dir = std::env::temp_dir().join("meetlog-summary-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("meeting.md");
+        std::fs::write(
+            &path,
+            "---\ntitle: Budget\nstarted: 2026-12-10 15:50\n---\n\n\
+             ## Notes\n- `00:30` note\n\n## Transcript\n**You** `00:01` · hi\n",
+        )
+        .unwrap();
+
+        write_summary(&path, "### Decisions\n- Freeze hiring.", "test/model").unwrap();
+        let meeting = read(&path).unwrap();
+        assert_eq!(meeting.title, "Budget");
+        assert_eq!(meeting.notes.len(), 1);
+        assert_eq!(meeting.lines.len(), 1);
+        let summary = meeting.summary.unwrap();
+        assert!(summary.markdown.contains("Freeze hiring"));
+        assert_eq!(summary.model.as_deref(), Some("test/model"));
+
+        write_summary(&path, "### Follow-ups\n- Send sheet.", "other/model").unwrap();
+        let meeting = read(&path).unwrap();
+        let summary = meeting.summary.unwrap();
+        assert!(summary.markdown.contains("Send sheet"));
+        assert!(!summary.markdown.contains("Freeze hiring"));
+        assert_eq!(summary.model.as_deref(), Some("other/model"));
+        assert_eq!(meeting.lines.len(), 1);
+        assert_eq!(meeting.notes.len(), 1);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text.matches("summary_model:").count(), 1);
+        assert_eq!(text.matches("## Summary").count(), 1);
     }
 
 }
