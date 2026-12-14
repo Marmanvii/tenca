@@ -158,6 +158,7 @@ struct Meetlog {
     speaker: SpeakerFilter,
     confirm_delete: bool,
     live_scroll: ScrollHandle,
+    checking: bool,
 }
 
 fn clock(seconds: f64) -> String {
@@ -322,6 +323,7 @@ impl Meetlog {
             speaker: SpeakerFilter::All,
             confirm_delete: false,
             live_scroll: ScrollHandle::new(),
+            checking: false,
         };
         window.focus(&this.focus_handle, cx);
         match std::env::var("MEETLOG_VIEW").as_deref() {
@@ -404,6 +406,10 @@ impl Meetlog {
             cx.notify();
             return;
         }
+        if self.checking {
+            return;
+        }
+        self.checking = true;
         let base = self.config.base_url.clone();
         self.notice = Some(Notice::info(
             "Checking the endpoint, permissions and input…",
@@ -417,6 +423,7 @@ impl Meetlog {
                     .spawn(async move { preflight::run(&base) })
                     .await;
                 this.update(&mut cx, |this, cx| {
+                    this.checking = false;
                     if report.ok() {
                         this.begin(cx);
                     } else {
@@ -465,6 +472,7 @@ impl Meetlog {
         self.speaker = SpeakerFilter::All;
         self.confirm_delete = false;
         self.live_scroll = ScrollHandle::new();
+        self.checking = false;
         self.viewing = None;
         self.title_input = None;
         self.live = true;

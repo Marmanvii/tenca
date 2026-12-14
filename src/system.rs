@@ -1,141 +1,487 @@
-//! System audio through ScreenCaptureKit, mixed down to mono.
+//! System audio through a CoreAudio process tap, mixed down to mono.
 
-use anyhow::{Context, Result};
-use screencapturekit::prelude::*;
-use std::sync::{Arc, Mutex};
+use anyhow::{anyhow, Result};
+use core_foundation::array::CFArray;
+use core_foundation::base::TCFType;
+use core_foundation::boolean::CFBoolean;
+use core_foundation::dictionary::CFDictionary;
+use core_foundation::string::CFString;
+use coreaudio::{
+    AudioBuffer, AudioObject, Device, IOProc, Scope, System, Tap, DEVICE_NOMINAL_SAMPLE_RATE,
+    DEVICE_UID, PROCESS_PID, TAP_UID,
+};
+use objc2::rc::Retained;
+use objc2::AllocAnyThread;
+use objc2_core_audio::{
+    AudioHardwareCreateAggregateDevice, AudioHardwareCreateProcessTap,
+    AudioHardwareDestroyAggregateDevice, AudioHardwareDestroyProcessTap, AudioObjectID,
+    CATapDescription, CATapMuteBehavior, kAudioAggregateDeviceIsPrivateKey,
+    kAudioAggregateDeviceIsStackedKey, kAudioAggregateDeviceMainSubDeviceKey,
+    kAudioAggregateDeviceNameKey, kAudioAggregateDeviceSubDeviceListKey,
+    kAudioAggregateDeviceTapAutoStartKey, kAudioAggregateDeviceTapListKey,
+    kAudioAggregateDeviceUIDKey, kAudioSubDeviceUIDKey, kAudioSubTapDriftCompensationKey,
+    kAudioSubTapUIDKey,
+};
+use objc2_foundation::{NSArray, NSNumber, NSString};
+use std::cell::UnsafeCell;
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 pub const AUDIO_RATE: u32 = 48_000;
+
+const RING_CAPACITY: usize = 1 << 17;
+const RING_MASK: usize = RING_CAPACITY - 1;
+
+struct Ring {
+    slots: UnsafeCell<Box<[f32]>>,
+    head: AtomicUsize,
+    tail: AtomicUsize,
+}
+
+// One producer on the audio IO thread, one consumer on the stream loop.
+unsafe impl Sync for Ring {}
+
+/// Mono samples from the audio thread to the stream loop without locking.
+#[derive(Clone)]
+pub struct SampleSink {
+    ring: Arc<Ring>,
+}
+
+impl Default for SampleSink {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SampleSink {
+    pub fn new() -> Self {
+        Self {
+            ring: Arc::new(Ring {
+                slots: UnsafeCell::new(vec![0.0; RING_CAPACITY].into_boxed_slice()),
+                head: AtomicUsize::new(0),
+                tail: AtomicUsize::new(0),
+            }),
+        }
+    }
+
+    pub fn extend(&self, samples: &[f32]) {
+        let head = self.ring.head.load(Ordering::Relaxed);
+        let tail = self.ring.tail.load(Ordering::Acquire);
+        let used = head.wrapping_sub(tail);
+        let count = samples.len().min(RING_CAPACITY.saturating_sub(used));
+        if count == 0 {
+            return;
+        }
+        unsafe {
+            let slots = &mut *self.ring.slots.get();
+            for (index, sample) in samples.iter().take(count).enumerate() {
+                slots[head.wrapping_add(index) & RING_MASK] = *sample;
+            }
+        }
+        self.ring
+            .head
+            .store(head.wrapping_add(count), Ordering::Release);
+    }
+
+    pub fn take(&self) -> Vec<f32> {
+        let tail = self.ring.tail.load(Ordering::Relaxed);
+        let head = self.ring.head.load(Ordering::Acquire);
+        let available = head.wrapping_sub(tail).min(RING_CAPACITY);
+        let mut out = Vec::with_capacity(available);
+        unsafe {
+            let slots = &*self.ring.slots.get();
+            for index in 0..available {
+                out.push(slots[tail.wrapping_add(index) & RING_MASK]);
+            }
+        }
+        self.ring
+            .tail
+            .store(tail.wrapping_add(available), Ordering::Release);
+        out
+    }
+}
 
 pub struct Capture {
     pub samples: Vec<f32>,
     pub rate: u32,
 }
 
-type Sink = Arc<Mutex<Vec<f32>>>;
-
-struct Tap {
-    sink: Sink,
-    rate: u32,
-    seen: Arc<Mutex<bool>>,
+/// The running tap. Dropping it stops the IO proc, then removes the aggregate
+/// device and the tap in that order.
+pub struct Stream {
+    tap_id: AudioObjectID,
+    aggregate_id: AudioObjectID,
+    proc: Option<IOProc>,
+    pub rate: u32,
 }
 
-impl SCStreamOutputTrait for Tap {
-    fn did_output_sample_buffer(&self, sample: CMSampleBuffer, output_type: SCStreamOutputType) {
-        if output_type != SCStreamOutputType::Audio {
-            return;
-        }
-        let Ok(list) = sample.audio_buffer_list() else {
-            return;
-        };
-        if let Ok(mut seen) = self.seen.lock() {
-            if !*seen {
-                *seen = true;
-                eprintln!(
-                    "first audio buffer: {} buffers, {} bytes each, {} Hz",
-                    list.num_buffers(),
-                    list.get(0).map(|b| b.data_byte_size()).unwrap_or(0),
-                    self.rate
-                );
-            }
-        }
+impl Stream {
+    pub fn stop(mut self) {
+        self.teardown();
+    }
 
-        let mut channels: Vec<Vec<f32>> = Vec::new();
-        for index in 0..list.num_buffers() {
-            let Some(buffer) = list.get(index) else {
-                continue;
-            };
-            let samples: Vec<f32> = buffer
-                .data()
-                .chunks_exact(4)
-                .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-                .collect();
-            let count = buffer.number_channels.max(1) as usize;
-            if count == 1 {
-                channels.push(samples);
-            } else {
-                for channel in 0..count {
-                    channels.push(samples.iter().skip(channel).step_by(count).copied().collect());
-                }
+    fn teardown(&mut self) {
+        self.proc.take();
+        if self.aggregate_id != 0 {
+            unsafe {
+                AudioHardwareDestroyAggregateDevice(self.aggregate_id);
             }
+            self.aggregate_id = 0;
         }
-        if channels.is_empty() {
-            return;
-        }
-
-        let frames = channels.iter().map(Vec::len).min().unwrap_or(0);
-        let mut sink = self.sink.lock().unwrap();
-        for frame in 0..frames {
-            let sum: f32 = channels.iter().map(|c| c[frame]).sum();
-            sink.push(sum / channels.len() as f32);
+        if self.tap_id != 0 {
+            unsafe {
+                AudioHardwareDestroyProcessTap(self.tap_id);
+            }
+            self.tap_id = 0;
         }
     }
 }
 
-/// Starts the tap; the caller stops it when done.
-pub fn start(sink: Sink) -> Result<SCStream> {
-    let content = SCShareableContent::get().context(
-        "screen capture unavailable. Grant Screen Recording to this terminal in System Settings > Privacy & Security.",
-    )?;
-    let display = content
-        .displays()
-        .into_iter()
-        .next()
-        .context("no display found")?;
-
-    let filter = SCContentFilter::create()
-        .with_display(&display)
-        .with_excluding_windows(&[])
-        .build()?;
-
-    let rate = AUDIO_RATE;
-    let config = SCStreamConfiguration::new()
-        .with_width(2)
-        .with_height(2)
-        .with_captures_audio(true)
-        .with_excludes_current_process_audio(true)
-        .with_sample_rate(rate as i32)
-        .with_channel_count(2);
-
-    let tap = Tap {
-        sink,
-        rate,
-        seen: Arc::new(Mutex::new(false)),
-    };
-
-    let mut stream = SCStream::new(&filter, &config)?;
-    stream.add_output_handler(tap, SCStreamOutputType::Audio)?;
-    stream.start_capture()?;
-    Ok(stream)
+impl Drop for Stream {
+    fn drop(&mut self) {
+        self.teardown();
+    }
 }
 
-/// Starts a short capture to learn whether system audio is allowed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Permission {
+    Authorized,
+    Denied,
+    Unknown,
+}
+
+type PreflightFn = unsafe extern "C" fn(*const c_void, *const c_void) -> i32;
+
+extern "C" {
+    fn dlopen(path: *const c_char, mode: c_int) -> *mut c_void;
+    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+}
+
+fn preflight() -> Option<PreflightFn> {
+    static FN: OnceLock<Option<PreflightFn>> = OnceLock::new();
+    *FN.get_or_init(|| unsafe {
+        let path = CString::new(
+            "/System/Library/PrivateFrameworks/TCC.framework/Versions/A/TCC",
+        )
+        .ok()?;
+        let handle = dlopen(path.as_ptr(), 2);
+        if handle.is_null() {
+            return None;
+        }
+        let symbol = CString::new("TCCAccessPreflight").ok()?;
+        let pointer = dlsym(handle, symbol.as_ptr());
+        if pointer.is_null() {
+            return None;
+        }
+        Some(std::mem::transmute::<*mut c_void, PreflightFn>(pointer))
+    })
+}
+
+/// Whether macOS lets this app record system audio. Without a public API, this
+/// reads the same private TCC preflight AudioCap and other tap recorders use.
+pub fn permission() -> Permission {
+    let Some(preflight) = preflight() else {
+        return Permission::Unknown;
+    };
+    let service = CFString::new("kTCCServiceAudioCapture");
+    let result = unsafe { preflight(service.as_concrete_TypeRef().cast(), std::ptr::null()) };
+    match result {
+        0 => Permission::Authorized,
+        1 => Permission::Denied,
+        _ => Permission::Unknown,
+    }
+}
+
+fn key(constant: &CStr) -> CFString {
+    CFString::new(&constant.to_string_lossy())
+}
+
+fn create_tap() -> Result<(AudioObjectID, String)> {
+    let system = AudioObject::<System>::default();
+    let own_pid = std::process::id() as i32;
+    let mut excluded: Vec<Retained<NSNumber>> = Vec::new();
+    if let Ok(processes) = system.processes() {
+        for process in processes {
+            if process.get_property(PROCESS_PID).ok() == Some(own_pid) {
+                excluded.push(NSNumber::new_u32(process.id()));
+            }
+        }
+    }
+    let exclude = NSArray::from_retained_slice(&excluded);
+    let description = unsafe {
+        CATapDescription::initStereoGlobalTapButExcludeProcesses(
+            CATapDescription::alloc(),
+            &exclude,
+        )
+    };
+    unsafe {
+        description.setName(&NSString::from_str("Meetlog System Audio"));
+        description.setPrivate(true);
+        description.setMuteBehavior(CATapMuteBehavior::Unmuted);
+    }
+
+    let mut tap_id: AudioObjectID = 0;
+    let status = unsafe { AudioHardwareCreateProcessTap(Some(&description), &mut tap_id) };
+    if status != 0 {
+        return Err(anyhow!(
+            "AudioHardwareCreateProcessTap failed with OSStatus {status}"
+        ));
+    }
+    let tap = AudioObject::<Tap>::from(tap_id);
+    match tap.get_property(TAP_UID) {
+        Ok(uid) => Ok((tap_id, uid)),
+        Err(err) => {
+            unsafe {
+                AudioHardwareDestroyProcessTap(tap_id);
+            }
+            Err(anyhow!("could not read the tap UID: {err}"))
+        }
+    }
+}
+
+fn create_aggregate(tap_uid: &str, output_uid: &str) -> Result<AudioObjectID> {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let uid = format!(
+        "dev.marmanvii.meetlog.tap.{}.{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    );
+    let tap = CFDictionary::from_CFType_pairs(&[
+        (
+            key(kAudioSubTapUIDKey),
+            CFString::new(tap_uid).as_CFType(),
+        ),
+        (
+            key(kAudioSubTapDriftCompensationKey),
+            CFBoolean::true_value().as_CFType(),
+        ),
+    ]);
+    let taps = CFArray::from_CFTypes(&[tap]);
+    let sub_device = CFDictionary::from_CFType_pairs(&[(
+        key(kAudioSubDeviceUIDKey),
+        CFString::new(output_uid).as_CFType(),
+    )]);
+    let sub_devices = CFArray::from_CFTypes(&[sub_device]);
+    let description = CFDictionary::from_CFType_pairs(&[
+        (
+            key(kAudioAggregateDeviceNameKey),
+            CFString::new("Meetlog Tap").as_CFType(),
+        ),
+        (
+            key(kAudioAggregateDeviceUIDKey),
+            CFString::new(&uid).as_CFType(),
+        ),
+        (
+            key(kAudioAggregateDeviceMainSubDeviceKey),
+            CFString::new(output_uid).as_CFType(),
+        ),
+        (
+            key(kAudioAggregateDeviceIsPrivateKey),
+            CFBoolean::true_value().as_CFType(),
+        ),
+        (
+            key(kAudioAggregateDeviceIsStackedKey),
+            CFBoolean::false_value().as_CFType(),
+        ),
+        (
+            key(kAudioAggregateDeviceTapAutoStartKey),
+            CFBoolean::false_value().as_CFType(),
+        ),
+        (
+            key(kAudioAggregateDeviceSubDeviceListKey),
+            sub_devices.as_CFType(),
+        ),
+        (key(kAudioAggregateDeviceTapListKey), taps.as_CFType()),
+    ]);
+
+    let mut aggregate_id: AudioObjectID = 0;
+    let status = unsafe {
+        AudioHardwareCreateAggregateDevice(
+            &*description.as_concrete_TypeRef().cast(),
+            (&mut aggregate_id).into(),
+        )
+    };
+    if status != 0 {
+        return Err(anyhow!(
+            "AudioHardwareCreateAggregateDevice failed with OSStatus {status}"
+        ));
+    }
+    Ok(aggregate_id)
+}
+
+fn mix_callback(sink: SampleSink) -> impl FnMut(&mut [AudioBuffer]) + Send + 'static {
+    let mut scratch: Vec<f32> = Vec::with_capacity(4096);
+    move |buffers: &mut [AudioBuffer]| {
+        if buffers.is_empty() {
+            return;
+        }
+        let total_channels: usize = buffers
+            .iter()
+            .map(|buffer| buffer.get_channels().max(1) as usize)
+            .sum();
+        let frames = buffers
+            .iter()
+            .map(|buffer| buffer.data.len() / buffer.get_channels().max(1) as usize)
+            .min()
+            .unwrap_or(0);
+        if total_channels == 0 {
+            return;
+        }
+        let mut start = 0;
+        while start < frames {
+            let take = (frames - start).min(4096);
+            scratch.clear();
+            for frame in 0..take {
+                let mut sum = 0.0f32;
+                for buffer in buffers.iter() {
+                    let channels = buffer.get_channels().max(1) as usize;
+                    let base = (start + frame) * channels;
+                    for channel in 0..channels {
+                        if let Some(sample) = buffer.data.get(base + channel) {
+                            sum += *sample;
+                        }
+                    }
+                }
+                scratch.push(sum / total_channels as f32);
+            }
+            sink.extend(&scratch);
+            start += take;
+        }
+    }
+}
+
+pub fn start(sink: SampleSink) -> Result<Stream> {
+    let system = AudioObject::<System>::default();
+    let output = system
+        .current_device(Scope::Output)
+        .map_err(|err| anyhow!("no default output device: {err}"))?;
+    let output_uid: String = output
+        .get_property(DEVICE_UID)
+        .map_err(|err| anyhow!("could not read the output device UID: {err}"))?;
+
+    let (tap_id, tap_uid) = create_tap()?;
+    let aggregate_id = match create_aggregate(&tap_uid, &output_uid) {
+        Ok(id) => id,
+        Err(err) => {
+            unsafe {
+                AudioHardwareDestroyProcessTap(tap_id);
+            }
+            return Err(err);
+        }
+    };
+
+    let cleanup = |tap: AudioObjectID, aggregate: AudioObjectID| unsafe {
+        AudioHardwareDestroyAggregateDevice(aggregate);
+        AudioHardwareDestroyProcessTap(tap);
+    };
+
+    let device = AudioObject::<Device>::from(aggregate_id);
+    let rate = device
+        .get_property(DEVICE_NOMINAL_SAMPLE_RATE)
+        .ok()
+        .filter(|rate| rate.is_finite() && *rate > 0.0)
+        .map(|rate| rate.round() as u32)
+        .unwrap_or(AUDIO_RATE);
+
+    let mut proc = match device.add_io_proc(Scope::Input, mix_callback(sink)) {
+        Ok(proc) => proc,
+        Err(err) => {
+            cleanup(tap_id, aggregate_id);
+            return Err(anyhow!("could not create the audio IO proc: {err}"));
+        }
+    };
+    if let Err(err) = proc.play() {
+        drop(proc);
+        cleanup(tap_id, aggregate_id);
+        return Err(anyhow!("could not start the audio IO proc: {err}"));
+    }
+
+    Ok(Stream {
+        tap_id,
+        aggregate_id,
+        proc: Some(proc),
+        rate,
+    })
+}
+
+/// Starts a short capture to learn whether system audio is allowed and flowing.
 pub fn probe() -> Result<()> {
-    let sink: Sink = Arc::new(Mutex::new(Vec::new()));
+    if permission() == Permission::Denied {
+        return Err(anyhow!("System Audio Recording is off for Meetlog."));
+    }
+    let sink = SampleSink::new();
     let stream = start(sink.clone())?;
+    let timeout = if permission() == Permission::Authorized {
+        3_000
+    } else {
+        30_000
+    };
     let mut waited = 0;
     let mut heard = false;
-    while waited < 3_000 {
+    while waited < timeout {
         std::thread::sleep(Duration::from_millis(100));
         waited += 100;
-        if !sink.lock().unwrap().is_empty() {
+        if !sink.take().is_empty() {
             heard = true;
             break;
         }
     }
-    stream.stop_capture().ok();
-    if heard {
-        Ok(())
-    } else {
-        Err(anyhow::anyhow!("No audio arrived from the system."))
+    stream.stop();
+    if permission() == Permission::Denied {
+        return Err(anyhow!("System Audio Recording is off for Meetlog."));
     }
+    if !heard {
+        return Err(anyhow!(
+            "Allow Meetlog to record system audio in the permission prompt, then press Start again."
+        ));
+    }
+    Ok(())
 }
 
 pub fn record(seconds: f32) -> Result<Capture> {
-    let sink: Sink = Arc::new(Mutex::new(Vec::new()));
+    let sink = SampleSink::new();
     let stream = start(sink.clone())?;
+    let rate = stream.rate;
     std::thread::sleep(Duration::from_secs_f32(seconds));
-    stream.stop_capture().ok();
-    let samples = std::mem::take(&mut *sink.lock().unwrap());
-    Ok(Capture { samples, rate: AUDIO_RATE })
+    stream.stop();
+    let samples = sink.take();
+    Ok(Capture { samples, rate })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sink_round_trips_and_wraps() {
+        let sink = SampleSink::new();
+        sink.extend(&[1.0, 2.0, 3.0]);
+        assert_eq!(sink.take(), vec![1.0, 2.0, 3.0]);
+        assert!(sink.take().is_empty());
+
+        let chunk: Vec<f32> = (0..10_000).map(|index| index as f32).collect();
+        let mut pushed = 0;
+        let mut popped = Vec::new();
+        while pushed < RING_CAPACITY + 5000 {
+            sink.extend(&chunk);
+            pushed += chunk.len();
+            if pushed % 25_000 == 0 {
+                popped.extend(sink.take());
+            }
+        }
+        popped.extend(sink.take());
+        assert!((0..10_000).all(|index| popped[index] == index as f32));
+        assert!(popped.len() > RING_CAPACITY);
+    }
+
+    #[test]
+    fn sink_drops_what_does_not_fit() {
+        let sink = SampleSink::new();
+        let chunk = vec![0.5; RING_CAPACITY + 1000];
+        sink.extend(&chunk);
+        assert_eq!(sink.take().len(), RING_CAPACITY);
+        assert!(sink.take().is_empty());
+    }
 }

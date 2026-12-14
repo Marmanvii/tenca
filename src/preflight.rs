@@ -12,22 +12,22 @@ const MIC_SETTINGS: &str = "x-apple.systempreferences:com.apple.preference.secur
 
 pub struct Report {
     pub bridge: Option<String>,
-    pub screen: Option<String>,
+    pub audio: Option<String>,
     pub mic: Option<String>,
     pub settings: Option<&'static str>,
 }
 
 impl Report {
     pub fn ok(&self) -> bool {
-        self.bridge.is_none() && self.screen.is_none() && self.mic.is_none()
+        self.bridge.is_none() && self.audio.is_none() && self.mic.is_none()
     }
 
     pub fn summary(&self) -> String {
         if let Some(reason) = &self.bridge {
             return format!("The endpoint did not answer. {reason}");
         }
-        if let Some(reason) = &self.screen {
-            return format!("Capture is blocked. {reason}");
+        if let Some(reason) = &self.audio {
+            return format!("System audio is blocked. {reason}");
         }
         if let Some(reason) = &self.mic {
             return format!("The microphone is not sending audio. {reason}");
@@ -54,9 +54,7 @@ fn bridge_ok(base: &str) -> Result<()> {
 }
 
 fn system_audio_ok() -> Result<()> {
-    crate::system::probe().map_err(|err| {
-        anyhow!("Meetlog needs Screen Recording for the capture path it uses today ({err}).")
-    })
+    crate::system::probe()
 }
 
 fn mic_ok() -> Result<()> {
@@ -94,7 +92,7 @@ fn log(line: &str) {
 pub fn run(base: &str) -> Report {
     let mut report = Report {
         bridge: bridge_ok(base).err().map(|err| err.to_string()),
-        screen: None,
+        audio: None,
         mic: None,
         settings: None,
     };
@@ -104,7 +102,7 @@ pub fn run(base: &str) -> Report {
     }
     if let Err(err) = system_audio_ok() {
         log(&format!("preflight audio failed: {err:#}"));
-        report.screen = Some(err.to_string());
+        report.audio = Some(err.to_string());
         report.settings = Some(AUDIO_SETTINGS);
         return report;
     }

@@ -186,8 +186,9 @@ pub fn start(base: String) -> Result<(Handle, Receiver<Line>)> {
     let stop = Arc::new(AtomicBool::new(false));
     let level = Arc::new(AtomicU32::new(0));
     let mic_sink: Arc<Mutex<Vec<f32>>> = Arc::new(Mutex::new(Vec::new()));
-    let sys_sink: Arc<Mutex<Vec<f32>>> = Arc::new(Mutex::new(Vec::new()));
+    let sys_sink = system::SampleSink::new();
     let mic_rate = Arc::new(Mutex::new(None::<u32>));
+    let sys_rate = Arc::new(Mutex::new(None::<u32>));
 
     {
         let sink = mic_sink.clone();
@@ -211,12 +212,14 @@ pub fn start(base: String) -> Result<(Handle, Receiver<Line>)> {
     {
         let sink = sys_sink.clone();
         let stop = stop.clone();
+        let rate = sys_rate.clone();
         thread::spawn(move || match system::start(sink) {
             Ok(stream) => {
+                *rate.lock().unwrap() = Some(stream.rate);
                 while !stop.load(Ordering::SeqCst) {
                     thread::sleep(Duration::from_millis(100));
                 }
-                stream.stop_capture().ok();
+                stream.stop();
             }
             Err(err) => eprintln!("system audio: {err:#}"),
         });
@@ -233,8 +236,10 @@ pub fn start(base: String) -> Result<(Handle, Receiver<Line>)> {
             let mut gates: Option<(Gate, Gate)> = None;
             while !stop.load(Ordering::SeqCst) {
                 if gates.is_none() {
-                    if let Some(rate) = *mic_rate.lock().unwrap() {
-                        gates = Some((Gate::new(0, rate), Gate::new(1, system::AUDIO_RATE)));
+                    let mic = *mic_rate.lock().unwrap();
+                    let sys = *sys_rate.lock().unwrap();
+                    if let (Some(mic), Some(sys)) = (mic, sys) {
+                        gates = Some((Gate::new(0, mic), Gate::new(1, sys)));
                     }
                 }
                 if let Some((mine, theirs)) = gates.as_mut() {
@@ -247,7 +252,7 @@ pub fn start(base: String) -> Result<(Handle, Receiver<Line>)> {
                         stamp(&started, &mut segment);
                         let _ = work_tx.send(segment);
                     }
-                    let sys_chunk = std::mem::take(&mut *sys_sink.lock().unwrap());
+                    let sys_chunk = sys_sink.take();
                     for mut segment in theirs.push(&sys_chunk) {
                         stamp(&started, &mut segment);
                         let _ = work_tx.send(segment);

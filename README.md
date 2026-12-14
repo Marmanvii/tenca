@@ -10,7 +10,7 @@ next, system audio), sends it to `stt-bridge`, and keeps the transcript on disk.
 | Mic capture (48 kHz → 16 kHz mono WAV) | works, `mic_spike` transcribes 10 s end to end |
 | GPUI Kit window with a record button | works |
 | Engine | `stt-bridge` at `http://127.0.0.1:8477/v1` (OpenAI route) |
-| System audio (ScreenCaptureKit) | works, headless and in the bundle |
+| System audio | CoreAudio process tap, mixed to mono, aggregate rate read at start |
 | Storage | one markdown file per session in `~/Documents/Meetlog` |
 | Session list | sidebar, reads saved files |
 | Endpoint | editable in the window, saved to config.json |
@@ -28,12 +28,13 @@ next, system audio), sends it to `stt-bridge`, and keeps the transcript on disk.
 
 ## Run
 
-The app needs Screen Recording permission, not just the separate System Audio
-Recording grant, because ScreenCaptureKit builds its filter from a display. Run
-`./scripts/make-app.sh` and open `dist/Meetlog.app` so the permission attaches to
-Meetlog instead of the terminal. The bundle is signed ad hoc, so macOS may ask
-for the grant again after a rebuild. A trusted local certificate keeps the grants
-across rebuilds, but trusting it needs a keychain prompt.
+The app needs System Audio Recording permission, under Privacy & Security >
+Screen & System Audio Recording, in the System Audio Recording Only list. No
+screen recording grant is involved. Run `./scripts/make-app.sh` and open
+`dist/Meetlog.app` so the permission attaches to Meetlog instead of the terminal.
+The bundle is signed ad hoc, so macOS may ask for the grant again after a rebuild.
+A trusted local certificate keeps the grants across rebuilds, but trusting it
+needs a keychain prompt. Requires macOS 14.2 or later.
 
 ```bash
 # engine (any model the bridge can load)
@@ -56,12 +57,13 @@ remote endpoint instead.
 ## Roadmap
 
 1. **M1**: capture button that records and shows the transcript in the window (mic only).
-2. **M2**: system audio via ScreenCaptureKit (done), mic and system in one pass.
+2. **M2**: system audio via a CoreAudio process tap (done), mic and system in one pass.
 3. **M3**: VAD-gated rolling windows for a live transcript.
 4. **M4**: titles, search, reveal and copy (done). No SQLite; files are the store.
 5. **M5**: `.app` packaging (done), single instance, updater (reuse the one in stt-bridge).
 6. **M6**: sectioned meeting files, live notes and summaries (done).
-7. **M7**: follow-scroll, background recording banner, speaker filter, delete with confirmation, shortcuts and Library group header (done). Next: CoreAudio process tap.
+7. **M7**: follow-scroll, background recording banner, speaker filter, delete with confirmation, shortcuts and Library group header (done).
+8. **M8**: CoreAudio process tap replaces ScreenCaptureKit, minimum macOS 14.2 (done). Next: packaging and the updater.
 
 Known gap: GPUI has no tray/menu-bar support (zed PR #44047 is closed, unmerged), so
 menu-bar presence needs an `NSStatusItem` beside it or a floating always-on-top bar.

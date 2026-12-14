@@ -23,10 +23,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleVersion</key><string>1</string>
-    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>LSMinimumSystemVersion</key><string>14.2</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSMicrophoneUsageDescription</key>
     <string>Meetlog records your microphone to transcribe meetings.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>Meetlog records system audio so meetings played on this Mac can be transcribed.</string>
 </dict>
 </plist>
 PLIST
