@@ -25,7 +25,26 @@ audio, sends it to `stt-bridge`, and keeps the transcript on disk.
 | Summaries | OpenAI-compatible chat model, OpenRouter and Ollama presets, auto or on demand |
 | Shortcuts | Cmd N new, Cmd . stop, Cmd 1 Meetings, Cmd 2 Live, Cmd , Settings, Cmd B sidebar |
 | Live transcript (VAD windows) | works, one line per utterance |
+| First run | permission screen with microphone and system audio status |
+| Single instance | a second launch focuses the running window |
+| Updates | in-app check, checksum-verified download, bundle swap and restart |
+| Uninstall | removes the app and settings, optional meeting deletion |
+| Distribution | app icon, install.sh, Homebrew cask, CI release and optional notarization |
 | Export | not started |
+
+## Install
+
+Requires macOS 14.2 or later on Apple silicon.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Marmanvii/tenca/main/install.sh | sh
+```
+
+Or with Homebrew:
+
+```bash
+brew install --cask Marmanvii/tap/tenca
+```
 
 ## Run
 
@@ -65,7 +84,8 @@ remote endpoint instead.
 5. **M5**: `.app` packaging (done), single instance, updater (reuse the one in stt-bridge).
 6. **M6**: sectioned meeting files, live notes and summaries (done).
 7. **M7**: follow-scroll, background recording banner, speaker filter, delete with confirmation, shortcuts and Library group header (done).
-8. **M8**: CoreAudio process tap replaces ScreenCaptureKit, minimum macOS 14.2 (done). Next: packaging and the updater.
+8. **M8**: CoreAudio process tap replaces ScreenCaptureKit, minimum macOS 14.2 (done).
+9. **M9**: app icon, About, first-run permissions, updater, uninstaller, installer, cask and CI release (done).
 
 Known gap: GPUI has no tray/menu-bar support (zed PR #44047 is closed, unmerged), so
 menu-bar presence needs an `NSStatusItem` beside it or a floating always-on-top bar.

@@ -159,7 +159,7 @@ extern "C" {
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
 }
 
-fn preflight() -> Option<PreflightFn> {
+fn preflight_symbol() -> Option<PreflightFn> {
     static FN: OnceLock<Option<PreflightFn>> = OnceLock::new();
     *FN.get_or_init(|| unsafe {
         let path = CString::new(
@@ -179,19 +179,27 @@ fn preflight() -> Option<PreflightFn> {
     })
 }
 
-/// Whether macOS lets this app record system audio. Without a public API, this
-/// reads the same private TCC preflight AudioCap and other tap recorders use.
-pub fn permission() -> Permission {
-    let Some(preflight) = preflight() else {
+fn tcc_preflight(service: &str) -> Permission {
+    let Some(preflight) = preflight_symbol() else {
         return Permission::Unknown;
     };
-    let service = CFString::new("kTCCServiceAudioCapture");
+    let service = CFString::new(service);
     let result = unsafe { preflight(service.as_concrete_TypeRef().cast(), std::ptr::null()) };
     match result {
         0 => Permission::Authorized,
         1 => Permission::Denied,
         _ => Permission::Unknown,
     }
+}
+
+/// Whether macOS lets this app record system audio. Without a public API, this
+/// reads the same private TCC preflight AudioCap and other tap recorders use.
+pub fn permission() -> Permission {
+    tcc_preflight("kTCCServiceAudioCapture")
+}
+
+pub fn microphone_permission() -> Permission {
+    tcc_preflight("kTCCServiceMicrophone")
 }
 
 fn key(constant: &CStr) -> CFString {

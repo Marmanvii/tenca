@@ -1,0 +1,134 @@
+//! Removing the app and what it left on disk. The bundle is in use while the app
+//! runs, so a detached shell removes paths after this process exits.
+
+use std::path::{Path, PathBuf};
+
+pub fn home() -> PathBuf {
+    PathBuf::from(std::env::var("HOME").unwrap_or_default())
+}
+
+pub fn support_dir() -> PathBuf {
+    home().join("Library/Application Support/Tenca")
+}
+
+pub fn documents_dir() -> PathBuf {
+    home().join("Documents/Tenca")
+}
+
+/// `/Applications/Tenca.app` when running from a bundle, `None` for a dev build.
+pub fn bundle_path() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let bundle = exe.ancestors().nth(3)?;
+    if bundle.extension().is_some_and(|ext| ext == "app") {
+        Some(bundle.to_path_buf())
+    } else {
+        None
+    }
+}
+
+/// Homebrew keeps receipts for what it installed; deleting the bundle behind its
+/// back leaves `brew list` pointing at something that no longer exists.
+pub fn installed_by_brew() -> bool {
+    [
+        "/opt/homebrew/Caskroom/tenca",
+        "/usr/local/Caskroom/tenca",
+    ]
+    .iter()
+    .any(|dir| Path::new(dir).is_dir())
+}
+
+pub fn dir_size(path: &Path) -> u64 {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return 0;
+    };
+    if meta.is_file() {
+        return meta.len();
+    }
+    let Ok(read) = std::fs::read_dir(path) else {
+        return 0;
+    };
+    read.flatten()
+        .map(|entry| {
+            let kind = entry.file_type().ok();
+            if kind.is_some_and(|kind| kind.is_symlink()) {
+                return 0;
+            }
+            dir_size(&entry.path())
+        })
+        .sum()
+}
+
+pub fn human_size(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+fn quote(path: &Path) -> String {
+    format!("'{}'", path.to_string_lossy().replace('\'', r"'\''"))
+}
+
+pub fn spawn_removal(paths: &[PathBuf]) -> std::io::Result<()> {
+    let mut script = String::from("sleep 1; rm -rf --");
+    for path in paths {
+        script.push(' ');
+        script.push_str(&quote(path));
+    }
+    std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg(script)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_read_as_people_expect() {
+        assert_eq!(human_size(999), "999 B");
+        assert_eq!(human_size(1024), "1.0 KB");
+        assert_eq!(human_size(4 * 1024 * 1024), "4.0 MB");
+    }
+
+    #[test]
+    fn paths_with_spaces_and_quotes_are_quoted() {
+        assert_eq!(quote(Path::new("/tmp/a b")), "'/tmp/a b'");
+        assert_eq!(quote(Path::new("/tmp/it's")), "'/tmp/it'\\''s'");
+    }
+
+    #[test]
+    fn removal_deletes_paths_after_a_short_delay() {
+        let dir = std::env::temp_dir().join(format!("tenca-remove-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("file"), b"x").unwrap();
+        spawn_removal(&[dir.clone()]).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1600));
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn dir_size_sums_files() {
+        let dir = std::env::temp_dir().join(format!("tenca-size-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("nested")).unwrap();
+        std::fs::write(dir.join("one"), vec![0u8; 100]).unwrap();
+        std::fs::write(dir.join("nested/two"), vec![0u8; 50]).unwrap();
+        assert_eq!(dir_size(&dir), 150);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

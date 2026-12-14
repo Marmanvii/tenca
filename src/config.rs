@@ -29,12 +29,18 @@ impl Default for SummaryConfig {
     }
 }
 
+fn already_onboarded() -> bool {
+    true
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
     pub base_url: String,
     pub ui: Ui,
     pub summary: SummaryConfig,
+    #[serde(default = "already_onboarded")]
+    pub onboarded: bool,
 }
 
 impl Default for Config {
@@ -43,6 +49,7 @@ impl Default for Config {
             base_url: crate::bridge::DEFAULT_BASE.to_string(),
             ui: Ui::default(),
             summary: SummaryConfig::default(),
+            onboarded: false,
         }
     }
 }
@@ -89,6 +96,12 @@ mod tests {
         assert!(!config.ui.sidebar_collapsed);
         assert!(!config.summary.auto);
         assert!(config.summary.model.is_empty());
+        assert!(config.onboarded);
+    }
+
+    #[test]
+    fn fresh_config_starts_before_onboarding() {
+        assert!(!Config::default().onboarded);
     }
 
     #[test]

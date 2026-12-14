@@ -1,0 +1,19 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test
+        run: cargo test --lib
+      - name: Bundle
+        run: ./scripts/make-app.sh
+      - name: Verify signature
+        run: codesign --verify --deep dist/Tenca.app

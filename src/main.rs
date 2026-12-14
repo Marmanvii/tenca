@@ -19,15 +19,30 @@ use tenca::preflight;
 use tenca::session::{self, Session};
 use tenca::summarize;
 use tenca::stream::{self, Handle, Line};
+use tenca::system::{self, Permission};
+use tenca::uninstall;
+use tenca::updates;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, PartialEq)]
 enum Route {
+    Welcome,
     Meetings,
     Meeting(PathBuf),
     Settings,
+}
+
+#[derive(Clone)]
+enum UpdateState {
+    Idle,
+    Checking,
+    Latest,
+    Available(updates::Release),
+    Downloading(updates::Release),
+    Ready(PathBuf, String),
+    Failed(String),
 }
 
 actions!(
@@ -159,6 +174,9 @@ struct Tenca {
     confirm_delete: bool,
     live_scroll: ScrollHandle,
     checking: bool,
+    update: UpdateState,
+    confirm_uninstall: bool,
+    delete_meetings: bool,
 }
 
 fn clock(seconds: f64) -> String {
@@ -324,7 +342,13 @@ impl Tenca {
             confirm_delete: false,
             live_scroll: ScrollHandle::new(),
             checking: false,
+            update: UpdateState::Idle,
+            confirm_uninstall: false,
+            delete_meetings: false,
         };
+        if !this.config.onboarded {
+            this.route = Route::Welcome;
+        }
         window.focus(&this.focus_handle, cx);
         match std::env::var("TENCA_VIEW").as_deref() {
             Ok("settings") => this.route = Route::Settings,
@@ -398,6 +422,184 @@ impl Tenca {
         self.route = Route::Meeting(entry.path);
         self.live = false;
         cx.notify();
+    }
+
+    fn finish_onboarding(&mut self, cx: &mut Context<Self>) {
+        self.config.onboarded = true;
+        self.config.save();
+        self.route = Route::Meetings;
+        self.live = false;
+        self.notice = None;
+        self.checking = false;
+        cx.notify();
+    }
+
+    fn check_permissions(&mut self, cx: &mut Context<Self>) {
+        if self.checking {
+            return;
+        }
+        self.checking = true;
+        self.notice = Some(Notice::info(
+            "Checking permissions. macOS may ask for your microphone and system audio.",
+        ));
+        cx.notify();
+        cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let mut cx = cx.clone();
+            async move {
+                let report = cx
+                    .background_executor()
+                    .spawn(async move { preflight::permissions() })
+                    .await;
+                this.update(&mut cx, |this, cx| {
+                    this.checking = false;
+                    if report.ok() {
+                        this.finish_onboarding(cx);
+                    } else {
+                        this.notice = Some(Notice::error(report.summary(), report.fix()));
+                        cx.notify();
+                    }
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn check_for_updates(&mut self, cx: &mut Context<Self>) {
+        if matches!(
+            self.update,
+            UpdateState::Checking | UpdateState::Downloading(_)
+        ) {
+            return;
+        }
+        self.update = UpdateState::Checking;
+        cx.notify();
+        let (tx, rx) = std::sync::mpsc::channel::<Result<Option<updates::Release>, String>>();
+        std::thread::spawn(move || {
+            let _ = tx.send(updates::check().map_err(|err| err.to_string()));
+        });
+        cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let mut cx = cx.clone();
+            async move {
+                loop {
+                    match rx.try_recv() {
+                        Ok(result) => {
+                            this.update(&mut cx, |this, cx| {
+                                this.update = match result {
+                                    Ok(Some(release)) => UpdateState::Available(release),
+                                    Ok(None) => UpdateState::Latest,
+                                    Err(err) => UpdateState::Failed(err),
+                                };
+                                cx.notify();
+                            })
+                            .ok();
+                            break;
+                        }
+                        Err(TryRecvError::Empty) => {
+                            cx.background_executor()
+                                .timer(Duration::from_millis(80))
+                                .await;
+                        }
+                        Err(TryRecvError::Disconnected) => {
+                            this.update(&mut cx, |this, cx| {
+                                this.update = UpdateState::Failed(
+                                    "The update check stopped unexpectedly.".to_string(),
+                                );
+                                cx.notify();
+                            })
+                            .ok();
+                            break;
+                        }
+                    }
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn download_update(&mut self, release: updates::Release, cx: &mut Context<Self>) {
+        if matches!(self.update, UpdateState::Downloading(_)) {
+            return;
+        }
+        self.update = UpdateState::Downloading(release.clone());
+        cx.notify();
+        let (tx, rx) = std::sync::mpsc::channel::<Result<(PathBuf, String), String>>();
+        std::thread::spawn(move || {
+            let version = release.version.clone();
+            let _ = tx.send(
+                updates::download(&release)
+                    .map(|path| (path, version))
+                    .map_err(|err| err.to_string()),
+            );
+        });
+        cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let mut cx = cx.clone();
+            async move {
+                loop {
+                    match rx.try_recv() {
+                        Ok(result) => {
+                            this.update(&mut cx, |this, cx| {
+                                this.update = match result {
+                                    Ok((path, version)) => UpdateState::Ready(path, version),
+                                    Err(err) => UpdateState::Failed(err),
+                                };
+                                cx.notify();
+                            })
+                            .ok();
+                            break;
+                        }
+                        Err(TryRecvError::Empty) => {
+                            cx.background_executor()
+                                .timer(Duration::from_millis(80))
+                                .await;
+                        }
+                        Err(TryRecvError::Disconnected) => {
+                            this.update(&mut cx, |this, cx| {
+                                this.update = UpdateState::Failed(
+                                    "The download stopped unexpectedly.".to_string(),
+                                );
+                                cx.notify();
+                            })
+                            .ok();
+                            break;
+                        }
+                    }
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn apply_update(&mut self, archive: PathBuf, version: String, cx: &mut Context<Self>) {
+        match updates::apply(&archive) {
+            Ok(()) => cx.quit(),
+            Err(err) => {
+                self.update =
+                    UpdateState::Failed(format!("Could not install version {version}: {err}"));
+                cx.notify();
+            }
+        }
+    }
+
+    fn uninstall_now(&mut self, cx: &mut Context<Self>) {
+        let mut paths = vec![uninstall::support_dir()];
+        if let Some(bundle) = uninstall::bundle_path() {
+            paths.push(bundle);
+        }
+        if self.delete_meetings {
+            paths.push(uninstall::documents_dir());
+        }
+        match uninstall::spawn_removal(&paths) {
+            Ok(()) => cx.quit(),
+            Err(err) => {
+                self.confirm_uninstall = false;
+                self.notice = Some(Notice::error(
+                    format!("Could not start the uninstall: {err}"),
+                    None,
+                ));
+                cx.notify();
+            }
+        }
     }
 
     fn start(&mut self, cx: &mut Context<Self>) {
@@ -1739,6 +1941,336 @@ impl Tenca {
         )
     }
 
+    fn welcome_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let mic = system::microphone_permission();
+        let audio = system::permission();
+        let checking = self.checking;
+        let intro = div()
+            .v_flex()
+            .gap_2()
+            .w_full()
+            .child(
+                Label::new("Welcome to Tenca")
+                    .text_3xl()
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+            .child(
+                Label::new("Tenca records your microphone and the audio from the other apps, then writes one markdown file per meeting in Documents.")
+                    .text_base()
+                    .line_height(rems(1.5))
+                    .text_color(cx.theme().muted_foreground),
+            );
+        let permissions = card(cx)
+            .p_5()
+            .gap_0()
+            .child(permission_row(
+                "welcome-mic",
+                "Microphone",
+                "Your voice in the room.",
+                mic,
+                preflight::MIC_SETTINGS,
+                cx,
+            ))
+            .child(divider(cx))
+            .child(permission_row(
+                "welcome-audio",
+                "System audio",
+                "The other people on a call or video.",
+                audio,
+                preflight::AUDIO_SETTINGS,
+                cx,
+            ));
+        let actions = div()
+            .h_flex()
+            .items_center()
+            .gap_3()
+            .child(
+                Button::new("check-permissions")
+                    .loading(checking)
+                    .disabled(checking)
+                    .label(if checking {
+                        "Checking…"
+                    } else {
+                        "Check permissions"
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| this.check_permissions(cx))),
+            )
+            .child(
+                Button::new("continue-meetings")
+                    .ghost()
+                    .disabled(checking)
+                    .label("Continue to meetings")
+                    .on_click(cx.listener(|this, _, _, cx| this.finish_onboarding(cx))),
+            );
+
+        centered(
+            column(620.)
+                .child(intro)
+                .child(permissions)
+                .children(self.notice_view(cx))
+                .child(actions)
+                .child(
+                    Label::new("macOS asks the first time Tenca checks or starts a meeting.")
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground),
+                ),
+        )
+    }
+
+    fn about_card(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let version = format!("Version {}", updates::current());
+        let (status, failed, action): (String, bool, AnyElement) = match self.update.clone() {
+            UpdateState::Idle => (
+                "Check GitHub for a newer release.".to_string(),
+                false,
+                Button::new("check-updates")
+                    .outline()
+                    .compact()
+                    .label("Check for updates")
+                    .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(cx)))
+                    .into_any_element(),
+            ),
+            UpdateState::Checking => (
+                "Checking GitHub for a newer release…".to_string(),
+                false,
+                Button::new("checking-updates")
+                    .outline()
+                    .compact()
+                    .loading(true)
+                    .disabled(true)
+                    .label("Checking…")
+                    .into_any_element(),
+            ),
+            UpdateState::Latest => (
+                "You are on the latest version.".to_string(),
+                false,
+                Button::new("check-updates")
+                    .outline()
+                    .compact()
+                    .label("Check again")
+                    .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(cx)))
+                    .into_any_element(),
+            ),
+            UpdateState::Available(release) => (
+                format!("Version {} is available.", release.version),
+                false,
+                Button::new("download-update")
+                    .compact()
+                    .label(format!("Download {}", release.version))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.download_update(release.clone(), cx)
+                    }))
+                    .into_any_element(),
+            ),
+            UpdateState::Downloading(release) => (
+                format!("Downloading version {}…", release.version),
+                false,
+                Button::new("downloading-update")
+                    .compact()
+                    .loading(true)
+                    .disabled(true)
+                    .label("Downloading…")
+                    .into_any_element(),
+            ),
+            UpdateState::Ready(archive, version) => {
+                let label = format!("Restart to update to {version}");
+                (
+                    format!("Version {version} is ready to install."),
+                    false,
+                    Button::new("apply-update")
+                        .compact()
+                        .label(label)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.apply_update(archive.clone(), version.clone(), cx)
+                        }))
+                        .into_any_element(),
+                )
+            }
+            UpdateState::Failed(err) => (
+                format!("Update check failed. {err}"),
+                true,
+                Button::new("retry-updates")
+                    .outline()
+                    .compact()
+                    .label("Try again")
+                    .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(cx)))
+                    .into_any_element(),
+            ),
+        };
+
+        card(cx)
+            .p_5()
+            .gap_4()
+            .child(
+                div()
+                    .v_flex()
+                    .gap_2()
+                    .w_full()
+                    .child(
+                        Label::new("About")
+                            .text_lg()
+                            .font_weight(FontWeight::SEMIBOLD),
+                    )
+                    .child(
+                        Label::new("Tenca is named after the Chilean mockingbird, which imitates the songs of other birds.")
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground),
+                    ),
+            )
+            .child(divider(cx))
+            .child(
+                div()
+                    .h_flex()
+                    .items_center()
+                    .justify_between()
+                    .w_full()
+                    .child(
+                        Label::new(version)
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground),
+                    )
+                    .child(
+                        Button::new("open-repo")
+                            .ghost()
+                            .compact()
+                            .label("GitHub")
+                            .on_click(|_, _, _| {
+                                let _ = std::process::Command::new("open")
+                                    .arg("https://github.com/Marmanvii/tenca")
+                                    .spawn();
+                            }),
+                    ),
+            )
+            .child(divider(cx))
+            .child(
+                div()
+                    .h_flex()
+                    .items_center()
+                    .gap_3()
+                    .w_full()
+                    .child(
+                        div()
+                            .v_flex()
+                            .gap_1()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                Label::new("Updates")
+                                    .text_base()
+                                    .font_weight(FontWeight::MEDIUM),
+                            )
+                            .child(
+                                Label::new(status)
+                                    .text_sm()
+                                    .text_color(if failed {
+                                        cx.theme().danger
+                                    } else {
+                                        cx.theme().muted_foreground
+                                    }),
+                            ),
+                    )
+                    .child(action),
+            )
+    }
+
+    fn uninstall_card(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let support_size =
+            uninstall::human_size(uninstall::dir_size(&uninstall::support_dir()));
+        let meetings_size =
+            uninstall::human_size(uninstall::dir_size(&uninstall::documents_dir()));
+        let brew = uninstall::installed_by_brew();
+        let mut panel = card(cx)
+            .p_5()
+            .gap_3()
+            .child(
+                div()
+                    .v_flex()
+                    .gap_2()
+                    .w_full()
+                    .child(
+                        Label::new("Uninstall")
+                            .text_lg()
+                            .font_weight(FontWeight::SEMIBOLD),
+                    )
+                    .child(
+                        Label::new("Remove Tenca and its settings. Meetings stay in Documents unless you choose to delete them.")
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground),
+                    ),
+            );
+        if brew {
+            panel = panel.child(
+                Label::new("Installed with Homebrew. Run brew uninstall --cask tenca afterwards so Homebrew's receipt stays accurate.")
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground),
+            );
+        }
+        if self.confirm_uninstall {
+            panel = panel
+                .child(divider(cx))
+                .child(
+                    Label::new(format!(
+                        "The app and settings ({support_size}) are removed. Meetings in Documents ({meetings_size}) are removed only if you turn this on."
+                    ))
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground),
+                )
+                .child(
+                    Switch::new("delete-meetings")
+                        .checked(self.delete_meetings)
+                        .label("Also delete my meetings")
+                        .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                            this.delete_meetings = *checked;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    div()
+                        .h_flex()
+                        .items_center()
+                        .gap_2()
+                        .w_full()
+                        .child(
+                            Button::new("confirm-uninstall")
+                                .danger()
+                                .compact()
+                                .label("Uninstall Tenca")
+                                .on_click(cx.listener(|this, _, _, cx| this.uninstall_now(cx))),
+                        )
+                        .child(
+                            Button::new("cancel-uninstall")
+                                .ghost()
+                                .compact()
+                                .label("Cancel")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.confirm_uninstall = false;
+                                    this.delete_meetings = false;
+                                    cx.notify();
+                                })),
+                        ),
+                );
+        } else {
+            panel = panel.child(
+                div()
+                    .h_flex()
+                    .justify_end()
+                    .w_full()
+                    .child(
+                        Button::new("uninstall")
+                            .outline()
+                            .compact()
+                            .label("Uninstall Tenca…")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.confirm_uninstall = true;
+                                this.delete_meetings = false;
+                                cx.notify();
+                            })),
+                    ),
+            );
+        }
+        panel
+    }
+
     fn settings_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let folder = session::directory();
         let folder_label = folder.display().to_string();
@@ -1903,7 +2435,7 @@ impl Tenca {
             .w_full()
             .child(page_heading(
                 "Settings",
-                "Transcription, summaries and where recordings are kept.",
+                "Transcription, summaries, recordings and the app.",
                 div(),
                 cx,
             ))
@@ -1925,7 +2457,9 @@ impl Tenca {
                         .gap_4()
                         .child(transcription)
                         .child(summary_card)
-                        .child(storage),
+                        .child(storage)
+                        .child(self.about_card(cx))
+                        .child(self.uninstall_card(cx)),
                 ),
         )
     }
@@ -2048,6 +2582,54 @@ fn notice_banner(notice: &Notice, cx: &mut Context<Tenca>) -> Div {
                     let _ = std::process::Command::new("open").arg(url).spawn();
                 })
         }))
+}
+
+fn permission_row(
+    id: &'static str,
+    name: &'static str,
+    detail: &'static str,
+    state: Permission,
+    url: &'static str,
+    cx: &mut Context<Tenca>,
+) -> Div {
+    let (label, color) = match state {
+        Permission::Authorized => ("Allowed", cx.theme().foreground),
+        Permission::Denied => ("Off in System Settings", cx.theme().danger),
+        Permission::Unknown => ("Not granted yet", cx.theme().muted_foreground),
+    };
+    div()
+        .h_flex()
+        .items_center()
+        .gap_4()
+        .w_full()
+        .py(px(14.))
+        .child(
+            div()
+                .v_flex()
+                .gap_1()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    Label::new(name)
+                        .text_base()
+                        .font_weight(FontWeight::MEDIUM),
+                )
+                .child(
+                    Label::new(detail)
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground),
+                ),
+        )
+        .child(Label::new(label).text_xs().text_color(color))
+        .child(
+            Button::new(id)
+                .outline()
+                .compact()
+                .label("Open Settings")
+                .on_click(move |_, _, _| {
+                    let _ = std::process::Command::new("open").arg(url).spawn();
+                }),
+        )
 }
 
 fn line_row(
@@ -2237,37 +2819,34 @@ fn pump(lines: Receiver<Line>, cx: &mut Context<Tenca>) {
 
 impl Render for Tenca {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let sidebar = self.sidebar(window, cx);
         let route = self.route.clone();
-        let body = if self.live && self.handle.is_some() {
-            self.live_view(cx).into_any_element()
-        } else {
-            match route {
-                Route::Meetings => self.meetings_view(cx).into_any_element(),
-                Route::Meeting(path) => self.meeting_view(&path, cx).into_any_element(),
-                Route::Settings => self.settings_view(cx).into_any_element(),
-            }
-        };
-
-        div()
+        let root = div()
             .id("root")
             .key_context("Tenca")
             .track_focus(&self.focus_handle)
-            .on_action(cx.listener(|this, _: &NewMeeting, _, cx| this.start(cx)))
+            .on_action(cx.listener(|this, _: &NewMeeting, _, cx| {
+                if !matches!(this.route, Route::Welcome) {
+                    this.start(cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &StopRecording, window, cx| {
                 if this.handle.is_some() {
                     this.stop(window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &ShowMeetings, _, cx| {
-                this.route = Route::Meetings;
-                this.live = false;
-                cx.notify();
+                if !matches!(this.route, Route::Welcome) {
+                    this.route = Route::Meetings;
+                    this.live = false;
+                    cx.notify();
+                }
             }))
             .on_action(cx.listener(|this, _: &ShowSettings, _, cx| {
-                this.route = Route::Settings;
-                this.live = false;
-                cx.notify();
+                if !matches!(this.route, Route::Welcome) {
+                    this.route = Route::Settings;
+                    this.live = false;
+                    cx.notify();
+                }
             }))
             .on_action(cx.listener(|this, _: &ShowLive, _, cx| {
                 if this.handle.is_some() {
@@ -2278,20 +2857,42 @@ impl Render for Tenca {
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
             .v_flex()
             .size_full()
-            .child(TitleBar::new())
-            .child(
-                div()
-                    .h_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .child(sidebar)
-                    .child(body),
-            )
+            .child(TitleBar::new());
+
+        if matches!(route, Route::Welcome) {
+            return root.child(self.welcome_view(cx)).into_any_element();
+        }
+
+        let sidebar = self.sidebar(window, cx);
+        let body = if self.live && self.handle.is_some() {
+            self.live_view(cx).into_any_element()
+        } else {
+            match route {
+                Route::Welcome => unreachable!(),
+                Route::Meetings => self.meetings_view(cx).into_any_element(),
+                Route::Meeting(path) => self.meeting_view(&path, cx).into_any_element(),
+                Route::Settings => self.settings_view(cx).into_any_element(),
+            }
+        };
+
+        root.child(
+            div()
+                .h_flex()
+                .flex_1()
+                .min_h_0()
+                .child(sidebar)
+                .child(body),
+        )
+        .into_any_element()
     }
 }
 
 fn main() {
     tenca::legacy::migrate();
+    let Some(_instance) = tenca::single::acquire() else {
+        tenca::single::activate_existing();
+        return;
+    };
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {

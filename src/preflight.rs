@@ -6,9 +6,10 @@ use cpal::traits::StreamTrait;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const AUDIO_SETTINGS: &str =
+pub const AUDIO_SETTINGS: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
-const MIC_SETTINGS: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone";
+pub const MIC_SETTINGS: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone";
 
 pub struct Report {
     pub bridge: Option<String>,
@@ -89,6 +90,21 @@ fn log(line: &str) {
     }
 }
 
+fn check_audio_and_mic(report: &mut Report) {
+    if let Err(err) = system_audio_ok() {
+        log(&format!("preflight audio failed: {err:#}"));
+        report.audio = Some(err.to_string());
+        report.settings = Some(AUDIO_SETTINGS);
+        return;
+    }
+    log("preflight audio ok");
+    if let Err(err) = mic_ok() {
+        log(&format!("preflight mic failed: {err:#}"));
+        report.mic = Some(err.to_string());
+        report.settings = Some(MIC_SETTINGS);
+    }
+}
+
 pub fn run(base: &str) -> Report {
     let mut report = Report {
         bridge: bridge_ok(base).err().map(|err| err.to_string()),
@@ -100,16 +116,18 @@ pub fn run(base: &str) -> Report {
     if report.bridge.is_some() {
         return report;
     }
-    if let Err(err) = system_audio_ok() {
-        log(&format!("preflight audio failed: {err:#}"));
-        report.audio = Some(err.to_string());
-        report.settings = Some(AUDIO_SETTINGS);
-        return report;
-    }
-    log("preflight audio ok");
-    if let Err(err) = mic_ok() {
-        report.mic = Some(err.to_string());
-        report.settings = Some(MIC_SETTINGS);
-    }
+    check_audio_and_mic(&mut report);
+    report
+}
+
+/// Permission checks without requiring the transcription endpoint to be up.
+pub fn permissions() -> Report {
+    let mut report = Report {
+        bridge: None,
+        audio: None,
+        mic: None,
+        settings: None,
+    };
+    check_audio_and_mic(&mut report);
     report
 }
