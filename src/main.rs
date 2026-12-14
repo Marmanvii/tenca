@@ -7,6 +7,7 @@ use gpui_kit::component::sidebar::{
     Sidebar, SidebarCollapsible, SidebarFooter, SidebarItem, SidebarMenu, SidebarMenuItem,
     SidebarToggleButton,
 };
+use gpui_kit::component::tab::{Tab as UiTab, TabBar};
 use gpui_kit::component::TitleBar;
 use gpui_kit::component::*;
 use gpui_kit::*;
@@ -33,8 +34,37 @@ enum Tab {
     Summary,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum NoticeKind {
+    Info,
+    Error,
+}
+
+struct Notice {
+    kind: NoticeKind,
+    message: String,
+    fix: Option<&'static str>,
+}
+
+impl Notice {
+    fn info(message: impl Into<String>) -> Self {
+        Self {
+            kind: NoticeKind::Info,
+            message: message.into(),
+            fix: None,
+        }
+    }
+
+    fn error(message: impl Into<String>, fix: Option<&'static str>) -> Self {
+        Self {
+            kind: NoticeKind::Error,
+            message: message.into(),
+            fix,
+        }
+    }
+}
+
 struct Open {
-    path: PathBuf,
     meeting: Meeting,
 }
 
@@ -44,8 +74,7 @@ struct Meetlog {
     query: Entity<InputState>,
     title_input: Option<Entity<InputState>>,
     subscriptions: Vec<Subscription>,
-    status: String,
-    settings: Option<&'static str>,
+    notice: Option<Notice>,
     level: f32,
     lines: Vec<Line>,
     handle: Option<Handle>,
@@ -131,14 +160,13 @@ impl Meetlog {
                 }
             }),
         ];
-        Self {
+        let mut this = Self {
             config,
             endpoint,
             query,
             title_input: None,
             subscriptions,
-            status: "Stopped".to_string(),
-            settings: None,
+            notice: None,
             level: 0.0,
             lines: Vec::new(),
             handle: None,
@@ -149,7 +177,26 @@ impl Meetlog {
             live: false,
             started: None,
             tab: Tab::Transcript,
+        };
+        match std::env::var("MEETLOG_VIEW").as_deref() {
+            Ok("settings") => this.route = Route::Settings,
+            Ok(view @ ("meeting" | "transcript" | "notes" | "summary")) => {
+                if let Some(entry) = this.sessions.first().cloned() {
+                    this.attach_title(&entry.path, title_of(&entry), window, cx);
+                    this.viewing = Some(Open {
+                        meeting: meeting::read(&entry.path).unwrap_or_default(),
+                    });
+                    this.tab = match view {
+                        "notes" => Tab::Notes,
+                        "summary" => Tab::Summary,
+                        _ => Tab::Transcript,
+                    };
+                    this.route = Route::Meeting(entry.path);
+                }
+            }
+            _ => {}
         }
+        this
     }
 
     fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
@@ -158,10 +205,15 @@ impl Meetlog {
         cx.notify();
     }
 
-    fn open(&mut self, entry: session::Entry, window: &mut Window, cx: &mut Context<Self>) {
-        let title = title_of(&entry);
+    fn attach_title(
+        &mut self,
+        path: &Path,
+        title: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let input = cx.new(|cx| InputState::new(window, cx).default_value(title));
-        let path = entry.path.clone();
+        let path = path.to_path_buf();
         let subscription =
             cx.subscribe_in(&input, window, move |this, _, event: &InputEvent, _window, cx| {
                 if let InputEvent::Change = event {
@@ -179,8 +231,12 @@ impl Meetlog {
             });
         self.subscriptions.push(subscription);
         self.title_input = Some(input);
+    }
+
+    fn open(&mut self, entry: session::Entry, window: &mut Window, cx: &mut Context<Self>) {
+        let title = title_of(&entry);
+        self.attach_title(&entry.path, title, window, cx);
         self.viewing = Some(Open {
-            path: entry.path.clone(),
             meeting: meeting::read(&entry.path).unwrap_or_default(),
         });
         self.tab = Tab::Transcript;
@@ -196,8 +252,9 @@ impl Meetlog {
             return;
         }
         let base = self.config.base_url.clone();
-        self.status = "Checking the endpoint, permissions and input…".to_string();
-        self.settings = None;
+        self.notice = Some(Notice::info(
+            "Checking the endpoint, permissions and input…",
+        ));
         cx.notify();
         cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let mut cx = cx.clone();
@@ -211,8 +268,7 @@ impl Meetlog {
                         this.begin(cx);
                     } else {
                         eprintln!("preflight: {}", report.summary());
-                        this.status = report.summary();
-                        this.settings = report.fix();
+                        this.notice = Some(Notice::error(report.summary(), report.fix()));
                         cx.notify();
                     }
                 })
@@ -226,7 +282,7 @@ impl Meetlog {
         let (handle, lines) = match stream::start(self.config.base_url.clone()) {
             Ok(pair) => pair,
             Err(err) => {
-                self.status = format!("Could not start: {err:#}");
+                self.notice = Some(Notice::error(format!("Could not start: {err:#}"), None));
                 cx.notify();
                 return;
             }
@@ -234,14 +290,17 @@ impl Meetlog {
         let session = match Session::create() {
             Ok(session) => session,
             Err(err) => {
-                self.status = format!("Could not create the note: {err:#}");
+                self.notice = Some(Notice::error(
+                    format!("Could not create the note: {err:#}"),
+                    None,
+                ));
                 cx.notify();
                 return;
             }
         };
         self.handle = Some(handle);
         self.meter(cx);
-        self.status = format!("Listening, writing {}", session.file_name());
+        self.notice = None;
         self.session = Some(session);
         self.lines.clear();
         self.viewing = None;
@@ -252,22 +311,28 @@ impl Meetlog {
         pump(lines, cx);
     }
 
-    fn stop(&mut self, cx: &mut Context<Self>) {
+    fn stop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let path = self.session.as_ref().map(|s| s.path().to_path_buf());
         if let Some(handle) = self.handle.take() {
             handle.stop();
         }
         self.session = None;
         self.sessions = session::list();
-        self.status = "Stopped".to_string();
+        self.notice = None;
         self.started = None;
         self.live = false;
         if let Some(path) = path {
-            self.route = Route::Meeting(path.clone());
-            self.viewing = Some(Open {
-                path: path.clone(),
-                meeting: meeting::read(&path).unwrap_or_default(),
-            });
+            let meeting = meeting::read(&path).unwrap_or_default();
+            let title = if meeting.title.is_empty() {
+                path.file_stem()
+                    .map(|stem| stem.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "Meeting".to_string())
+            } else {
+                meeting.title.clone()
+            };
+            self.attach_title(&path, title, window, cx);
+            self.route = Route::Meeting(path);
+            self.viewing = Some(Open { meeting });
             self.tab = Tab::Summary;
         }
         cx.notify();
@@ -408,92 +473,156 @@ impl Meetlog {
             )
     }
 
-    fn header(&self, title: impl Into<String>, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .h_flex()
-            .gap_3()
-            .items_center()
-            .child(Label::new(title.into()).text_lg())
-            .child(div().flex_1())
-            .child(Label::new(self.status.clone()).text_sm())
-            .children(self.settings.map(|url| {
-                Button::new("fix")
-                    .label("Open Settings")
-                    .on_click(move |_, _, _| {
-                        let _ = std::process::Command::new("open").arg(url).spawn();
-                    })
-            }))
+    fn notice_view(&self, cx: &mut Context<Self>) -> Option<Div> {
+        self.notice
+            .as_ref()
+            .map(|notice| notice_banner(notice, cx))
     }
 
     fn live_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let elapsed = self.started.map(|at| at.elapsed().as_secs_f64()).unwrap_or(0.0);
-        let mut rows = div().v_flex().gap_2();
+        let file = self
+            .session
+            .as_ref()
+            .map(|session| format!("Writing {}", session.file_name()))
+            .unwrap_or_default();
+
+        let mut rows = div().v_flex().gap_0();
         if self.lines.is_empty() {
-            rows = rows.child(Label::new("Waiting for speech."));
+            rows = rows.child(
+                Label::new("Listening for speech. The first line appears a second or two after someone starts talking.")
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground),
+            );
         }
-        for line in &self.lines {
-            rows = rows.child(line_row(line.channel, line.at, &line.text, cx));
+        for (index, line) in self.lines.iter().enumerate() {
+            rows = rows.child(line_row(
+                format!("live-line-{index}"),
+                line.channel,
+                line.at,
+                &line.text,
+                cx,
+            ));
         }
-        div()
-            .v_flex()
-            .gap_3()
-            .p_6()
-            .flex_1()
-            .min_w_0()
-            .child(
-                div()
-                    .h_flex()
-                    .gap_3()
-                    .items_center()
-                    .child(Label::new(clock(elapsed)).text_xl())
-                    .child(level_bar(self.level, cx))
-                    .child(div().flex_1())
-                    .child(
-                        Button::new("stop")
-                            .danger()
-                            .icon(IconName::Square)
-                            .label("Stop")
-                            .on_click(cx.listener(|this, _, _, cx| this.stop(cx))),
-                    ),
-            )
-            .child(
-                div()
-                    .id("live-transcript")
-                    .flex_1()
-                    .w_full()
-                    .p_3()
-                    .rounded_md()
-                    .overflow_y_scroll()
-                    .bg(cx.theme().muted)
-                    .child(rows),
-            )
+
+        let stop = Button::new("stop")
+            .danger()
+            .icon(IconName::Square)
+            .label("Stop")
+            .on_click(cx.listener(|this, _, window, cx| this.stop(window, cx)));
+
+        centered(
+            column()
+                .children(self.notice_view(cx))
+                .child(page_heading("Recording", file, stop, cx))
+                .child(
+                    div()
+                        .h_flex()
+                        .items_center()
+                        .gap_4()
+                        .w_full()
+                        .child(
+                            Label::new(clock(elapsed))
+                                .text_3xl()
+                                .font_family(cx.theme().mono_font_family.clone()),
+                        )
+                        .child(level_bar(self.level, cx)),
+                )
+                .child(
+                    div()
+                        .id("live-transcript")
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .overflow_y_scroll()
+                        .child(rows),
+                ),
+        )
     }
 
     fn meetings_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut list = div().v_flex().gap_1();
-        if self.sessions.is_empty() {
-            list = list.child(Label::new("No meetings yet. Start one from the sidebar."));
-        }
-        for entry in &self.sessions {
-            let path = entry.path.clone();
-            list = list.child(
+        let count = self.sessions.len();
+        let subtitle = match count {
+            0 => "No recordings yet".to_string(),
+            1 => "1 recording".to_string(),
+            n => format!("{n} recordings"),
+        };
+
+        let action = if self.handle.is_some() {
+            Button::new("to-live")
+                .outline()
+                .icon(IconName::Mic)
+                .label("Recording in progress")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.live = true;
+                    cx.notify();
+                }))
+        } else {
+            Button::new("new-meeting")
+                .primary()
+                .icon(IconName::Mic)
+                .label("New meeting")
+                .on_click(cx.listener(|this, _, _, cx| this.start(cx)))
+        };
+
+        let body = if self.sessions.is_empty() {
+            card(cx).child(
                 div()
-                    .id(format!("row-{}", entry.name))
-                    .h_flex()
-                    .gap_3()
+                    .v_flex()
                     .items_center()
-                    .px_3()
-                    .py_2()
-                    .rounded_md()
-                    .hover(|style| style.bg(cx.theme().muted))
-                    .child(Icon::new(IconName::FileText).text_color(cx.theme().muted_foreground))
-                    .child(Label::new(title_of(entry)).text_sm())
-                    .child(div().flex_1())
+                    .gap_3()
+                    .w_full()
+                    .px_6()
+                    .py(px(56.))
                     .child(
-                        Label::new(when(&entry.name))
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground),
+                        div()
+                            .h_flex()
+                            .items_center()
+                            .justify_center()
+                            .w(px(44.))
+                            .h(px(44.))
+                            .rounded_lg()
+                            .bg(cx.theme().muted)
+                            .child(
+                                Icon::new(IconName::Mic)
+                                    .text_color(cx.theme().muted_foreground),
+                            ),
                     )
+                    .child(
+                        Label::new("No recordings yet")
+                            .text_lg()
+                            .font_weight(FontWeight::SEMIBOLD),
+                    )
+                    .child(
+                        div().max_w(px(360.)).child(
+                            Label::new("Press New meeting and Meetlog writes the transcript to a markdown file in Documents.")
+                                .text_sm()
+                                .text_color(cx.theme().muted_foreground)
+                                .text_center(),
+                        ),
+                    )
+                    .child(
+                        Button::new("empty-new-meeting")
+                            .primary()
+                            .icon(IconName::Mic)
+                            .label("New meeting")
+                            .on_click(cx.listener(|this, _, _, cx| this.start(cx))),
+                    ),
+            )
+        } else {
+            let mut list = div().id("meetings-list").v_flex().w_full();
+            for (index, entry) in self.sessions.iter().enumerate() {
+                let path = entry.path.clone();
+                let mut row = div()
+                    .id(format!("meeting-row-{}", entry.name))
+                    .h_flex()
+                    .items_center()
+                    .gap_3()
+                    .w_full()
+                    .px_4()
+                    .py_3()
+                    .cursor_pointer()
+                    .hover(|style| style.bg(cx.theme().muted))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if let Some(entry) = this
                             .sessions
@@ -503,120 +632,212 @@ impl Meetlog {
                         {
                             this.open(entry, window, cx);
                         }
-                    })),
-            );
-        }
-        div()
-            .v_flex()
-            .gap_3()
-            .p_6()
-            .flex_1()
-            .min_w_0()
-            .child(self.header("Meetings", cx))
-            .child(list)
+                    }));
+                if index > 0 {
+                    row = row.border_t_1().border_color(cx.theme().border);
+                }
+                list = list.child(
+                    row.child(
+                        div()
+                            .h_flex()
+                            .items_center()
+                            .justify_center()
+                            .w(px(32.))
+                            .h(px(32.))
+                            .rounded_md()
+                            .bg(cx.theme().muted)
+                            .child(
+                                Icon::new(IconName::FileText)
+                                    .text_color(cx.theme().muted_foreground),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .v_flex()
+                            .gap(px(2.))
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                Label::new(title_of(entry))
+                                    .text_sm()
+                                    .font_weight(FontWeight::MEDIUM),
+                            )
+                            .child(
+                                Label::new(when(&entry.name))
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground),
+                            ),
+                    )
+                    .child(
+                        Icon::new(IconName::ChevronRight)
+                            .text_color(cx.theme().muted_foreground),
+                    ),
+                );
+            }
+            card(cx).overflow_hidden().child(list)
+        };
+
+        centered(
+            column()
+                .children(self.notice_view(cx))
+                .child(page_heading("Meetings", subtitle, action, cx))
+                .child(
+                    div()
+                        .id("meetings-scroll")
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .overflow_y_scroll()
+                        .child(body),
+                ),
+        )
     }
 
     fn meeting_view(&mut self, path: &Path, cx: &mut Context<Self>) -> impl IntoElement {
-        let notes = self
-            .viewing
-            .as_ref()
-            .map(|open| open.meeting.notes.len())
-            .unwrap_or(0);
+        let (lines, notes, summary) = match &self.viewing {
+            Some(open) => (
+                open.meeting.lines.clone(),
+                open.meeting.notes.clone(),
+                open.meeting.summary.clone(),
+            ),
+            None => (Vec::new(), Vec::new(), None),
+        };
+        let name = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or_default()
+            .to_string();
+        let line_label = match lines.len() {
+            0 => "no transcript".to_string(),
+            1 => "1 line".to_string(),
+            n => format!("{n} lines"),
+        };
+        let subtitle = format!("{} · {line_label}", when(&name));
 
-        let mut rows = div().v_flex().gap_2();
-        if let Some(open) = &self.viewing {
-            match self.tab {
-                Tab::Transcript => {
-                    if open.meeting.lines.is_empty() {
-                        rows = rows.child(Label::new("No transcript in this file."));
-                    }
-                    for line in &open.meeting.lines {
-                        rows = rows.child(line_row(line.channel, line.at, &line.text, cx));
-                    }
+        let mut rows = div().v_flex().gap_0();
+        match self.tab {
+            Tab::Transcript => {
+                if lines.is_empty() {
+                    rows = rows.child(
+                        Label::new("No transcript in this file.")
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground),
+                    );
                 }
-                Tab::Notes => {
-                    if open.meeting.notes.is_empty() {
-                        rows = rows.child(Label::new("No notes yet."));
-                    }
-                    for note in &open.meeting.notes {
-                        rows = rows.child(
-                            div()
-                                .h_flex()
-                                .gap_2()
-                                .items_start()
-                                .child(
-                                    Label::new(clock(note.at))
-                                        .text_xs()
-                                        .w(px(44.))
-                                        .text_color(cx.theme().muted_foreground),
-                                )
-                                .child(Label::new(note.text.clone()).text_sm()),
-                        );
-                    }
+                for (index, line) in lines.iter().enumerate() {
+                    rows = rows.child(line_row(
+                        format!("saved-line-{index}"),
+                        line.channel,
+                        line.at,
+                        &line.text,
+                        cx,
+                    ));
                 }
-                Tab::Summary => match &open.meeting.summary {
-                    Some(summary) if !summary.markdown.is_empty() => {
-                        for line in summary.markdown.lines() {
-                            rows = rows.child(Label::new(line.to_string()).text_sm());
+            }
+            Tab::Notes => {
+                if notes.is_empty() {
+                    rows = rows.child(
+                        Label::new("No notes yet.")
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground),
+                    );
+                }
+                for (index, note) in notes.iter().enumerate() {
+                    rows = rows.child(note_row(
+                        format!("saved-note-{index}"),
+                        note.at,
+                        &note.text,
+                        cx,
+                    ));
+                }
+            }
+            Tab::Summary => match &summary {
+                Some(summary) if !summary.markdown.is_empty() => {
+                    for (index, line) in summary.markdown.lines().enumerate() {
+                        let trimmed = line.trim();
+                        if trimmed.is_empty() {
+                            rows = rows.child(div().h(px(6.)));
+                        } else if let Some(heading) = trimmed.strip_prefix('#') {
+                            rows = rows.child(
+                                Label::new(heading.trim_start_matches('#').trim().to_string())
+                                    .id(format!("summary-heading-{index}"))
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(cx.theme().muted_foreground)
+                                    .pt(px(6.)),
+                            );
+                        } else {
+                            rows = rows.child(
+                                Label::new(trimmed.to_string())
+                                    .id(format!("summary-line-{index}"))
+                                    .text_base()
+                                    .line_height(rems(1.45)),
+                            );
                         }
                     }
-                    _ => {
-                        rows = rows.child(Label::new(
-                            "No summary yet. Summaries arrive in the next step.",
-                        ));
-                    }
-                },
-            }
+                }
+                _ => {
+                    rows = rows.child(
+                        Label::new("No summary yet. Summaries arrive in the next step.")
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground),
+                    );
+                }
+            },
         }
 
-        let mut tabs = div().h_flex().gap_1();
-        for (tab, id, label) in [
-            (Tab::Transcript, "tab-transcript", "Transcript".to_string()),
-            (Tab::Notes, "tab-notes", format!("Notes ({notes})")),
-            (Tab::Summary, "tab-summary", "Summary".to_string()),
-        ] {
-            let active = self.tab == tab;
-            let button = if active {
-                Button::new(id).primary()
-            } else {
-                Button::new(id).ghost()
-            };
-            tabs = tabs.child(
-                button.compact().label(label).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        this.tab = tab;
-                        cx.notify();
-                    },
-                )),
-            );
-        }
+        let notes_label = if notes.is_empty() {
+            "Notes".to_string()
+        } else {
+            format!("Notes ({})", notes.len())
+        };
+        let tabs = TabBar::new("meeting-tabs")
+            .segmented()
+            .max_w(px(360.))
+            .selected_index(match self.tab {
+                Tab::Transcript => 0,
+                Tab::Notes => 1,
+                Tab::Summary => 2,
+            })
+            .on_click(cx.listener(|this, index: &usize, _window, cx| {
+                this.tab = match *index {
+                    0 => Tab::Transcript,
+                    1 => Tab::Notes,
+                    _ => Tab::Summary,
+                };
+                cx.notify();
+            }))
+            .children(vec![
+                UiTab::new().label("Transcript"),
+                UiTab::new().label(notes_label),
+                UiTab::new().label("Summary"),
+            ]);
+
         let for_reveal = path.to_path_buf();
         let for_copy = path.to_path_buf();
-        let title = self
-            .sessions
-            .iter()
-            .find(|entry| entry.path == path)
-            .map(title_of)
-            .unwrap_or_else(|| "Meeting".to_string());
-        div()
+        let heading = div()
             .v_flex()
-            .gap_3()
-            .p_6()
-            .flex_1()
-            .min_w_0()
-            .child(self.header(title, cx))
+            .gap_2()
+            .w_full()
             .child(
                 div()
                     .h_flex()
-                    .gap_2()
                     .items_center()
-                    .children(self.title_input.as_ref().map(|input| {
-                        div().flex_1().child(Input::new(input))
-                    }))
+                    .gap_3()
+                    .w_full()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .children(self.title_input.as_ref().map(|input| {
+                                Input::new(input).aria_label("Meeting title")
+                            })),
+                    )
                     .child(
                         Button::new("reveal")
                             .ghost()
                             .compact()
+                            .icon(IconName::FolderOpen)
                             .label("Reveal")
                             .on_click(move |_, _, _| {
                                 let _ = std::process::Command::new("open")
@@ -629,6 +850,7 @@ impl Meetlog {
                         Button::new("copy")
                             .ghost()
                             .compact()
+                            .icon(IconName::Copy)
                             .label("Copy")
                             .on_click(move |_, _, _| {
                                 if let Ok(text) = std::fs::read_to_string(&for_copy) {
@@ -645,74 +867,303 @@ impl Meetlog {
                             }),
                     ),
             )
-            .child(tabs)
             .child(
-                div()
-                    .id("saved-transcript")
-                    .flex_1()
-                    .w_full()
-                    .p_3()
-                    .rounded_md()
-                    .overflow_y_scroll()
-                    .bg(cx.theme().muted)
-                    .child(rows),
-            )
+                Label::new(subtitle)
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground),
+            );
+
+        centered(
+            column()
+                .children(self.notice_view(cx))
+                .child(heading)
+                .child(tabs)
+                .child(
+                    div()
+                        .id("meeting-body")
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .overflow_y_scroll()
+                        .child(rows),
+                ),
+        )
     }
 
     fn settings_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let folder = session::directory();
-        div()
-            .v_flex()
-            .gap_4()
-            .p_6()
-            .flex_1()
-            .min_w_0()
-            .child(self.header("Settings", cx))
-            .child(Label::new("Transcription").text_sm())
-            .child(
-                div()
-                    .h_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(div().flex_1().child(Input::new(&self.endpoint)))
-                    .child(
-                        Button::new("reveal-settings")
-                            .ghost()
-                            .compact()
-                            .label("Reveal folder")
-                            .on_click(move |_, _, _| {
-                                let _ = std::process::Command::new("open")
-                                    .arg(&folder)
-                                    .spawn();
-                            }),
-                    ),
-            )
-            .child(
-                Label::new("Audio is sent to an OpenAI-compatible endpoint.")
-                    .text_xs(),
-            )
+        let folder_label = folder.display().to_string();
+
+        let transcription = card(cx).p_5().gap_2().child(
+            Label::new("Transcription")
+                .text_base()
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+        .child(
+            Label::new("Meetlog sends each recording to this endpoint. Point it at a local STT Bridge or any compatible server.")
+                .text_sm()
+                .text_color(cx.theme().muted_foreground),
+        )
+        .child(
+            div()
+                .w_full()
+                .mt(px(8.))
+                .child(Input::new(&self.endpoint).aria_label("Transcription endpoint")),
+        )
+        .child(
+            Label::new("Saved as you type.")
+                .text_xs()
+                .text_color(cx.theme().muted_foreground),
+        );
+
+        let storage = card(cx).p_5().gap_2().child(
+            Label::new("Recordings")
+                .text_base()
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+        .child(
+            Label::new("One markdown file per meeting, named by start time.")
+                .text_sm()
+                .text_color(cx.theme().muted_foreground),
+        )
+        .child(
+            div()
+                .h_flex()
+                .items_center()
+                .gap_3()
+                .w_full()
+                .mt(px(8.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            Label::new(folder_label)
+                                .text_sm()
+                                .font_family(cx.theme().mono_font_family.clone())
+                                .text_color(cx.theme().muted_foreground),
+                        ),
+                )
+                .child(
+                    Button::new("reveal-folder")
+                        .outline()
+                        .compact()
+                        .icon(IconName::FolderOpen)
+                        .label("Reveal")
+                        .on_click(move |_, _, _| {
+                            let _ = std::fs::create_dir_all(&folder);
+                            let _ = std::process::Command::new("open").arg(&folder).spawn();
+                        }),
+                ),
+        );
+
+        centered(
+            column()
+                .children(self.notice_view(cx))
+                .child(page_heading(
+                    "Settings",
+                    "Endpoint and where recordings are kept.",
+                    div(),
+                    cx,
+                ))
+                .child(
+                    div()
+                        .id("settings-scroll")
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .overflow_y_scroll()
+                        .v_flex()
+                        .gap_4()
+                        .child(transcription)
+                        .child(storage),
+                ),
+        )
     }
 }
 
-fn line_row(channel: usize, at: f64, text: &str, cx: &mut Context<Meetlog>) -> impl IntoElement {
-    let who = if channel == 0 { "You" } else { "Them" };
+fn card(cx: &mut Context<Meetlog>) -> Div {
+    div()
+        .v_flex()
+        .w_full()
+        .rounded_lg()
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().background)
+}
+
+fn column() -> Div {
+    div()
+        .v_flex()
+        .gap_6()
+        .w_full()
+        .max_w(px(760.))
+        .h_full()
+        .min_h_0()
+        .px(px(32.))
+        .py(px(32.))
+}
+
+fn centered(inner: Div) -> Div {
     div()
         .h_flex()
-        .gap_2()
+        .justify_center()
+        .size_full()
+        .min_h_0()
+        .min_w_0()
+        .child(inner)
+}
+
+fn page_heading(
+    title: impl Into<SharedString>,
+    subtitle: impl Into<SharedString>,
+    actions: impl IntoElement,
+    cx: &mut Context<Meetlog>,
+) -> Div {
+    div()
+        .h_flex()
         .items_start()
+        .justify_between()
+        .gap_4()
+        .w_full()
         .child(
-            Label::new(clock(at))
-                .text_xs()
-                .w(px(44.))
-                .text_color(cx.theme().muted_foreground),
+            div()
+                .v_flex()
+                .gap_1()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    Label::new(title)
+                        .text_2xl()
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
+                .child(
+                    Label::new(subtitle)
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground),
+                ),
+        )
+        .child(div().flex_shrink_0().child(actions))
+}
+
+fn notice_banner(notice: &Notice, cx: &mut Context<Meetlog>) -> Div {
+    let error = notice.kind == NoticeKind::Error;
+    let border = if error {
+        cx.theme().danger.opacity(0.35)
+    } else {
+        cx.theme().border
+    };
+    let fill = if error {
+        cx.theme().danger.opacity(0.06)
+    } else {
+        cx.theme().muted
+    };
+    let icon_color = if error {
+        cx.theme().danger
+    } else {
+        cx.theme().muted_foreground
+    };
+    let icon = if error {
+        IconName::CircleAlert
+    } else {
+        IconName::Info
+    };
+
+    div()
+        .h_flex()
+        .items_start()
+        .gap_3()
+        .w_full()
+        .rounded_lg()
+        .border_1()
+        .border_color(border)
+        .bg(fill)
+        .px_4()
+        .py_3()
+        .child(Icon::new(icon).text_color(icon_color).mt(px(2.)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(Label::new(notice.message.clone()).text_sm()),
+        )
+        .children(notice.fix.map(|url| {
+            Button::new("notice-fix")
+                .compact()
+                .label("Open Settings")
+                .on_click(move |_, _, _| {
+                    let _ = std::process::Command::new("open").arg(url).spawn();
+                })
+        }))
+}
+
+fn line_row(
+    id: String,
+    channel: usize,
+    at: f64,
+    text: &str,
+    cx: &mut Context<Meetlog>,
+) -> impl IntoElement {
+    let you = channel == 0;
+    div()
+        .id(id)
+        .h_flex()
+        .items_start()
+        .gap_3()
+        .w_full()
+        .py(px(6.))
+        .child(
+            div().w(px(44.)).flex_shrink_0().child(
+                Label::new(clock(at))
+                    .text_xs()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_color(cx.theme().muted_foreground),
+            ),
         )
         .child(
-            Label::new(who)
-                .text_xs()
-                .w(px(40.))
-                .text_color(cx.theme().muted_foreground),
+            div().w(px(44.)).flex_shrink_0().child(
+                Label::new(if you { "You" } else { "Them" })
+                    .text_xs()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(if you {
+                        cx.theme().foreground
+                    } else {
+                        cx.theme().muted_foreground
+                    }),
+            ),
         )
-        .child(Label::new(text.to_string()).text_sm())
+        .child(
+            div().flex_1().min_w_0().child(
+                Label::new(text.to_string())
+                    .text_base()
+                    .line_height(rems(1.45)),
+            ),
+        )
+}
+
+fn note_row(id: String, at: f64, text: &str, cx: &mut Context<Meetlog>) -> impl IntoElement {
+    div()
+        .id(id)
+        .h_flex()
+        .items_start()
+        .gap_3()
+        .w_full()
+        .py(px(6.))
+        .child(
+            div().w(px(44.)).flex_shrink_0().child(
+                Label::new(clock(at))
+                    .text_xs()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_color(cx.theme().muted_foreground),
+            ),
+        )
+        .child(
+            div().flex_1().min_w_0().child(
+                Label::new(text.to_string())
+                    .text_base()
+                    .line_height(rems(1.45)),
+            ),
+        )
 }
 
 fn pump(lines: Receiver<Line>, cx: &mut Context<Meetlog>) {
