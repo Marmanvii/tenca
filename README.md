@@ -43,7 +43,8 @@ curl -fsSL https://raw.githubusercontent.com/Marmanvii/tenca/main/install.sh | s
 Or with Homebrew:
 
 ```bash
-brew install --cask Marmanvii/tap/tenca
+brew trust marmanvii/tap
+brew install --cask marmanvii/tap/tenca
 ```
 
 ## Run
