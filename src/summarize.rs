@@ -96,7 +96,7 @@ pub fn summarize(settings: &SummaryConfig, meeting: &Meeting) -> Result<String> 
     let mut request = agent
         .post(&endpoint(&settings.base_url))
         .header("Content-Type", "application/json")
-        .header("X-Title", "Meetlog");
+        .header("X-Title", "Tenca");
     if !key.is_empty() {
         request = request.header("Authorization", &format!("Bearer {key}"));
     }

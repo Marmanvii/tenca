@@ -1,7 +1,8 @@
-# Meetlog
+# Tenca
 
-Local-first meeting transcription. A GPUI desktop app that records the mic (and,
-next, system audio), sends it to `stt-bridge`, and keeps the transcript on disk.
+Local-first meeting transcription, named after the Chilean mockingbird that
+imitates other birds. A GPUI desktop app that records the microphone and system
+audio, sends it to `stt-bridge`, and keeps the transcript on disk.
 
 ## State
 
@@ -11,10 +12,10 @@ next, system audio), sends it to `stt-bridge`, and keeps the transcript on disk.
 | GPUI Kit window with a record button | works |
 | Engine | `stt-bridge` at `http://127.0.0.1:8477/v1` (OpenAI route) |
 | System audio | CoreAudio process tap, mixed to mono, aggregate rate read at start |
-| Storage | one markdown file per session in `~/Documents/Meetlog` |
+| Storage | one markdown file per session in `~/Documents/Tenca` |
 | Session list | sidebar, reads saved files |
 | Endpoint | editable in the window, saved to config.json |
-| Pre-flight | endpoint, screen recording and microphone checked before listening |
+| Pre-flight | endpoint, system audio and microphone checked before listening |
 | Titles and search | front matter per file, sidebar search over title and body |
 | Navigation | collapsible icon sidebar, Meetings, Meeting detail, Settings |
 | Meeting detail | Transcript, Notes and Summary tabs; notes jump to their line, edit and delete |
@@ -24,17 +25,18 @@ next, system audio), sends it to `stt-bridge`, and keeps the transcript on disk.
 | Summaries | OpenAI-compatible chat model, OpenRouter and Ollama presets, auto or on demand |
 | Shortcuts | Cmd N new, Cmd . stop, Cmd 1 Meetings, Cmd 2 Live, Cmd , Settings, Cmd B sidebar |
 | Live transcript (VAD windows) | works, one line per utterance |
-| Meeting title, search, export | not started |
+| Export | not started |
 
 ## Run
 
 The app needs System Audio Recording permission, under Privacy & Security >
 Screen & System Audio Recording, in the System Audio Recording Only list. No
 screen recording grant is involved. Run `./scripts/make-app.sh` and open
-`dist/Meetlog.app` so the permission attaches to Meetlog instead of the terminal.
-The bundle is signed ad hoc, so macOS may ask for the grant again after a rebuild.
-A trusted local certificate keeps the grants across rebuilds, but trusting it
-needs a keychain prompt. Requires macOS 14.2 or later.
+`dist/Tenca.app` so the permission attaches to Tenca instead of the terminal.
+Data from the old Meetlog directories moves on first launch. The bundle is
+signed ad hoc, so macOS may ask for the grant again after a rebuild. A trusted
+local certificate keeps the grants across rebuilds, but trusting it needs a
+keychain prompt. Requires macOS 14.2 or later.
 
 ```bash
 # engine (any model the bridge can load)

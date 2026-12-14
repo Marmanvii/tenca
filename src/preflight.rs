@@ -77,7 +77,7 @@ fn mic_ok() -> Result<()> {
 
 fn log(line: &str) {
     let home = std::env::var("HOME").unwrap_or_default();
-    let dir = std::path::PathBuf::from(home).join("Library/Application Support/Meetlog");
+    let dir = std::path::PathBuf::from(home).join("Library/Application Support/Tenca");
     let _ = std::fs::create_dir_all(&dir);
     use std::io::Write;
     if let Ok(mut file) = std::fs::OpenOptions::new()

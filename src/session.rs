@@ -112,7 +112,7 @@ fn clock(seconds: f64) -> String {
 
 pub fn directory() -> PathBuf {
     let home = std::env::var("HOME").unwrap_or_default();
-    PathBuf::from(home).join("Documents/Meetlog")
+    PathBuf::from(home).join("Documents/Tenca")
 }
 
 impl Session {
@@ -188,7 +188,7 @@ mod tests {
 
     #[test]
     fn search_finds_titles_and_bodies() {
-        let dir = std::env::temp_dir().join("meetlog-search-test");
+        let dir = std::env::temp_dir().join("tenca-search-test");
         let _ = std::fs::remove_dir_all(&dir);
         let mut budget = Session::create_in(dir.clone()).unwrap();
         budget.append(0, 1.0, "the quarterly budget").unwrap();
@@ -204,7 +204,7 @@ mod tests {
 
     #[test]
     fn titles_round_trip() {
-        let dir = std::env::temp_dir().join("meetlog-title-test");
+        let dir = std::env::temp_dir().join("tenca-title-test");
         let _ = std::fs::remove_dir_all(&dir);
         let session = Session::create_in(dir).unwrap();
         assert!(title_of(session.path()).starts_with("Meeting"));
@@ -214,7 +214,7 @@ mod tests {
 
     #[test]
     fn writes_header_sections_and_lines() {
-        let dir = std::env::temp_dir().join("meetlog-session-test");
+        let dir = std::env::temp_dir().join("tenca-session-test");
         let _ = std::fs::remove_dir_all(&dir);
         let mut session = Session::create_in(dir.clone()).unwrap();
         session.append(0, 1.5, "Hola").unwrap();
@@ -233,7 +233,7 @@ mod tests {
 
     #[test]
     fn transcript_lines_survive_a_note_rewrite() {
-        let dir = std::env::temp_dir().join("meetlog-session-notes-test");
+        let dir = std::env::temp_dir().join("tenca-session-notes-test");
         let _ = std::fs::remove_dir_all(&dir);
         let mut session = Session::create_in(dir).unwrap();
         session.append(0, 1.0, "one").unwrap();

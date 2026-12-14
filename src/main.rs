@@ -13,12 +13,12 @@ use gpui_kit::component::tab::{Tab as UiTab, TabBar};
 use gpui_kit::component::TitleBar;
 use gpui_kit::component::*;
 use gpui_kit::*;
-use meetlog::config::Config;
-use meetlog::meeting::{self, Meeting, Note};
-use meetlog::preflight;
-use meetlog::session::{self, Session};
-use meetlog::summarize;
-use meetlog::stream::{self, Handle, Line};
+use tenca::config::Config;
+use tenca::meeting::{self, Meeting, Note};
+use tenca::preflight;
+use tenca::session::{self, Session};
+use tenca::summarize;
+use tenca::stream::{self, Handle, Line};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
@@ -31,7 +31,7 @@ enum Route {
 }
 
 actions!(
-    meetlog,
+    tenca,
     [
         NewMeeting,
         StopRecording,
@@ -126,7 +126,7 @@ struct Open {
     meeting: Meeting,
 }
 
-struct Meetlog {
+struct Tenca {
     config: Config,
     endpoint: Entity<InputState>,
     query: Entity<InputState>,
@@ -189,7 +189,7 @@ fn title_of(entry: &session::Entry) -> String {
     }
 }
 
-fn level_bar(level: f32, cx: &mut Context<Meetlog>) -> impl IntoElement {
+fn level_bar(level: f32, cx: &mut Context<Tenca>) -> impl IntoElement {
     let width = 140.;
     div()
         .w(px(width))
@@ -205,7 +205,7 @@ fn level_bar(level: f32, cx: &mut Context<Meetlog>) -> impl IntoElement {
         )
 }
 
-impl Meetlog {
+impl Tenca {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let config = Config::load();
         let endpoint = cx.new(|cx| {
@@ -326,7 +326,7 @@ impl Meetlog {
             checking: false,
         };
         window.focus(&this.focus_handle, cx);
-        match std::env::var("MEETLOG_VIEW").as_deref() {
+        match std::env::var("TENCA_VIEW").as_deref() {
             Ok("settings") => this.route = Route::Settings,
             Ok(view @ ("meeting" | "transcript" | "notes" | "summary")) => {
                 if let Some(entry) = this.sessions.first().cloned() {
@@ -815,7 +815,7 @@ impl Meetlog {
                         .collapsed(collapsed)
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
                 )
-                .children((!collapsed).then(|| Label::new("Meetlog").text_lg())),
+                .children((!collapsed).then(|| Label::new("Tenca").text_lg())),
         );
         if !collapsed {
             header = header.child(Input::new(&self.query).cleanable(true));
@@ -1132,7 +1132,7 @@ impl Meetlog {
                     )
                     .child(
                         div().max_w(px(360.)).child(
-                            Label::new("Press New meeting and Meetlog writes the transcript to a markdown file in Documents.")
+                            Label::new("Press New meeting and Tenca writes the transcript to a markdown file in Documents.")
                                 .text_sm()
                                 .text_color(cx.theme().muted_foreground)
                                 .text_center(),
@@ -1462,7 +1462,7 @@ impl Meetlog {
                                             .font_weight(FontWeight::MEDIUM),
                                     )
                                     .child(
-                                        Label::new("Meetlog can summarize the transcript and notes with the model set in Settings.")
+                                        Label::new("Tenca can summarize the transcript and notes with the model set in Settings.")
                                             .text_sm()
                                             .text_color(cx.theme().muted_foreground),
                                     )
@@ -1749,7 +1749,7 @@ impl Meetlog {
                 .font_weight(FontWeight::SEMIBOLD),
         )
         .child(
-            Label::new("Meetlog sends each recording to this endpoint. Point it at a local STT Bridge or any compatible server.")
+            Label::new("Tenca sends each recording to this endpoint. Point it at a local STT Bridge or any compatible server.")
                 .text_sm()
                 .text_color(cx.theme().muted_foreground),
         )
@@ -1931,7 +1931,7 @@ impl Meetlog {
     }
 }
 
-fn card(cx: &mut Context<Meetlog>) -> Div {
+fn card(cx: &mut Context<Tenca>) -> Div {
     div()
         .v_flex()
         .w_full()
@@ -1941,7 +1941,7 @@ fn card(cx: &mut Context<Meetlog>) -> Div {
         .bg(cx.theme().background)
 }
 
-fn divider(cx: &mut Context<Meetlog>) -> Div {
+fn divider(cx: &mut Context<Tenca>) -> Div {
     div().w_full().h(px(1.)).bg(cx.theme().border)
 }
 
@@ -1971,7 +1971,7 @@ fn page_heading(
     title: impl Into<SharedString>,
     subtitle: impl Into<SharedString>,
     actions: impl IntoElement,
-    cx: &mut Context<Meetlog>,
+    cx: &mut Context<Tenca>,
 ) -> Div {
     div()
         .h_flex()
@@ -1999,7 +1999,7 @@ fn page_heading(
         .child(div().flex_shrink_0().child(actions))
 }
 
-fn notice_banner(notice: &Notice, cx: &mut Context<Meetlog>) -> Div {
+fn notice_banner(notice: &Notice, cx: &mut Context<Tenca>) -> Div {
     let error = notice.kind == NoticeKind::Error;
     let border = if error {
         cx.theme().danger.opacity(0.35)
@@ -2055,7 +2055,7 @@ fn line_row(
     channel: usize,
     at: f64,
     text: &str,
-    cx: &mut Context<Meetlog>,
+    cx: &mut Context<Tenca>,
 ) -> impl IntoElement {
     let you = channel == 0;
     div()
@@ -2097,7 +2097,7 @@ fn line_row(
 fn field(
     label: &str,
     input: impl IntoElement,
-    cx: &mut Context<Meetlog>,
+    cx: &mut Context<Tenca>,
 ) -> Div {
     div()
         .v_flex()
@@ -2117,7 +2117,7 @@ fn section_label(text: impl Into<SharedString>) -> Label {
         .font_weight(FontWeight::SEMIBOLD)
 }
 
-fn live_note_row(id: String, note: &Note, cx: &mut Context<Meetlog>) -> impl IntoElement {
+fn live_note_row(id: String, note: &Note, cx: &mut Context<Tenca>) -> impl IntoElement {
     div()
         .id(id)
         .v_flex()
@@ -2142,7 +2142,7 @@ fn saved_note_row(
     index: usize,
     note: &Note,
     path: &Path,
-    cx: &mut Context<Meetlog>,
+    cx: &mut Context<Tenca>,
 ) -> impl IntoElement {
     let jump_at = note.at;
     let delete_path = path.to_path_buf();
@@ -2198,8 +2198,8 @@ fn saved_note_row(
         )
 }
 
-fn pump(lines: Receiver<Line>, cx: &mut Context<Meetlog>) {
-    cx.spawn(|this: WeakEntity<Meetlog>, cx: &mut AsyncApp| {
+fn pump(lines: Receiver<Line>, cx: &mut Context<Tenca>) {
+    cx.spawn(|this: WeakEntity<Tenca>, cx: &mut AsyncApp| {
         let mut cx = cx.clone();
         async move {
             loop {
@@ -2235,7 +2235,7 @@ fn pump(lines: Receiver<Line>, cx: &mut Context<Meetlog>) {
     .detach();
 }
 
-impl Render for Meetlog {
+impl Render for Tenca {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let sidebar = self.sidebar(window, cx);
         let route = self.route.clone();
@@ -2251,7 +2251,7 @@ impl Render for Meetlog {
 
         div()
             .id("root")
-            .key_context("Meetlog")
+            .key_context("Tenca")
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(|this, _: &NewMeeting, _, cx| this.start(cx)))
             .on_action(cx.listener(|this, _: &StopRecording, window, cx| {
@@ -2291,6 +2291,7 @@ impl Render for Meetlog {
 }
 
 fn main() {
+    tenca::legacy::migrate();
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
@@ -2308,8 +2309,8 @@ fn main() {
                 ..TitleBar::window_options()
             };
             gpui_kit::open_window(options, cx, |window, cx| {
-                let view = cx.new(|cx| Meetlog::new(window, cx));
-                if std::env::var("MEETLOG_AUTOSTART").is_ok() {
+                let view = cx.new(|cx| Tenca::new(window, cx));
+                if std::env::var("TENCA_AUTOSTART").is_ok() {
                     view.update(cx, |this, cx| this.autostart(cx));
                 }
                 view

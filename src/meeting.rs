@@ -417,7 +417,7 @@ mod tests {
 
     #[test]
     fn notes_can_be_added_edited_and_removed_without_touching_the_rest() {
-        let dir = std::env::temp_dir().join("meetlog-notes-test");
+        let dir = std::env::temp_dir().join("tenca-notes-test");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("note.md");
@@ -452,7 +452,7 @@ mod tests {
 
     #[test]
     fn write_notes_adds_a_section_to_old_files() {
-        let dir = std::env::temp_dir().join("meetlog-notes-old-test");
+        let dir = std::env::temp_dir().join("tenca-notes-old-test");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("old.md");
@@ -470,7 +470,7 @@ mod tests {
 
     #[test]
     fn summary_is_written_with_its_model() {
-        let dir = std::env::temp_dir().join("meetlog-summary-test");
+        let dir = std::env::temp_dir().join("tenca-summary-test");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("meeting.md");

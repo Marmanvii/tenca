@@ -217,7 +217,7 @@ fn create_tap() -> Result<(AudioObjectID, String)> {
         )
     };
     unsafe {
-        description.setName(&NSString::from_str("Meetlog System Audio"));
+        description.setName(&NSString::from_str("Tenca System Audio"));
         description.setPrivate(true);
         description.setMuteBehavior(CATapMuteBehavior::Unmuted);
     }
@@ -244,7 +244,7 @@ fn create_tap() -> Result<(AudioObjectID, String)> {
 fn create_aggregate(tap_uid: &str, output_uid: &str) -> Result<AudioObjectID> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let uid = format!(
-        "dev.marmanvii.meetlog.tap.{}.{}",
+        "dev.marmanvii.tenca.tap.{}.{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     );
@@ -267,7 +267,7 @@ fn create_aggregate(tap_uid: &str, output_uid: &str) -> Result<AudioObjectID> {
     let description = CFDictionary::from_CFType_pairs(&[
         (
             key(kAudioAggregateDeviceNameKey),
-            CFString::new("Meetlog Tap").as_CFType(),
+            CFString::new("Tenca Tap").as_CFType(),
         ),
         (
             key(kAudioAggregateDeviceUIDKey),
@@ -409,7 +409,7 @@ pub fn start(sink: SampleSink) -> Result<Stream> {
 /// Starts a short capture to learn whether system audio is allowed and flowing.
 pub fn probe() -> Result<()> {
     if permission() == Permission::Denied {
-        return Err(anyhow!("System Audio Recording is off for Meetlog."));
+        return Err(anyhow!("System Audio Recording is off for Tenca."));
     }
     let sink = SampleSink::new();
     let stream = start(sink.clone())?;
@@ -430,11 +430,11 @@ pub fn probe() -> Result<()> {
     }
     stream.stop();
     if permission() == Permission::Denied {
-        return Err(anyhow!("System Audio Recording is off for Meetlog."));
+        return Err(anyhow!("System Audio Recording is off for Tenca."));
     }
     if !heard {
         return Err(anyhow!(
-            "Allow Meetlog to record system audio in the permission prompt, then press Start again."
+            "Allow Tenca to record system audio in the permission prompt, then press Start again."
         ));
     }
     Ok(())

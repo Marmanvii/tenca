@@ -49,7 +49,7 @@ impl Default for Config {
 
 fn path() -> PathBuf {
     let home = std::env::var("HOME").unwrap_or_default();
-    PathBuf::from(home).join("Library/Application Support/Meetlog/config.json")
+    PathBuf::from(home).join("Library/Application Support/Tenca/config.json")
 }
 
 impl Config {

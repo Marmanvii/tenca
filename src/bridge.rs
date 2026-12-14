@@ -14,7 +14,7 @@ fn agent() -> ureq::Agent {
 }
 
 pub fn transcribe(wav: &[u8], base: &str) -> Result<String> {
-    const BOUNDARY: &str = "----meetlog-boundary";
+    const BOUNDARY: &str = "----tenca-boundary";
     let mut body = Vec::new();
     body.extend_from_slice(
         format!(
@@ -26,7 +26,7 @@ pub fn transcribe(wav: &[u8], base: &str) -> Result<String> {
     body.extend_from_slice(wav);
     body.extend_from_slice(
         format!(
-            "\r\n--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nmeetlog\r\n\
+            "\r\n--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\ntenca\r\n\
              --{BOUNDARY}--\r\n"
         )
         .as_bytes(),

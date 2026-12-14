@@ -2,7 +2,7 @@ use anyhow::Result;
 use std::time::{Duration, Instant};
 
 fn main() -> Result<()> {
-    let (handle, lines) = meetlog::stream::start(meetlog::bridge::DEFAULT_BASE.to_string())?;
+    let (handle, lines) = tenca::stream::start(tenca::bridge::DEFAULT_BASE.to_string())?;
     println!("listening for 25 s; speak, or play something");
     let started = Instant::now();
     let mut tick = Instant::now();
