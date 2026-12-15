@@ -5,6 +5,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::label::Label;
 use gpui_kit::component::progress::Progress;
 use gpui_kit::base::component_traits::Collapsible;
+use gpui_kit::base::{transition, ElementExt, Transition};
 use gpui_kit::component::sidebar::{
     Sidebar, SidebarCollapsible, SidebarFooter, SidebarGroup, SidebarItem, SidebarMenu,
     SidebarMenuItem, SidebarToggleButton,
@@ -28,8 +29,10 @@ use tenca::stream::{self, Handle, Line};
 use tenca::system::{self, Permission};
 use tenca::uninstall;
 use tenca::updates;
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::time::{Duration, Instant};
 
@@ -204,6 +207,7 @@ struct Tenca {
     delete_meetings: bool,
     playback: Option<Playback>,
     confirm_audio_delete: bool,
+    audio_bar_bounds: Rc<Cell<Bounds<Pixels>>>,
     download_rates: HashMap<String, DownloadRate>,
 }
 
@@ -383,8 +387,19 @@ fn engine_notice(status: &EngineStatus, speed: f64) -> (String, Option<f32>) {
     }
 }
 
-fn level_bar(level: f32, cx: &mut Context<Tenca>) -> impl IntoElement {
+fn level_bar(level: f32, window: &mut Window, cx: &mut Context<Tenca>) -> impl IntoElement {
     let width = 140.;
+    let (duration, easing) = {
+        let motion = cx.theme().motion_tokens();
+        (motion.duration_fast, motion.easing_move.clone())
+    };
+    let animated = transition(
+        "mic-level",
+        level.clamp(0.0, 1.0),
+        Transition::new(duration).easing(easing),
+        window,
+        cx,
+    );
     div()
         .w(px(width))
         .h(px(6.))
@@ -395,7 +410,7 @@ fn level_bar(level: f32, cx: &mut Context<Tenca>) -> impl IntoElement {
                 .h_full()
                 .rounded_full()
                 .bg(cx.theme().primary)
-                .w(px(width * level.clamp(0.0, 1.0))),
+                .w(px(width * animated)),
         )
 }
 
@@ -621,6 +636,7 @@ impl Tenca {
             delete_meetings: false,
             playback: None,
             confirm_audio_delete: false,
+            audio_bar_bounds: Rc::new(Cell::new(Bounds::default())),
             download_rates: HashMap::new(),
         };
         if !this.config.onboarded {
@@ -728,8 +744,26 @@ impl Tenca {
                 return;
             }
         }
+        self.start_playback(meeting, 0.0, cx);
+    }
+
+    fn seek_audio(&mut self, meeting: &Path, fraction: f32, cx: &mut Context<Self>) {
+        let audio_path = session::audio_path(meeting);
+        if let Some(player) = self.playback.as_ref() {
+            if player.path() == &audio_path && !player.finished() {
+                player.seek(fraction);
+                self.confirm_audio_delete = false;
+                cx.notify();
+                return;
+            }
+        }
+        self.start_playback(meeting, fraction, cx);
+    }
+
+    fn start_playback(&mut self, meeting: &Path, fraction: f32, cx: &mut Context<Self>) {
+        let audio_path = session::audio_path(meeting);
         self.playback = None;
-        match Playback::start(&audio_path) {
+        match Playback::start_at(&audio_path, fraction) {
             Ok(player) => {
                 self.playback = Some(player);
                 self.confirm_audio_delete = false;
@@ -2191,7 +2225,11 @@ impl Tenca {
         )
     }
 
-    fn live_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn live_view(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let elapsed = self.started.map(|at| at.elapsed().as_secs_f64()).unwrap_or(0.0);
         let file = self
             .session
@@ -2344,7 +2382,7 @@ impl Tenca {
                                         .text_xs()
                                         .text_color(cx.theme().muted_foreground),
                                 )
-                                .child(level_bar(self.level, cx)),
+                                .child(level_bar(self.level, window, cx)),
                         ),
                 )
                 .child(panes),
@@ -3077,12 +3115,38 @@ impl Tenca {
                             .items_center()
                             .gap_3()
                             .w_full()
-                            .child(
+                            .child({
+                                let bar_bounds = self.audio_bar_bounds.clone();
+                                let bar_path = path.to_path_buf();
                                 div()
                                     .flex_1()
                                     .min_w_0()
-                                    .child(progress_bar("audio-progress", progress, false, cx)),
-                            )
+                                    .py(px(5.))
+                                    .cursor_pointer()
+                                    .on_prepaint(move |bounds, _, _| bar_bounds.set(bounds))
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                                            let bounds = this.audio_bar_bounds.get();
+                                            let width = bounds.size.width;
+                                            if width > px(0.) {
+                                                let offset = (event.position.x - bounds.left())
+                                                    .clamp(px(0.), width);
+                                                this.seek_audio(
+                                                    &bar_path,
+                                                    offset / width,
+                                                    cx,
+                                                );
+                                            }
+                                        }),
+                                    )
+                                    .child(progress_bar(
+                                        "audio-progress",
+                                        progress,
+                                        false,
+                                        cx,
+                                    ))
+                            })
                             .child(
                                 Label::new(format!(
                                     "{} / {}",
@@ -4677,7 +4741,7 @@ impl Render for Tenca {
 
         let sidebar = self.sidebar(window, cx);
         let body = if self.live && self.handle.is_some() {
-            self.live_view(cx).into_any_element()
+            self.live_view(window, cx).into_any_element()
         } else if self.live {
             self.preparing_view(cx).into_any_element()
         } else {
