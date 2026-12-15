@@ -113,5 +113,11 @@ jobs:
           tag="v$version"
           (cd out && sha256sum Tenca-macos-arm64.zip Tenca-linux-x86_64.tar.gz Tenca-linux-x86_64.AppImage > sha256sums.txt)
           cat out/sha256sums.txt
-          gh release create "$tag" out/* --title "Tenca $version" --generate-notes ||
-            gh release upload "$tag" out/* --clobber
+          notes_file="release-notes/$tag.md"
+          if [ -f "$notes_file" ]; then
+            gh release create "$tag" out/* --title "Tenca $version" --notes-file "$notes_file" ||
+              gh release upload "$tag" out/* --clobber
+          else
+            gh release create "$tag" out/* --title "Tenca $version" --generate-notes ||
+              gh release upload "$tag" out/* --clobber
+          fi

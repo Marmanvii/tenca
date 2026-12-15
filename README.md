@@ -13,17 +13,18 @@ and keeps the transcript on disk.
 | Engine | local STT Bridge library, OpenAI, Deepgram or any OpenAI-compatible endpoint |
 | Local engine | shared config, venv, bridge.py and models with STT Bridge; starts on demand, stops on exit |
 | Engine source | explicit Local engine (Tenca runs it) or remote provider (Tenca only sends HTTP) |
-| Engine settings | status, default model list with sizes, per-model download/delete, progress, downloaded-only selection, custom id, apply/restart |
+| Engine settings | status, default model list with sizes, per-model download/delete with speed, remaining time and progress, downloaded-only selection, custom id, apply/restart |
 | Remote transcription | OpenAI, Deepgram or OpenAI-compatible endpoint with API key, model and language |
 | System audio | CoreAudio process tap on macOS; PipeWire/PulseAudio monitor via `parec` on Linux |
 | Storage | one markdown file and matching WAV per session in `~/Documents/Tenca` |
 | Session list | sidebar, reads saved files |
 | Endpoint | editable in the window with remote settings, saved to config.json |
 | Pre-flight | endpoint, system audio and microphone checked before listening |
+| Meeting start | Starting meeting screen shows setup phase and progress, explains first-run setup and Allow prompts, and retries on failure |
 | Titles and search | front matter per file, sidebar search over title and body |
 | Navigation | collapsible icon sidebar, Meetings, Meeting detail, Settings |
 | Meeting detail | Transcript, Notes and Summary tabs; notes jump to their line, edit and delete |
-| Meeting audio | 16 kHz mono WAV beside the markdown; play, pause and delete audio while transcript, notes and summary stay |
+| Meeting audio | 16 kHz mono WAV beside the markdown; play, pause, click the progress bar to seek and delete audio while transcript, notes and summary stay |
 | Export | plain-text transcript and summary copy and Save .txt actions |
 | Live notes | notes pane during recording, stamped with the elapsed time |
 | Transcript filter | All, You and Them on the saved transcript, with counts |
