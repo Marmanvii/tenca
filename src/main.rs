@@ -1266,7 +1266,16 @@ impl Tenca {
             cx.notify();
             return;
         }
-        if self.checking || self.engine_applying {
+        if self.checking {
+            self.live = true;
+            cx.notify();
+            return;
+        }
+        if self.engine_applying {
+            self.notice = Some(Notice::info(
+                "Finish applying the engine settings before starting a meeting.",
+            ));
+            cx.notify();
             return;
         }
         self.stop_playback();
@@ -1301,6 +1310,7 @@ impl Tenca {
             }
         }
         self.checking = true;
+        self.live = true;
         let base = self.effective_base();
         let remote_config = if self.local_mode() {
             None
@@ -1819,24 +1829,29 @@ impl Tenca {
             .id("new-meeting")
             .icon(IconName::Plus)
             .on_click(cx.listener(|this, _, _, cx| this.start(cx)))];
-        if self.handle.is_some() {
-            items.push(
-                SidebarMenuItem::new("Live")
-                    .id("live")
-                    .icon(IconName::Mic)
-                    .active(self.live)
-                    .suffix(|_, cx| {
-                        div()
-                            .w(px(6.))
-                            .h(px(6.))
-                            .rounded_full()
-                            .bg(cx.theme().danger)
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.live = true;
-                        cx.notify();
-                    })),
-            );
+        if self.handle.is_some() || self.checking || self.live {
+            let mut live = SidebarMenuItem::new(if self.handle.is_some() || !self.checking {
+                "Live"
+            } else {
+                "Starting"
+            })
+            .id("live")
+            .icon(IconName::Mic)
+            .active(self.live)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.live = true;
+                cx.notify();
+            }));
+            if self.handle.is_some() {
+                live = live.suffix(|_, cx| {
+                    div()
+                        .w(px(6.))
+                        .h(px(6.))
+                        .rounded_full()
+                        .bg(cx.theme().danger)
+                });
+            }
+            items.push(live);
         }
         items.push(
             SidebarMenuItem::new("Meetings")
@@ -1911,6 +1926,110 @@ impl Tenca {
         self.notice
             .as_ref()
             .map(|notice| notice_banner(notice, cx))
+    }
+
+    fn preparing_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let checking = self.checking;
+        let title = if checking {
+            "Starting meeting"
+        } else {
+            "Meeting did not start"
+        };
+        let subtitle = if checking {
+            "Setting up the engine, permissions and input."
+        } else {
+            "The meeting is not recording."
+        };
+        let action: AnyElement = if checking {
+            div().into_any_element()
+        } else {
+            div()
+                .h_flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    Button::new("prep-back")
+                        .ghost()
+                        .compact()
+                        .icon(IconName::X)
+                        .label("Back")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.live = false;
+                            this.checking = false;
+                            this.notice = None;
+                            this.route = Route::Meetings;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    Button::new("prep-retry")
+                        .primary()
+                        .compact()
+                        .icon(IconName::RotateCcw)
+                        .label("Try again")
+                        .on_click(cx.listener(|this, _, _, cx| this.start(cx))),
+                )
+                .into_any_element()
+        };
+        let tip = checking.then(|| {
+            card(cx)
+                .p_5()
+                .gap_3()
+                .child(
+                    div()
+                        .h_flex()
+                        .items_center()
+                        .gap_3()
+                        .w_full()
+                        .child(icon_tile(IconName::Mic, cx))
+                        .child(
+                            div()
+                                .v_flex()
+                                .gap_1()
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    Label::new("Getting ready to record")
+                                        .text_base()
+                                        .font_weight(FontWeight::MEDIUM),
+                                )
+                                .child(
+                                    Label::new("Tenca is preparing the local engine and input devices. On a first run this can take a few minutes while the environment installs.")
+                                        .text_sm()
+                                        .text_color(cx.theme().muted_foreground),
+                                ),
+                        ),
+                )
+                .child(divider(cx))
+                .child(
+                    div()
+                        .h_flex()
+                        .items_start()
+                        .gap_2()
+                        .w_full()
+                        .child(
+                            Icon::new(IconName::Info)
+                                .text_color(cx.theme().muted_foreground)
+                                .mt(px(2.)),
+                        )
+                        .child(
+                            div().flex_1().min_w_0().child(
+                                Label::new("If macOS asks for Microphone or System Audio access, choose Allow. Recording starts automatically when setup finishes.")
+                                    .text_sm()
+                                    .line_height(rems(1.45))
+                                    .text_color(cx.theme().muted_foreground),
+                            ),
+                        ),
+                )
+        });
+
+        centered(
+            column(760.)
+                .child(page_heading(title, subtitle, action, cx))
+                .child(divider(cx))
+                .children(self.notice_view(cx))
+                .children(tip),
+        )
     }
 
     fn live_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -2086,6 +2205,15 @@ impl Tenca {
                 .outline()
                 .icon(IconName::Mic)
                 .label("Recording in progress")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.live = true;
+                    cx.notify();
+                }))
+        } else if self.checking {
+            Button::new("to-live")
+                .outline()
+                .icon(IconName::LoaderCircle)
+                .label("Starting meeting")
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.live = true;
                     cx.notify();
@@ -4344,7 +4472,7 @@ impl Render for Tenca {
                 }
             }))
             .on_action(cx.listener(|this, _: &ShowLive, _, cx| {
-                if this.handle.is_some() {
+                if this.handle.is_some() || this.checking || this.live {
                     this.live = true;
                     cx.notify();
                 }
@@ -4361,6 +4489,8 @@ impl Render for Tenca {
         let sidebar = self.sidebar(window, cx);
         let body = if self.live && self.handle.is_some() {
             self.live_view(cx).into_any_element()
+        } else if self.live {
+            self.preparing_view(cx).into_any_element()
         } else {
             match route {
                 Route::Welcome => unreachable!(),
