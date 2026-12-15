@@ -802,6 +802,23 @@ impl Tenca {
             async {}
         });
         this.subscriptions.push(quit);
+        let weak = cx.weak_entity();
+        window.on_window_should_close(cx, move |_, cx| {
+            weak.update(cx, |tenca, cx| {
+                if tenca.handle.is_some() || tenca.finishing.is_some() {
+                    if tenca.handle.is_some() && tenca.finishing.is_none() {
+                        tenca.notice = Some(Notice::info(
+                            "Stop the recording before closing this window.",
+                        ));
+                        cx.notify();
+                    }
+                    false
+                } else {
+                    true
+                }
+            })
+            .unwrap_or(true)
+        });
         this.watch_engine(cx);
         window.focus(&this.focus_handle, cx);
         match std::env::var("TENCA_VIEW").as_deref() {
