@@ -389,14 +389,11 @@ fn engine_notice(status: &EngineStatus, speed: f64) -> (String, Option<f32>) {
 
 fn level_bar(level: f32, window: &mut Window, cx: &mut Context<Tenca>) -> impl IntoElement {
     let width = 140.;
-    let (duration, easing) = {
-        let motion = cx.theme().motion_tokens();
-        (motion.duration_fast, motion.easing_move.clone())
-    };
+    let easing = cx.theme().motion_tokens().easing_move.clone();
     let animated = transition(
         "mic-level",
         level.clamp(0.0, 1.0),
-        Transition::new(duration).easing(easing),
+        Transition::new(Duration::from_millis(80)).easing(easing),
         window,
         cx,
     );
@@ -1649,6 +1646,7 @@ impl Tenca {
                 return;
             }
         };
+        self.level = 0.0;
         self.handle = Some(handle);
         self.meter(cx);
         self.notice = None;
@@ -1683,6 +1681,7 @@ impl Tenca {
         self.sessions = session::list();
         self.notice = None;
         self.started = None;
+        self.level = 0.0;
         self.live = false;
         if let Some(path) = path {
             let meeting = meeting::read(&path).unwrap_or_default();
@@ -1963,16 +1962,28 @@ impl Tenca {
         cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let mut cx = cx.clone();
             async move {
+                let mut smoothed = 0.0f32;
+                let mut last = Instant::now();
                 loop {
                     cx.background_executor()
-                        .timer(Duration::from_millis(120))
+                        .timer(Duration::from_millis(30))
                         .await;
                     let finished = this
                         .update(&mut cx, |this, cx| {
                             if this.handle.is_none() {
                                 return true;
                             }
-                            this.level = handle.level();
+                            let now = Instant::now();
+                            let dt = now
+                                .duration_since(last)
+                                .as_secs_f32()
+                                .clamp(0.001, 0.2);
+                            last = now;
+                            let raw = handle.level().clamp(0.0, 1.0);
+                            let tau = if raw > smoothed { 0.045 } else { 0.16 };
+                            let alpha = 1.0 - (-dt / tau).exp();
+                            smoothed += (raw - smoothed) * alpha;
+                            this.level = smoothed;
                             cx.notify();
                             false
                         })
