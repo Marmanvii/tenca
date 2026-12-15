@@ -80,13 +80,21 @@ remote endpoint instead.
 
 1. **M1**: capture button that records and shows the transcript in the window (mic only).
 2. **M2**: system audio via a CoreAudio process tap (done), mic and system in one pass.
-3. **M3**: VAD-gated rolling windows for a live transcript.
+3. **M3**: VAD-gated rolling windows for a live transcript (done).
 4. **M4**: titles, search, reveal and copy (done). No SQLite; files are the store.
-5. **M5**: `.app` packaging (done), single instance, updater (reuse the one in stt-bridge).
+5. **M5**: `.app` packaging (done). Single instance and the updater landed in M9.
 6. **M6**: sectioned meeting files, live notes and summaries (done).
 7. **M7**: follow-scroll, background recording banner, speaker filter, delete with confirmation, shortcuts and Library group header (done).
 8. **M8**: CoreAudio process tap replaces ScreenCaptureKit, minimum macOS 14.2 (done).
 9. **M9**: app icon, About, first-run permissions, updater, uninstaller, installer, cask and CI release (done).
+
+## Next
+
+- Model picker: choose a model from the loaded `stt-bridge` instance, once the bridge exposes its model list.
+- Remote endpoints: first-class OpenAI and Deepgram cloud adapters with auth and language options.
+- Export: save a transcript or summary as plain text and copy it in one action.
+- Recording control: a menu-bar item or an always-on-top control while another app is frontmost.
+- Device changes: rebuild the tap when the output device or its sample rate changes mid-recording.
 
 Known gap: GPUI has no tray/menu-bar support (zed PR #44047 is closed, unmerged), so
 menu-bar presence needs an `NSStatusItem` beside it or a floating always-on-top bar.
