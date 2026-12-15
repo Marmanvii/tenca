@@ -21,16 +21,18 @@ and keeps the transcript on disk.
 | Endpoint | editable in the window with remote settings, saved to config.json |
 | Pre-flight | endpoint, system audio and microphone checked before listening |
 | Meeting start | Starting meeting screen shows setup phase and progress, explains first-run setup and Allow prompts, and retries on failure |
+| Finishing transcription | Stop flushes the last utterance and finishes pending audio transcription; the screen streams arriving lines and can be canceled while keeping saved lines |
 | Titles and search | front matter per file, sidebar search over title and body |
 | Navigation | collapsible icon sidebar, Meetings, Meeting detail, Settings |
 | Meeting detail | Transcript, Notes and Summary tabs; notes jump to their line, edit and delete |
 | Meeting audio | 16 kHz mono WAV beside the markdown; play, pause, click the progress bar to seek and delete audio while transcript, notes and summary stay |
+| Playback highlight | the transcript line matching the playback position is highlighted while playing or paused, including after seeking |
 | Export | plain-text transcript and summary copy and Save .txt actions |
 | Live notes | notes pane during recording, stamped with the elapsed time |
 | Transcript filter | All, You and Them on the saved transcript, with counts |
 | Background recording | banner and Live dot while recording on another view |
-| Summaries | OpenAI-compatible chat model, OpenRouter and Ollama presets, auto or on demand |
-| Shortcuts | Cmd on macOS, Ctrl on Linux: N new, . stop, 1 Meetings, 2 Live, , Settings, B sidebar |
+| Summaries | OpenAI-compatible chat model, OpenRouter and Ollama presets, auto or on demand, includes transcript and notes (including notes-only meetings) |
+| Shortcuts | Cmd on macOS, Ctrl on Linux: N new, . stop or cancel finishing, 1 Meetings, 2 Live, , Settings, B sidebar |
 | Live transcript (VAD windows) | works, one line per utterance |
 | First run | permission screen with microphone and system audio status |
 | Single instance | a second launch focuses the running window on macOS |
