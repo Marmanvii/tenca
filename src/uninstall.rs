@@ -85,16 +85,24 @@ fn quote(path: &Path) -> String {
 
 pub fn spawn_removal(paths: &[PathBuf]) -> std::io::Result<()> {
     #[cfg(not(target_os = "windows"))]
-    let (program, flag, script) = {
+    {
         let mut script = String::from("sleep 1; rm -rf --");
         for path in paths {
             script.push(' ');
             script.push_str(&quote(path));
         }
-        ("/bin/sh", "-c", script)
-    };
+        std::process::Command::new("/bin/sh")
+            .arg("-c")
+            .arg(script)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map(|_| ())
+    }
     #[cfg(target_os = "windows")]
-    let (program, flag, script) = {
+    {
+        use std::os::windows::process::CommandExt;
         let mut script = String::from("ping -n 2 127.0.0.1 >nul");
         for path in paths {
             let target = quote(path);
@@ -104,16 +112,15 @@ pub fn spawn_removal(paths: &[PathBuf]) -> std::io::Result<()> {
                 script.push_str(&format!(" & del /f /q {target}"));
             }
         }
-        ("cmd", "/C", script)
-    };
-    std::process::Command::new(program)
-        .arg(flag)
-        .arg(script)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .map(|_| ())
+        // cmd parses quotes itself; raw_arg keeps the script as one command line.
+        std::process::Command::new("cmd")
+            .raw_arg(format!("/C {script}"))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map(|_| ())
+    }
 }
 
 #[cfg(test)]
