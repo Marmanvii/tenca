@@ -22,4 +22,7 @@ security import identity.p12 \
     -k "$HOME/Library/Keychains/login.keychain-db" \
     -P tenca -T /usr/bin/codesign -A
 
-echo "imported Tenca Dev into the login keychain"
+# Trust it for code signing, otherwise macOS shows permission toggles and ignores them.
+security add-trusted-cert -r trustRoot -k "$HOME/Library/Keychains/login.keychain-db" cert.pem
+
+echo "imported and trusted Tenca Dev in the login keychain"
