@@ -95,7 +95,7 @@ fn open(
     initialize_mta().ok().context("COM initialisation failed")?;
     let enumerator = DeviceEnumerator::new().context("audio endpoint enumeration failed")?;
     let device = enumerator
-        .get_default_device(&Direction::Render)
+        .get_default_device(Direction::Render)
         .context("no default output device")?;
     let mut client = device.get_iaudioclient().context("output device unavailable")?;
     let format = client.get_mixformat().context("output format unavailable")?;
