@@ -11,11 +11,13 @@ cpal = "0.18"
 hound = "3.5"
 serde_json = "1"
 ureq = { version = "3", features = ["json"] }
+gpui-kit = "0.13.0"
+webrtc-vad = "0.4"
+time = { version = "0.3", features = ["local-offset"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
 coreaudio = { version = "0.6.2", features = ["process-tap"] }
 core-foundation = "0.10.1"
 objc2 = "0.6"
 objc2-core-audio = "0.3.2"
 objc2-foundation = { version = "0.3", features = ["std", "NSArray", "NSString"] }
-gpui-kit = "0.13.0"
-webrtc-vad = "0.4"
-time = { version = "0.3", features = ["local-offset"] }

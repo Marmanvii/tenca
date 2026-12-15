@@ -4,8 +4,7 @@ use anyhow::Result;
 use std::path::PathBuf;
 
 fn support_dir() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_default();
-    PathBuf::from(home).join("Library/Application Support/Tenca")
+    crate::platform::support_dir()
 }
 
 pub fn save_last(text: &str) -> Result<()> {

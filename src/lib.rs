@@ -3,6 +3,7 @@ pub mod bridge;
 pub mod config;
 pub mod legacy;
 pub mod meeting;
+pub mod platform;
 pub mod preflight;
 pub mod session;
 pub mod single;

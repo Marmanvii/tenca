@@ -55,8 +55,7 @@ impl Default for Config {
 }
 
 fn path() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_default();
-    PathBuf::from(home).join("Library/Application Support/Tenca/config.json")
+    crate::platform::support_dir().join("config.json")
 }
 
 impl Config {

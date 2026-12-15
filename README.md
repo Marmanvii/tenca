@@ -69,6 +69,22 @@ cargo run --bin mic_spike
 cargo run
 ```
 
+### Linux
+
+The app also builds and runs on Linux. The microphone goes through `cpal`
+(ALSA), and system audio records the monitor of the default PipeWire or
+PulseAudio sink with `parec`. Install the Rust toolchain, ALSA headers
+(`alsa-lib` on Arch), PipeWire or PulseAudio, and `parec`, then run:
+
+```bash
+cargo run
+```
+
+Settings and the lock file live in `~/.config/tenca`; meetings stay in
+`~/Documents/Tenca`. Permissions are not gated per app on Linux, so the first
+run screen shows both inputs as allowed. Self-update, `.app` packaging,
+`install.sh` and the Homebrew cask remain macOS-only.
+
 ## Why this shape
 
 The model is the expensive part, so it lives outside the app. `stt-bridge` already

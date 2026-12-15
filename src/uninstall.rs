@@ -4,15 +4,15 @@
 use std::path::{Path, PathBuf};
 
 pub fn home() -> PathBuf {
-    PathBuf::from(std::env::var("HOME").unwrap_or_default())
+    crate::platform::home()
 }
 
 pub fn support_dir() -> PathBuf {
-    home().join("Library/Application Support/Tenca")
+    crate::platform::support_dir()
 }
 
 pub fn documents_dir() -> PathBuf {
-    home().join("Documents/Tenca")
+    crate::platform::documents_dir()
 }
 
 /// `/Applications/Tenca.app` when running from a bundle, `None` for a dev build.

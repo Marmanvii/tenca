@@ -27,6 +27,7 @@ pub fn lock_at(path: &Path) -> Option<Instance> {
 }
 
 pub fn activate_existing() {
+    #[cfg(target_os = "macos")]
     if let Some(bundle) = crate::uninstall::bundle_path() {
         let _ = std::process::Command::new("open").arg(bundle).spawn();
     }

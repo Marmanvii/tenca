@@ -6,10 +6,18 @@ use cpal::traits::StreamTrait;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-pub const AUDIO_SETTINGS: &str =
-    "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
-pub const MIC_SETTINGS: &str =
-    "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone";
+#[cfg(target_os = "macos")]
+pub const AUDIO_SETTINGS: Option<&str> = Some(
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+);
+#[cfg(target_os = "macos")]
+pub const MIC_SETTINGS: Option<&str> = Some(
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
+);
+#[cfg(not(target_os = "macos"))]
+pub const AUDIO_SETTINGS: Option<&str> = None;
+#[cfg(not(target_os = "macos"))]
+pub const MIC_SETTINGS: Option<&str> = None;
 
 pub struct Report {
     pub bridge: Option<String>,
@@ -28,7 +36,11 @@ impl Report {
             return format!("The endpoint did not answer. {reason}");
         }
         if let Some(reason) = &self.audio {
-            return format!("System audio is blocked. {reason}");
+            return if crate::platform::MACOS {
+                format!("System audio is blocked. {reason}")
+            } else {
+                format!("System audio is not available. {reason}")
+            };
         }
         if let Some(reason) = &self.mic {
             return format!("The microphone is not sending audio. {reason}");
@@ -77,8 +89,7 @@ fn mic_ok() -> Result<()> {
 }
 
 fn log(line: &str) {
-    let home = std::env::var("HOME").unwrap_or_default();
-    let dir = std::path::PathBuf::from(home).join("Library/Application Support/Tenca");
+    let dir = crate::platform::support_dir();
     let _ = std::fs::create_dir_all(&dir);
     use std::io::Write;
     if let Ok(mut file) = std::fs::OpenOptions::new()
@@ -94,14 +105,14 @@ fn check_audio_and_mic(report: &mut Report) {
     if let Err(err) = system_audio_ok() {
         log(&format!("preflight audio failed: {err:#}"));
         report.audio = Some(err.to_string());
-        report.settings = Some(AUDIO_SETTINGS);
+        report.settings = AUDIO_SETTINGS;
         return;
     }
     log("preflight audio ok");
     if let Err(err) = mic_ok() {
         log(&format!("preflight mic failed: {err:#}"));
         report.mic = Some(err.to_string());
-        report.settings = Some(MIC_SETTINGS);
+        report.settings = MIC_SETTINGS;
     }
 }
 

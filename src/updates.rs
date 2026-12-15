@@ -20,8 +20,14 @@ pub fn current() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
+/// Self-update replaces a macOS `.app` bundle and is not wired up on Linux.
+pub fn supported() -> bool {
+    crate::platform::MACOS
+}
+
 /// `Some` only when the published tag is newer than the running build.
 pub fn check() -> Result<Option<Release>> {
+    anyhow::ensure!(supported(), "updates are only available in the macOS build");
     let json = latest_json()?;
     let Some(release) = release_from(&json)? else {
         return Ok(None);
@@ -66,6 +72,7 @@ fn release_from(json: &serde_json::Value) -> Result<Option<Release>> {
 
 /// Download the archive and check it against the release checksum list.
 pub fn download(release: &Release) -> Result<PathBuf> {
+    anyhow::ensure!(supported(), "updates are only available in the macOS build");
     let dir = std::env::temp_dir().join(format!("tenca-update-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     let archive = dir.join(ASSET);
@@ -95,6 +102,7 @@ pub fn download(release: &Release) -> Result<PathBuf> {
 
 /// Replace the installed copy and reopen it once this process is gone.
 pub fn apply(archive: &Path) -> Result<()> {
+    anyhow::ensure!(supported(), "updates are only available in the macOS build");
     let bundle =
         crate::uninstall::bundle_path().ok_or_else(|| anyhow!("not running from a bundle"))?;
     apply_to(archive, &bundle, true)
@@ -219,6 +227,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "macos")]
     fn the_swap_replaces_the_bundle_in_place() {
         let root = std::env::temp_dir().join(format!("tenca-swap-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -250,6 +259,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "macos")]
     #[ignore = "talks to GitHub"]
     fn the_published_archive_downloads_and_matches_its_checksum() {
         let json = latest_json().expect("release json");

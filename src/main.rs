@@ -15,6 +15,7 @@ use gpui_kit::component::*;
 use gpui_kit::*;
 use tenca::config::Config;
 use tenca::meeting::{self, Meeting, Note};
+use tenca::platform;
 use tenca::preflight;
 use tenca::session::{self, Session};
 use tenca::summarize;
@@ -439,9 +440,11 @@ impl Tenca {
             return;
         }
         self.checking = true;
-        self.notice = Some(Notice::info(
-            "Checking permissions. macOS may ask for your microphone and system audio.",
-        ));
+        self.notice = Some(Notice::info(if platform::MACOS {
+            "Checking permissions. macOS may ask for your microphone and system audio."
+        } else {
+            "Checking the microphone and the audio monitor…"
+        }));
         cx.notify();
         cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let mut cx = cx.clone();
@@ -1780,10 +1783,7 @@ impl Tenca {
                         .icon(IconName::FolderOpen)
                         .label("Reveal")
                         .on_click(move |_, _, _| {
-                            let _ = std::process::Command::new("open")
-                                .arg("-R")
-                                .arg(&for_reveal)
-                                .spawn();
+                            platform::reveal(&for_reveal);
                         }),
                 )
                 .child(
@@ -1794,15 +1794,7 @@ impl Tenca {
                         .label("Copy")
                         .on_click(move |_, _, _| {
                             if let Ok(text) = std::fs::read_to_string(&for_copy) {
-                                if let Ok(mut child) = std::process::Command::new("pbcopy")
-                                    .stdin(std::process::Stdio::piped())
-                                    .spawn()
-                                {
-                                    use std::io::Write;
-                                    if let Some(stdin) = child.stdin.as_mut() {
-                                        let _ = stdin.write_all(text.as_bytes());
-                                    }
-                                }
+                                platform::copy(&text);
                             }
                         }),
                 )
@@ -2010,16 +2002,27 @@ impl Tenca {
                 .children(self.notice_view(cx))
                 .child(actions)
                 .child(
-                    Label::new("macOS asks the first time Tenca checks or starts a meeting.")
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground),
+                    Label::new(if platform::MACOS {
+                        "macOS asks the first time Tenca checks or starts a meeting."
+                    } else {
+                        "Linux has no per-app audio permission; devices are checked when a meeting starts."
+                    })
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground),
                 ),
         )
     }
 
     fn about_card(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let version = format!("Version {}", updates::current());
-        let (status, failed, action): (String, bool, AnyElement) = match self.update.clone() {
+        let (status, failed, action): (String, bool, AnyElement) = if !updates::supported() {
+            (
+                "Automatic updates are only available in the macOS build.".to_string(),
+                false,
+                div().into_any_element(),
+            )
+        } else {
+            match self.update.clone() {
             UpdateState::Idle => (
                 "Check GitHub for a newer release.".to_string(),
                 false,
@@ -2096,6 +2099,7 @@ impl Tenca {
                     .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(cx)))
                     .into_any_element(),
             ),
+            }
         };
 
         card(cx)
@@ -2135,9 +2139,7 @@ impl Tenca {
                             .compact()
                             .label("GitHub")
                             .on_click(|_, _, _| {
-                                let _ = std::process::Command::new("open")
-                                    .arg("https://github.com/Marmanvii/tenca")
-                                    .spawn();
+                                platform::open("https://github.com/Marmanvii/tenca");
                             }),
                     ),
             )
@@ -2424,7 +2426,7 @@ impl Tenca {
                         .label("Reveal")
                         .on_click(move |_, _, _| {
                             let _ = std::fs::create_dir_all(&folder);
-                            let _ = std::process::Command::new("open").arg(&folder).spawn();
+                            platform::open(&folder);
                         }),
                 ),
         );
@@ -2579,7 +2581,7 @@ fn notice_banner(notice: &Notice, cx: &mut Context<Tenca>) -> Div {
                 .compact()
                 .label("Open Settings")
                 .on_click(move |_, _, _| {
-                    let _ = std::process::Command::new("open").arg(url).spawn();
+                    platform::open(url);
                 })
         }))
 }
@@ -2589,7 +2591,7 @@ fn permission_row(
     name: &'static str,
     detail: &'static str,
     state: Permission,
-    url: &'static str,
+    url: Option<&'static str>,
     cx: &mut Context<Tenca>,
 ) -> Div {
     let (label, color) = match state {
@@ -2621,15 +2623,15 @@ fn permission_row(
                 ),
         )
         .child(Label::new(label).text_xs().text_color(color))
-        .child(
+        .children(url.map(|url| {
             Button::new(id)
                 .outline()
                 .compact()
                 .label("Open Settings")
                 .on_click(move |_, _, _| {
-                    let _ = std::process::Command::new("open").arg(url).spawn();
-                }),
-        )
+                    platform::open(url);
+                })
+        }))
 }
 
 fn line_row(
@@ -2897,6 +2899,7 @@ fn main() {
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            #[cfg(target_os = "macos")]
             cx.bind_keys([
                 KeyBinding::new("cmd-n", NewMeeting, None),
                 KeyBinding::new("cmd-.", StopRecording, None),
@@ -2904,6 +2907,15 @@ fn main() {
                 KeyBinding::new("cmd-2", ShowLive, None),
                 KeyBinding::new("cmd-,", ShowSettings, None),
                 KeyBinding::new("cmd-b", ToggleSidebar, None),
+            ]);
+            #[cfg(not(target_os = "macos"))]
+            cx.bind_keys([
+                KeyBinding::new("ctrl-n", NewMeeting, None),
+                KeyBinding::new("ctrl-.", StopRecording, None),
+                KeyBinding::new("ctrl-1", ShowMeetings, None),
+                KeyBinding::new("ctrl-2", ShowLive, None),
+                KeyBinding::new("ctrl-,", ShowSettings, None),
+                KeyBinding::new("ctrl-b", ToggleSidebar, None),
             ]);
             let options = WindowOptions {
                 window_min_size: Some(size(px(820.), px(560.))),

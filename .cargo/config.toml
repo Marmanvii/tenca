@@ -1,0 +1,5 @@
+# Link the bundled AWS-LC. Some rolling Linux distros ship a system
+# libcrypto-awslc that rustc links against the wrong `-lcrypto`, leaving
+# `aws_lc_*` symbols undefined.
+[env]
+AWS_LC_SYS_USE_SYSTEM = "0"
