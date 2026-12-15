@@ -2251,6 +2251,7 @@ impl Tenca {
                 line.channel,
                 line.at,
                 &line.text,
+                false,
                 cx,
             ));
         }
@@ -2581,6 +2582,14 @@ impl Tenca {
         let subtitle = format!("{} · {line_label}", when(&name));
         let audio_path = session::audio_path(path);
         let has_audio = audio_path.is_file();
+        let active_line = self
+            .playback
+            .as_ref()
+            .filter(|player| player.path() == audio_path && !player.finished())
+            .and_then(|player| {
+                let position = player.progress() as f64 * player.duration();
+                meeting::active_line(&lines, position)
+            });
 
         let mut rows: Vec<AnyElement> = Vec::new();
         match self.tab {
@@ -2599,6 +2608,7 @@ impl Tenca {
                             line.channel,
                             line.at,
                             &line.text,
+                            active_line == Some(index),
                             cx,
                         )
                         .into_any_element(),
@@ -4503,22 +4513,37 @@ fn line_row(
     channel: usize,
     at: f64,
     text: &str,
+    active: bool,
     cx: &mut Context<Tenca>,
 ) -> impl IntoElement {
     let you = channel == 0;
+    let row_bg = if active {
+        cx.theme().primary.opacity(0.08)
+    } else {
+        cx.theme().background
+    };
+    let time_color = if active {
+        cx.theme().primary
+    } else {
+        cx.theme().muted_foreground
+    };
     div()
         .id(id)
         .h_flex()
         .items_start()
         .gap_3()
         .w_full()
+        .mx(px(-8.))
+        .px(px(8.))
         .py(px(6.))
+        .rounded_md()
+        .bg(row_bg)
         .child(
             div().w(px(44.)).flex_shrink_0().child(
                 Label::new(clock(at))
                     .text_xs()
                     .font_family(cx.theme().mono_font_family.clone())
-                    .text_color(cx.theme().muted_foreground),
+                    .text_color(time_color),
             ),
         )
         .child(

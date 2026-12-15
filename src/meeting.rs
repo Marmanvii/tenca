@@ -179,6 +179,24 @@ pub fn read(path: &Path) -> Result<Meeting> {
     Ok(parse(&text))
 }
 
+/// Index of the line active at `position` seconds, using each line's recorded start time.
+pub fn active_line(lines: &[Line], position: f64) -> Option<usize> {
+    if !position.is_finite() || position < 0.0 {
+        return None;
+    }
+    let mut ordered: Vec<(usize, f64)> = lines
+        .iter()
+        .enumerate()
+        .map(|(index, line)| (index, line.at))
+        .collect();
+    ordered.sort_by(|a, b| a.1.total_cmp(&b.1));
+    ordered
+        .iter()
+        .rev()
+        .find(|(_, at)| *at <= position)
+        .map(|(index, _)| *index)
+}
+
 pub fn note_line(note: &Note) -> String {
     format!("- `{}` {}", clock(note.at), note.text)
 }
@@ -413,6 +431,52 @@ mod tests {
             }),
             "- `12:47` decide"
         );
+    }
+
+    #[test]
+    fn active_line_follows_recorded_start_times() {
+        let lines = vec![
+            Line {
+                at: 1.0,
+                channel: 0,
+                text: "one".to_string(),
+            },
+            Line {
+                at: 3.0,
+                channel: 1,
+                text: "two".to_string(),
+            },
+            Line {
+                at: 5.0,
+                channel: 0,
+                text: "three".to_string(),
+            },
+        ];
+        assert_eq!(active_line(&lines, 0.5), None);
+        assert_eq!(active_line(&lines, 1.0), Some(0));
+        assert_eq!(active_line(&lines, 2.9), Some(0));
+        assert_eq!(active_line(&lines, 3.0), Some(1));
+        assert_eq!(active_line(&lines, 12.0), Some(2));
+        assert_eq!(active_line(&lines, f64::NAN), None);
+    }
+
+    #[test]
+    fn active_line_handles_out_of_order_timestamps() {
+        let lines = vec![
+            Line {
+                at: 4.0,
+                channel: 1,
+                text: "later".to_string(),
+            },
+            Line {
+                at: 2.0,
+                channel: 0,
+                text: "earlier".to_string(),
+            },
+        ];
+        assert_eq!(active_line(&lines, 1.0), None);
+        assert_eq!(active_line(&lines, 2.0), Some(1));
+        assert_eq!(active_line(&lines, 4.0), Some(0));
     }
 
     #[test]
