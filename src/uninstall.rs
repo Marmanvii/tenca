@@ -73,18 +73,41 @@ pub fn human_size(bytes: u64) -> String {
     }
 }
 
+#[cfg(not(target_os = "windows"))]
 fn quote(path: &Path) -> String {
     format!("'{}'", path.to_string_lossy().replace('\'', r"'\''"))
 }
 
+#[cfg(target_os = "windows")]
+fn quote(path: &Path) -> String {
+    format!("\"{}\"", path.to_string_lossy().replace('"', ""))
+}
+
 pub fn spawn_removal(paths: &[PathBuf]) -> std::io::Result<()> {
-    let mut script = String::from("sleep 1; rm -rf --");
-    for path in paths {
-        script.push(' ');
-        script.push_str(&quote(path));
-    }
-    std::process::Command::new("/bin/sh")
-        .arg("-c")
+    #[cfg(not(target_os = "windows"))]
+    let (program, flag, script) = {
+        let mut script = String::from("sleep 1; rm -rf --");
+        for path in paths {
+            script.push(' ');
+            script.push_str(&quote(path));
+        }
+        ("/bin/sh", "-c", script)
+    };
+    #[cfg(target_os = "windows")]
+    let (program, flag, script) = {
+        let mut script = String::from("ping -n 2 127.0.0.1 >nul");
+        for path in paths {
+            let target = quote(path);
+            if path.is_dir() {
+                script.push_str(&format!(" & rmdir /s /q {target}"));
+            } else {
+                script.push_str(&format!(" & del /f /q {target}"));
+            }
+        }
+        ("cmd", "/C", script)
+    };
+    std::process::Command::new(program)
+        .arg(flag)
         .arg(script)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -104,10 +127,17 @@ mod tests {
         assert_eq!(human_size(4 * 1024 * 1024), "4.0 MB");
     }
 
+    #[cfg(not(target_os = "windows"))]
     #[test]
     fn paths_with_spaces_and_quotes_are_quoted() {
         assert_eq!(quote(Path::new("/tmp/a b")), "'/tmp/a b'");
         assert_eq!(quote(Path::new("/tmp/it's")), "'/tmp/it'\\''s'");
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_paths_are_double_quoted() {
+        assert_eq!(quote(Path::new(r"C:\a b\meeting")), "\"C:\\a b\\meeting\"");
     }
 
     #[test]
