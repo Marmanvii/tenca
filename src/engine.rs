@@ -10,8 +10,10 @@ use std::fs::{File, OpenOptions};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use stt_bridge::config::{self, Config as EngineConfig, ModelEntry};
+use stt_bridge::config::{self, Config as EngineConfig};
 use stt_bridge::supervisor::{Cmd, Supervisor};
+
+pub use stt_bridge::config::ModelEntry as ModelInfo;
 
 const HEALTH_CONNECT: Duration = Duration::from_millis(400);
 const HEALTH_GLOBAL: Duration = Duration::from_millis(900);
@@ -28,6 +30,55 @@ pub enum EngineState {
     Starting,
     Running,
     Error,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DownloadState {
+    pub downloaded: u64,
+    pub total: u64,
+    pub file: String,
+}
+
+impl DownloadState {
+    pub fn fraction(&self) -> f32 {
+        if self.total == 0 {
+            0.0
+        } else {
+            (self.downloaded as f64 / self.total as f64).clamp(0.0, 1.0) as f32
+        }
+    }
+
+    pub fn percent(&self) -> u32 {
+        (self.fraction() * 100.0).round() as u32
+    }
+
+    pub fn bytes_label(&self) -> String {
+        if self.total == 0 {
+            crate::uninstall::human_size(self.downloaded)
+        } else {
+            format!(
+                "{} / {}",
+                crate::uninstall::human_size(self.downloaded),
+                crate::uninstall::human_size(self.total)
+            )
+        }
+    }
+
+    pub fn detail(&self) -> String {
+        if self.total == 0 {
+            return "Preparing download…".to_string();
+        }
+        let file = if self.file.is_empty() {
+            String::new()
+        } else {
+            format!(" · {}", self.file)
+        };
+        format!(
+            "{} ({:.0}%){file}",
+            self.bytes_label(),
+            self.fraction() * 100.0
+        )
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -47,6 +98,7 @@ pub struct EngineStatus {
     pub configured_model: String,
     pub phase: String,
     pub error: Option<String>,
+    pub download: Option<DownloadState>,
     pub data_dir: PathBuf,
 }
 
@@ -66,6 +118,7 @@ impl Default for EngineStatus {
             configured_model: config.model,
             phase: String::new(),
             error: None,
+            download: None,
             data_dir: PathBuf::new(),
         }
     }
@@ -114,7 +167,7 @@ impl Engine {
         config::data_dir()
     }
 
-    pub fn registry() -> Vec<ModelEntry> {
+    pub fn registry() -> Vec<ModelInfo> {
         config::registry()
     }
 
@@ -173,6 +226,7 @@ impl Engine {
             configured_model: config.model.clone(),
             phase: String::new(),
             error: shared.error.clone(),
+            download: None,
             data_dir,
         };
         if !managed {
@@ -209,6 +263,11 @@ impl Engine {
             if let Some(health) = health.filter(|h| !h.model.is_empty()) {
                 out.model = health.model;
             }
+            out.download = sup.download.as_ref().map(|download| DownloadState {
+                downloaded: download.downloaded,
+                total: download.total,
+                file: download.file.clone(),
+            });
         } else if let Some(health) = shared.last_health.clone() {
             out.running = true;
             out.loaded = health.loaded;
@@ -648,6 +707,19 @@ mod tests {
         assert_eq!(local_endpoint_port("https://example.com/v1"), None);
         assert_eq!(local_endpoint_port("http://192.168.1.10:8477/v1"), None);
         assert_eq!(local_endpoint_port("not a url"), None);
+    }
+
+    #[test]
+    fn download_progress_formats_fractions_and_bytes() {
+        let download = DownloadState {
+            downloaded: 512 * 1024 * 1024,
+            total: 1024 * 1024 * 1024,
+            file: String::new(),
+        };
+        assert!((download.fraction() - 0.5).abs() < 1e-6);
+        assert_eq!(download.percent(), 50);
+        assert!(download.detail().contains("50%"));
+        assert_eq!(DownloadState::default().fraction(), 0.0);
     }
 
     #[test]

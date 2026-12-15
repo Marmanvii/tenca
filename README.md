@@ -12,7 +12,7 @@ and keeps the transcript on disk.
 | GPUI Kit window with a record button | works |
 | Engine | local STT Bridge library or any OpenAI-compatible endpoint |
 | Local engine | shared config, venv, bridge.py and models with STT Bridge; starts on demand, stops on exit |
-| Engine settings | status, model field and apply/restart in Settings |
+| Engine settings | status, default model list with sizes, custom model id, download progress, apply/restart |
 | System audio | CoreAudio process tap, mixed to mono, aggregate rate read at start |
 | Storage | one markdown file per session in `~/Documents/Tenca` |
 | Session list | sidebar, reads saved files |
@@ -73,8 +73,11 @@ cargo run
 
 Tenca manages the local engine itself through the headless `stt-bridge`
 library. On first start it creates the shared Python venv, installs `mlx-audio`
-and downloads the chosen model. If the STT Bridge app is already serving on the
-configured port, Tenca reuses it; otherwise it starts the engine itself and
+and downloads the chosen model, showing setup phases and download progress in
+the notice banner and Settings. The Settings model list comes from the
+`stt-bridge` registry with parameter sizes and notes, and a custom id field
+accepts any repo id or local path. If the STT Bridge app is already serving on
+the configured port, Tenca reuses it; otherwise it starts the engine itself and
 stops it on exit. Advanced engine settings (warm mode, API flavors, logs) live
 in the STT Bridge app, which reads the same config and model cache.
 
@@ -118,7 +121,6 @@ free to point at a remote endpoint instead.
 
 ## Next
 
-- Model picker: turn the Settings model field into a picker over the `stt-bridge` registry.
 - Remote endpoints: first-class OpenAI and Deepgram cloud adapters with auth and language options.
 - Export: save a transcript or summary as plain text and copy it in one action.
 - Recording control: a menu-bar item or an always-on-top control while another app is frontmost.

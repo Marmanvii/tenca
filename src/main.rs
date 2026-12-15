@@ -14,7 +14,7 @@ use gpui_kit::component::TitleBar;
 use gpui_kit::component::*;
 use gpui_kit::*;
 use tenca::config::Config;
-use tenca::engine::{Engine, EngineState, EngineStatus};
+use tenca::engine::{Engine, EngineState, EngineStatus, ModelInfo};
 use tenca::meeting::{self, Meeting, Note};
 use tenca::platform;
 use tenca::preflight;
@@ -119,6 +119,7 @@ struct Notice {
     kind: NoticeKind,
     message: String,
     fix: Option<&'static str>,
+    progress: Option<f32>,
 }
 
 impl Notice {
@@ -127,6 +128,7 @@ impl Notice {
             kind: NoticeKind::Info,
             message: message.into(),
             fix: None,
+            progress: None,
         }
     }
 
@@ -135,6 +137,7 @@ impl Notice {
             kind: NoticeKind::Error,
             message: message.into(),
             fix,
+            progress: None,
         }
     }
 }
@@ -153,6 +156,7 @@ struct Tenca {
     endpoint: Entity<InputState>,
     engine: Engine,
     engine_model: Entity<InputState>,
+    engine_models: Vec<ModelInfo>,
     engine_status: EngineStatus,
     engine_applying: bool,
     query: Entity<InputState>,
@@ -218,6 +222,49 @@ fn title_of(entry: &session::Entry) -> String {
     }
 }
 
+fn progress_bar(fraction: f32, cx: &mut Context<Tenca>) -> Div {
+    let fraction = fraction.clamp(0.0, 1.0);
+    div()
+        .w_full()
+        .h(px(5.))
+        .rounded_full()
+        .bg(cx.theme().border)
+        .overflow_hidden()
+        .child(
+            div()
+                .h_full()
+                .rounded_full()
+                .bg(cx.theme().primary)
+                .w(relative(fraction)),
+        )
+}
+
+fn engine_notice(status: &EngineStatus) -> (String, Option<f32>) {
+    if let Some(error) = &status.error {
+        return (format!("Local engine: {error}"), None);
+    }
+    if let Some(download) = &status.download {
+        if download.total > 0 {
+            return (
+                format!(
+                    "Local engine: downloading model — {}% · {}",
+                    download.percent(),
+                    download.bytes_label()
+                ),
+                Some(download.fraction()),
+            );
+        }
+    }
+    if status.phase.is_empty() {
+        (
+            "Checking the endpoint, permissions and input…".to_string(),
+            None,
+        )
+    } else {
+        (format!("Local engine: {}", status.phase), None)
+    }
+}
+
 fn level_bar(level: f32, cx: &mut Context<Tenca>) -> impl IntoElement {
     let width = 140.;
     div()
@@ -238,6 +285,7 @@ impl Tenca {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let config = Config::load();
         let engine = Engine::new();
+        let engine_models = Engine::registry();
         let engine_status = engine.status(&config.base_url);
         let endpoint = cx.new(|cx| {
             InputState::new(window, cx)
@@ -339,6 +387,7 @@ impl Tenca {
             endpoint,
             engine,
             engine_model,
+            engine_models,
             engine_status,
             engine_applying: false,
             query,
@@ -737,13 +786,11 @@ impl Tenca {
                                     return;
                                 }
                                 let status = this.engine.status(&base);
-                                let message = match &status.error {
-                                    Some(error) => format!("Local engine: {error}"),
-                                    None => format!("Local engine: {}", status.phase),
-                                };
+                                let (message, progress) = engine_notice(&status);
                                 if let Some(notice) = &mut this.notice {
-                                    if notice.message != message {
+                                    if notice.message != message || notice.progress != progress {
                                         notice.message = message;
+                                        notice.progress = progress;
                                         cx.notify();
                                     }
                                 }
@@ -813,8 +860,9 @@ impl Tenca {
                             phase = Some(line.clone());
                             this.update(&mut cx, |this, cx| {
                                 if let Some(notice) = &mut this.notice {
-                                    if notice.message != line {
+                                    if notice.message != line || notice.progress.is_some() {
                                         notice.message = line;
+                                        notice.progress = None;
                                         cx.notify();
                                     }
                                 }
@@ -847,21 +895,19 @@ impl Tenca {
                             if phase.is_none() {
                                 this.update(&mut cx, |this, cx| {
                                     let status = this.engine.status(&base);
-                                    let message = if status.managed {
-                                        match &status.error {
-                                            Some(error) => format!("Local engine: {error}"),
-                                            None if status.phase.is_empty() => {
-                                                "Checking the endpoint, permissions and input…"
-                                                    .to_string()
-                                            }
-                                            None => format!("Local engine: {}", status.phase),
-                                        }
+                                    let (message, progress) = if status.managed {
+                                        engine_notice(&status)
                                     } else {
-                                        "Checking the endpoint, permissions and input…".to_string()
+                                        (
+                                            "Checking the endpoint, permissions and input…"
+                                                .to_string(),
+                                            None,
+                                        )
                                     };
                                     if let Some(notice) = &mut this.notice {
-                                        if notice.message != message {
+                                        if notice.message != message || notice.progress != progress {
                                             notice.message = message;
+                                            notice.progress = progress;
                                             cx.notify();
                                         }
                                     }
@@ -2516,6 +2562,7 @@ impl Tenca {
         let folder_label = folder.display().to_string();
 
         let engine_status = self.engine_status.clone();
+        let selected_model = self.engine_model.read(cx).value().trim().to_string();
         let engine_section = if engine_status.local_endpoint {
             Some(if engine_status.managed {
                 let (status_text, status_color) = match &engine_status.state {
@@ -2567,6 +2614,21 @@ impl Tenca {
                             .font_weight(FontWeight::SEMIBOLD),
                     )
                     .child(Label::new(status_text).text_sm().text_color(status_color))
+                    .children(engine_status.download.as_ref().map(|download| {
+                        div()
+                            .v_flex()
+                            .gap_1()
+                            .w_full()
+                            .child(
+                                Label::new(format!(
+                                    "Downloading model — {}",
+                                    download.detail()
+                                ))
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground),
+                            )
+                            .child(progress_bar(download.fraction(), cx))
+                    }))
                     .child(
                         Label::new(format!(
                             "Shared with STT Bridge · {}",
@@ -2574,6 +2636,85 @@ impl Tenca {
                         ))
                         .text_xs()
                         .text_color(cx.theme().muted_foreground),
+                    )
+                    .child(
+                        div()
+                            .v_flex()
+                            .gap_1()
+                            .w_full()
+                            .child(
+                                Label::new("Available models")
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground),
+                            )
+                            .children(self.engine_models.iter().enumerate().map(
+                                |(index, model)| {
+                                    let selected = selected_model == model.id;
+                                    let display = if model.label.is_empty() {
+                                        model.id.clone()
+                                    } else {
+                                        model.label.clone()
+                                    };
+                                    let id = model.id.clone();
+                                    let tags = model.tags.join(" · ");
+                                    let details = if tags.is_empty() {
+                                        id.clone()
+                                    } else {
+                                        format!("{id} · {tags}")
+                                    };
+                                    let size = model.size.clone();
+                                    div()
+                                        .id(format!("engine-model-{index}"))
+                                        .h_flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap_3()
+                                        .w_full()
+                                        .px_3()
+                                        .py_2()
+                                        .rounded_md()
+                                        .border_1()
+                                        .border_color(if selected {
+                                            cx.theme().primary
+                                        } else {
+                                            cx.theme().border
+                                        })
+                                        .bg(if selected {
+                                            cx.theme().muted
+                                        } else {
+                                            cx.theme().background
+                                        })
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            let id = id.clone();
+                                            this.engine_model.update(cx, |state, cx| {
+                                                state.set_value(id, window, cx);
+                                            });
+                                            cx.notify();
+                                        }))
+                                        .child(
+                                            div()
+                                                .v_flex()
+                                                .gap_1()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .child(
+                                                    Label::new(display)
+                                                        .text_sm()
+                                                        .font_weight(FontWeight::MEDIUM),
+                                                )
+                                                .child(
+                                                    Label::new(details).text_xs().text_color(
+                                                        cx.theme().muted_foreground,
+                                                    ),
+                                                ),
+                                        )
+                                        .child(
+                                            Label::new(size).text_xs().text_color(
+                                                cx.theme().muted_foreground,
+                                            ),
+                                        )
+                                },
+                            )),
                     )
                     .child(field(
                         "Model",
@@ -2928,7 +3069,10 @@ fn notice_banner(notice: &Notice, cx: &mut Context<Tenca>) -> Div {
             div()
                 .flex_1()
                 .min_w_0()
-                .child(Label::new(notice.message.clone()).text_sm()),
+                .v_flex()
+                .gap_2()
+                .child(Label::new(notice.message.clone()).text_sm())
+                .children(notice.progress.map(|fraction| progress_bar(fraction, cx))),
         )
         .children(notice.fix.map(|url| {
             Button::new("notice-fix")
