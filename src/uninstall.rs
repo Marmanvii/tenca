@@ -147,7 +147,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("file"), b"x").unwrap();
         spawn_removal(&[dir.clone()]).unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(1600));
+        let wait = if cfg!(target_os = "windows") { 3000 } else { 1600 };
+        std::thread::sleep(std::time::Duration::from_millis(wait));
         assert!(!dir.exists());
     }
 
