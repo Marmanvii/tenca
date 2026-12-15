@@ -1,8 +1,8 @@
 # Tenca
 
-Local-first meeting transcription, named after the Chilean mockingbird that
-imitates other birds. A GPUI desktop app that records the microphone and system
-audio, sends it to `stt-bridge`, and keeps the transcript on disk.
+Local-first meeting transcription. A GPUI desktop app that records the
+microphone and system audio, sends it to `stt-bridge`, and keeps the transcript
+on disk.
 
 ## State
 

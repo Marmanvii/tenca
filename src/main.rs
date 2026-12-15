@@ -2106,20 +2106,9 @@ impl Tenca {
             .p_5()
             .gap_4()
             .child(
-                div()
-                    .v_flex()
-                    .gap_2()
-                    .w_full()
-                    .child(
-                        Label::new("About")
-                            .text_lg()
-                            .font_weight(FontWeight::SEMIBOLD),
-                    )
-                    .child(
-                        Label::new("Tenca is named after the Chilean mockingbird, which imitates the songs of other birds.")
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground),
-                    ),
+                Label::new("About")
+                    .text_lg()
+                    .font_weight(FontWeight::SEMIBOLD),
             )
             .child(divider(cx))
             .child(
