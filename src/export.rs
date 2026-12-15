@@ -155,7 +155,7 @@ mod tests {
     }
 
     #[test]
-    fn export_paths_sit_next_to_the_markdown() {
+    fn export_paths_use_the_meeting_stem() {
         let meeting = Path::new("/tmp/2026-12-15-1437.md");
         assert_eq!(
             path(meeting, ExportKind::Transcript),

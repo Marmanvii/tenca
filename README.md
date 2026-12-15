@@ -27,7 +27,7 @@ and keeps the transcript on disk.
 | Meeting detail | Transcript, Notes and Summary tabs; notes jump to their line, edit and delete |
 | Meeting audio | 16 kHz mono WAV beside the markdown; play, pause, click the progress bar to seek and delete audio while transcript, notes and summary stay |
 | Playback highlight | the transcript line matching the playback position is highlighted while playing or paused, including after seeking |
-| Export | plain-text transcript and summary copy and Save .txt actions |
+| Export | plain-text transcript and summary copy actions; Save .txt opens a native save dialog with the meeting folder and `.txt` name suggested |
 | Live notes | notes pane during recording, stamped with the elapsed time |
 | Transcript filter | All, You and Them on the saved transcript, with counts |
 | Background recording | banner and Live dot while recording on another view |
