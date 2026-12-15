@@ -116,9 +116,9 @@ fn check_audio_and_mic(report: &mut Report) {
     }
 }
 
-pub fn run(base: &str) -> Report {
+fn run_check(check: impl FnOnce() -> Result<()>) -> Report {
     let mut report = Report {
-        bridge: bridge_ok(base).err().map(|err| err.to_string()),
+        bridge: check().err().map(|err| err.to_string()),
         audio: None,
         mic: None,
         settings: None,
@@ -129,6 +129,14 @@ pub fn run(base: &str) -> Report {
     }
     check_audio_and_mic(&mut report);
     report
+}
+
+pub fn run(base: &str) -> Report {
+    run_check(|| bridge_ok(base))
+}
+
+pub fn run_remote(base: &str, remote: &crate::config::RemoteConfig) -> Report {
+    run_check(|| crate::remote::check(base, remote))
 }
 
 /// Permission checks without requiring the transcription endpoint to be up.

@@ -311,9 +311,9 @@ impl Engine {
                 out.model = health.model;
             }
             out.phase = if health.loaded {
-                "Running — model in memory".to_string()
+                "Running: model in memory".to_string()
             } else {
-                "Running — weights released".to_string()
+                "Running: weights released".to_string()
             };
         } else {
             out.phase = "Stopped".to_string();

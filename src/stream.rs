@@ -1,7 +1,8 @@
 //! Long-running capture. Each channel passes through a VAD gate, and every
 //! finished utterance is transcribed and reported on the returned channel.
 
-use crate::{audio, bridge, system};
+use crate::config::RemoteConfig;
+use crate::{audio, bridge, remote, system};
 use cpal::traits::StreamTrait;
 use anyhow::Result;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -183,6 +184,17 @@ impl Gate {
 }
 
 pub fn start(base: String) -> Result<(Handle, Receiver<Line>)> {
+    start_with(base, None)
+}
+
+pub fn start_remote(base: String, remote_config: RemoteConfig) -> Result<(Handle, Receiver<Line>)> {
+    start_with(base, Some(remote_config))
+}
+
+fn start_with(
+    base: String,
+    remote_config: Option<RemoteConfig>,
+) -> Result<(Handle, Receiver<Line>)> {
     let stop = Arc::new(AtomicBool::new(false));
     let level = Arc::new(AtomicU32::new(0));
     let mic_sink: Arc<Mutex<Vec<f32>>> = Arc::new(Mutex::new(Vec::new()));
@@ -264,6 +276,12 @@ pub fn start(base: String) -> Result<(Handle, Receiver<Line>)> {
     }
 
     thread::spawn(move || {
+        let transcribe = |wav: &[u8]| -> Result<String> {
+            match &remote_config {
+                Some(settings) => remote::transcribe(wav, &base, settings),
+                None => bridge::transcribe(wav, &base),
+            }
+        };
         let mut pending: Option<(Line, Instant)> = None;
         let mut emitted: Vec<(usize, f64, String)> = Vec::new();
         loop {
@@ -287,7 +305,7 @@ pub fn start(base: String) -> Result<(Handle, Receiver<Line>)> {
                     let Ok(wav) = audio::wav_16k(&recording) else {
                         continue;
                     };
-                    match bridge::transcribe(&wav, &base) {
+                    match transcribe(&wav) {
                         Ok(text) if !text.trim().is_empty() => {
                             let line = Line {
                                 channel: segment.channel,

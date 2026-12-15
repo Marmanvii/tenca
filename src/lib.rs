@@ -6,6 +6,7 @@ pub mod legacy;
 pub mod meeting;
 pub mod platform;
 pub mod preflight;
+pub mod remote;
 pub mod session;
 pub mod single;
 pub mod store;

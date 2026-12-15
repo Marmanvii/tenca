@@ -13,7 +13,7 @@ use gpui_kit::component::tab::{Tab as UiTab, TabBar};
 use gpui_kit::component::TitleBar;
 use gpui_kit::component::*;
 use gpui_kit::*;
-use tenca::config::{Config, EngineMode};
+use tenca::config::{Config, EngineMode, RemoteProvider};
 use tenca::engine::{DownloadState, Engine, EngineState, EngineStatus, ModelInfo};
 use tenca::meeting::{self, Meeting, Note};
 use tenca::platform;
@@ -157,6 +157,9 @@ struct Tenca {
     endpoint: Entity<InputState>,
     engine: Engine,
     engine_model: Entity<InputState>,
+    remote_model: Entity<InputState>,
+    remote_key: Entity<InputState>,
+    remote_language: Entity<InputState>,
     engine_models: Vec<ModelInfo>,
     model_cache: HashMap<String, bool>,
     model_downloads: HashMap<String, DownloadState>,
@@ -250,7 +253,7 @@ fn engine_notice(status: &EngineStatus) -> (String, Option<f32>) {
         if download.total > 0 {
             return (
                 format!(
-                    "Local engine: downloading model — {}% · {}",
+                    "Local engine: downloading model ({}% · {})",
                     download.percent(),
                     download.bytes_label()
                 ),
@@ -326,6 +329,22 @@ impl Tenca {
             InputState::new(window, cx)
                 .default_value(engine.configured_model())
                 .placeholder("CohereLabs/cohere-transcribe-2.0")
+        });
+        let remote_model = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(config.remote.model.clone())
+                .placeholder(config.remote.provider.default_model())
+        });
+        let remote_key = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(config.remote.api_key.clone())
+                .placeholder("API key")
+                .masked(true)
+        });
+        let remote_language = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(config.remote.language.clone())
+                .placeholder("Auto or e.g. es")
         });
         let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let note_input = cx.new(|cx| {
@@ -411,12 +430,45 @@ impl Tenca {
                     }
                 }
             }),
+            cx.subscribe_in(&remote_model, window, {
+                let remote_model = remote_model.clone();
+                move |this, _, event: &InputEvent, _window, cx| {
+                    if let InputEvent::Change = event {
+                        this.config.remote.model =
+                            remote_model.read(cx).value().trim().to_string();
+                        this.config.save();
+                    }
+                }
+            }),
+            cx.subscribe_in(&remote_key, window, {
+                let remote_key = remote_key.clone();
+                move |this, _, event: &InputEvent, _window, cx| {
+                    if let InputEvent::Change = event {
+                        this.config.remote.api_key =
+                            remote_key.read(cx).value().trim().to_string();
+                        this.config.save();
+                    }
+                }
+            }),
+            cx.subscribe_in(&remote_language, window, {
+                let remote_language = remote_language.clone();
+                move |this, _, event: &InputEvent, _window, cx| {
+                    if let InputEvent::Change = event {
+                        this.config.remote.language =
+                            remote_language.read(cx).value().trim().to_string();
+                        this.config.save();
+                    }
+                }
+            }),
         ];
         let mut this = Self {
             config,
             endpoint,
             engine,
             engine_model,
+            remote_model,
+            remote_key,
+            remote_language,
             engine_models,
             model_cache,
             model_downloads,
@@ -756,6 +808,47 @@ impl Tenca {
         cx.notify();
     }
 
+    fn set_remote_provider(
+        &mut self,
+        provider: RemoteProvider,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.checking || self.engine_applying || self.handle.is_some() {
+            return;
+        }
+        let previous = self.config.remote.provider;
+        if previous == provider {
+            return;
+        }
+        let old_base = self.config.base_url.trim().to_string();
+        let new_base = provider.default_base();
+        if !new_base.is_empty()
+            && (old_base.is_empty()
+                || old_base == previous.default_base()
+                || old_base == tenca::bridge::DEFAULT_BASE)
+        {
+            self.config.base_url = new_base.to_string();
+            self.endpoint.update(cx, |state, cx| {
+                state.set_value(new_base, window, cx);
+            });
+        }
+        let old_model = self.config.remote.model.trim().to_string();
+        if old_model.is_empty()
+            || old_model == previous.default_model()
+            || (previous == RemoteProvider::OpenAiCompatible && old_model == "tenca")
+        {
+            let model = provider.default_model().to_string();
+            self.config.remote.model = model.clone();
+            self.remote_model
+                .update(cx, |state, cx| state.set_value(model, window, cx));
+        }
+        self.config.remote.provider = provider;
+        self.config.save();
+        self.notice = None;
+        cx.notify();
+    }
+
     fn watch_engine(&mut self, cx: &mut Context<Self>) {
         let engine = self.engine.clone();
         let model_ids: Vec<String> = self
@@ -846,7 +939,7 @@ impl Tenca {
                             this.model_downloads.insert(model, progress.clone());
                             if let Some(notice) = &mut this.notice {
                                 let message = format!(
-                                    "Local engine: downloading model — {}% · {}",
+                                    "Local engine: downloading model ({}% · {})",
                                     progress.percent(),
                                     progress.bytes_label()
                                 );
@@ -1060,16 +1153,21 @@ impl Tenca {
                     return;
                 }
             }
-        } else if self.config.base_url.trim().is_empty() {
-            self.notice = Some(Notice::error(
-                "Set an external endpoint in Settings before starting a meeting.",
-                None,
-            ));
-            cx.notify();
-            return;
+        } else {
+            let base = self.effective_base();
+            if let Err(err) = tenca::remote::validate(&base, &self.config.remote) {
+                self.notice = Some(Notice::error(err.to_string(), None));
+                cx.notify();
+                return;
+            }
         }
         self.checking = true;
         let base = self.effective_base();
+        let remote_config = if self.local_mode() {
+            None
+        } else {
+            Some(self.config.remote.clone())
+        };
         self.notice = Some(Notice::info(
             "Checking the endpoint, permissions and input…",
         ));
@@ -1082,7 +1180,10 @@ impl Tenca {
             let result = match engine.ensure(&work_base) {
                 Ok(()) => {
                     let _ = tx.send(Prep::Phase("Checking permissions and input…".to_string()));
-                    Ok(preflight::run(&work_base))
+                    Ok(match &remote_config {
+                        Some(remote) => preflight::run_remote(&work_base, remote),
+                        None => preflight::run(&work_base),
+                    })
                 }
                 Err(err) => Err(format!("{err:#}")),
             };
@@ -1178,7 +1279,12 @@ impl Tenca {
     }
 
     fn begin(&mut self, cx: &mut Context<Self>) {
-        let (handle, lines) = match stream::start(self.effective_base()) {
+        let started = if self.local_mode() {
+            stream::start(self.effective_base())
+        } else {
+            stream::start_remote(self.effective_base(), self.config.remote.clone())
+        };
+        let (handle, lines) = match started {
             Ok(pair) => pair,
             Err(err) => {
                 self.notice = Some(Notice::error(format!("Could not start: {err:#}"), None));
@@ -2837,10 +2943,10 @@ impl Tenca {
                             " · already running"
                         };
                         let text = if engine_status.loaded {
-                            format!("Running — {} loaded{origin}", engine_status.model)
+                            format!("Running: {} loaded{origin}", engine_status.model)
                         } else {
                             format!(
-                                "Running — {} (weights released){origin}",
+                                "Running: {} (weights released){origin}",
                                 engine_status.model
                             )
                         };
@@ -2874,7 +2980,7 @@ impl Tenca {
                             .w_full()
                             .child(
                                 Label::new(format!(
-                                    "Downloading model — {}",
+                                    "Downloading model: {}",
                                     download.detail()
                                 ))
                                 .text_xs()
@@ -3033,7 +3139,7 @@ impl Tenca {
                                                         .mt(px(2.))
                                                         .child(
                                                             Label::new(format!(
-                                                                "Downloading — {}",
+                                                                "Downloading: {}",
                                                                 download.detail()
                                                             ))
                                                             .text_xs()
@@ -3201,20 +3307,90 @@ impl Tenca {
                         engine_status.port
                     )
                 } else {
-                    "Tenca sends recordings to an external OpenAI-compatible server. It does not start or manage a local engine.".to_string()
+                    "Tenca sends recordings to a remote transcription provider. It does not start or manage a local engine.".to_string()
                 })
                 .text_sm()
                 .text_color(cx.theme().muted_foreground),
             );
         if !local_active {
+            let provider = self.config.remote.provider;
+            let provider_row = div()
+                .h_flex()
+                .items_center()
+                .gap_2()
+                .w_full()
+                .child(
+                    Label::new("Provider")
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground),
+                )
+                .children(RemoteProvider::ALL.iter().copied().map(|option| {
+                    let button = if option == provider {
+                        Button::new(format!("remote-provider-{}", option.slug()))
+                            .outline()
+                            .compact()
+                    } else {
+                        Button::new(format!("remote-provider-{}", option.slug()))
+                            .ghost()
+                            .compact()
+                    };
+                    button
+                        .label(option.label())
+                        .disabled(mode_busy)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.set_remote_provider(option, window, cx)
+                        }))
+                }));
             transcription = transcription
+                .child(provider_row)
+                .child(
+                    Label::new(provider.description())
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground),
+                )
                 .child(field(
                     "Endpoint",
                     Input::new(&self.endpoint).aria_label("Transcription endpoint"),
                     cx,
                 ))
                 .child(
-                    Label::new("Saved as you type.")
+                    Label::new("Base URL. The provider route is added when sending.")
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground),
+                )
+                .child(field(
+                    "Model",
+                    Input::new(&self.remote_model).aria_label("Transcription model"),
+                    cx,
+                ))
+                .child(
+                    Label::new(format!("Leave blank for {}.", provider.default_model()))
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground),
+                )
+                .child(field(
+                    "API key",
+                    Input::new(&self.remote_key)
+                        .mask_toggle()
+                        .aria_label("Transcription API key"),
+                    cx,
+                ))
+                .child(
+                    Label::new(if provider.needs_api_key() {
+                        "Required. Kept in config.json."
+                    } else {
+                        "Optional for compatible servers. Kept in config.json."
+                    })
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground),
+                )
+                .child(field(
+                    "Language",
+                    Input::new(&self.remote_language).aria_label("Transcription language"),
+                    cx,
+                ))
+                .child(
+                    Label::new("Optional code such as es, or multi for Deepgram. Blank or auto sends no language.")
                         .text_xs()
                         .text_color(cx.theme().muted_foreground),
                 );

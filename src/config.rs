@@ -43,11 +43,113 @@ pub enum EngineMode {
     External,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RemoteProvider {
+    #[default]
+    #[serde(rename = "openai-compatible")]
+    OpenAiCompatible,
+    #[serde(rename = "openai")]
+    OpenAi,
+    #[serde(rename = "deepgram")]
+    Deepgram,
+}
+
+impl RemoteProvider {
+    pub const ALL: [Self; 3] = [Self::OpenAiCompatible, Self::OpenAi, Self::Deepgram];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::OpenAiCompatible => "OpenAI compatible",
+            Self::OpenAi => "OpenAI",
+            Self::Deepgram => "Deepgram",
+        }
+    }
+
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::OpenAiCompatible => "compatible",
+            Self::OpenAi => "openai",
+            Self::Deepgram => "deepgram",
+        }
+    }
+
+    pub fn default_base(self) -> &'static str {
+        match self {
+            Self::OpenAiCompatible => "",
+            Self::OpenAi => "https://api.openai.com/v1",
+            Self::Deepgram => "https://api.deepgram.com/v1",
+        }
+    }
+
+    pub fn default_model(self) -> &'static str {
+        match self {
+            Self::OpenAiCompatible => "tenca",
+            Self::OpenAi => "gpt-4o-mini-transcribe",
+            Self::Deepgram => "nova-3",
+        }
+    }
+
+    pub fn needs_api_key(self) -> bool {
+        matches!(self, Self::OpenAi | Self::Deepgram)
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::OpenAiCompatible => {
+                "Any server with POST /audio/transcriptions. API key and language are optional."
+            }
+            Self::OpenAi => {
+                "OpenAI transcription. Requires an API key; the default model is gpt-4o-mini-transcribe."
+            }
+            Self::Deepgram => {
+                "Deepgram listen API. Requires an API key; the default model is nova-3."
+            }
+        }
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RemoteConfig {
+    pub provider: RemoteProvider,
+    pub api_key: String,
+    pub model: String,
+    pub language: String,
+}
+
+impl Default for RemoteConfig {
+    fn default() -> Self {
+        Self {
+            provider: RemoteProvider::OpenAiCompatible,
+            api_key: String::new(),
+            model: String::new(),
+            language: String::new(),
+        }
+    }
+}
+
+impl RemoteConfig {
+    pub fn model_name(&self) -> &str {
+        let model = self.model.trim();
+        if model.is_empty() {
+            self.provider.default_model()
+        } else {
+            model
+        }
+    }
+
+    pub fn language_code(&self) -> Option<&str> {
+        let language = self.language.trim();
+        (!language.is_empty() && !language.eq_ignore_ascii_case("auto")).then_some(language)
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
     pub base_url: String,
     pub engine_mode: Option<EngineMode>,
+    pub remote: RemoteConfig,
     pub ui: Ui,
     pub summary: SummaryConfig,
     #[serde(default = "already_onboarded")]
@@ -59,6 +161,7 @@ impl Default for Config {
         Self {
             base_url: crate::bridge::DEFAULT_BASE.to_string(),
             engine_mode: None,
+            remote: RemoteConfig::default(),
             ui: Ui::default(),
             summary: SummaryConfig::default(),
             onboarded: false,
@@ -109,6 +212,49 @@ mod tests {
         assert!(config.summary.model.is_empty());
         assert!(config.onboarded);
         assert_eq!(config.engine_mode, None);
+        assert_eq!(config.remote.provider, RemoteProvider::OpenAiCompatible);
+        assert!(config.remote.api_key.is_empty());
+    }
+
+    #[test]
+    fn remote_settings_round_trip() {
+        let mut config = Config::default();
+        config.remote.provider = RemoteProvider::Deepgram;
+        config.remote.api_key = "secret".to_string();
+        config.remote.model = "nova-3".to_string();
+        config.remote.language = "es".to_string();
+        let text = serde_json::to_string(&config).unwrap();
+        let back: Config = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.remote.provider, RemoteProvider::Deepgram);
+        assert_eq!(back.remote.api_key, "secret");
+        assert_eq!(back.remote.model, "nova-3");
+        assert_eq!(back.remote.language, "es");
+    }
+
+    #[test]
+    fn provider_names_and_defaults() {
+        let text = serde_json::to_string(&RemoteProvider::OpenAi).unwrap();
+        assert_eq!(text, "\"openai\"");
+        assert_eq!(RemoteProvider::Deepgram.default_base(), "https://api.deepgram.com/v1");
+        assert_eq!(RemoteProvider::OpenAi.default_model(), "gpt-4o-mini-transcribe");
+        assert_eq!(RemoteProvider::Deepgram.default_model(), "nova-3");
+        assert!(RemoteProvider::OpenAi.needs_api_key());
+        assert!(!RemoteProvider::OpenAiCompatible.needs_api_key());
+    }
+
+    #[test]
+    fn remote_model_and_language_defaults() {
+        let remote = RemoteConfig {
+            provider: RemoteProvider::Deepgram,
+            api_key: "k".to_string(),
+            model: String::new(),
+            language: " auto ".to_string(),
+        };
+        assert_eq!(remote.model_name(), "nova-3");
+        assert_eq!(remote.language_code(), None);
+        let remote = RemoteConfig { language: "es".to_string(), model: "custom".to_string(), ..remote };
+        assert_eq!(remote.model_name(), "custom");
+        assert_eq!(remote.language_code(), Some("es"));
     }
 
     #[test]

@@ -10,14 +10,15 @@ and keeps the transcript on disk.
 | --- | --- |
 | Mic capture (48 kHz → 16 kHz mono WAV) | works, `mic_spike` transcribes 10 s end to end |
 | GPUI Kit window with a record button | works |
-| Engine | local STT Bridge library or any OpenAI-compatible endpoint |
+| Engine | local STT Bridge library, OpenAI, Deepgram or any OpenAI-compatible endpoint |
 | Local engine | shared config, venv, bridge.py and models with STT Bridge; starts on demand, stops on exit |
-| Engine source | explicit Local engine (Tenca runs it) or External endpoint (Tenca only sends HTTP) |
+| Engine source | explicit Local engine (Tenca runs it) or remote provider (Tenca only sends HTTP) |
 | Engine settings | status, default model list with sizes, per-model download/delete, progress, downloaded-only selection, custom id, apply/restart |
+| Remote transcription | OpenAI, Deepgram or OpenAI-compatible endpoint with API key, model and language |
 | System audio | CoreAudio process tap on macOS; PipeWire/PulseAudio monitor via `parec` on Linux |
 | Storage | one markdown file per session in `~/Documents/Tenca` |
 | Session list | sidebar, reads saved files |
-| Endpoint | editable in the window, saved to config.json |
+| Endpoint | editable in the window with remote settings, saved to config.json |
 | Pre-flight | endpoint, system audio and microphone checked before listening |
 | Titles and search | front matter per file, sidebar search over title and body |
 | Navigation | collapsible icon sidebar, Meetings, Meeting detail, Settings |
@@ -159,7 +160,7 @@ The model is the expensive part, so it lives outside the app. Tenca links the
 headless `stt-bridge` library to manage the same Python sidecar, config and
 checkpoints as the standalone app, then talks to it over loopback. The engine
 still loads checkpoints lazily and releases them after idle, and Tenca remains
-free to point at a remote endpoint instead.
+free to point at OpenAI, Deepgram or another compatible endpoint instead.
 
 ## Roadmap
 
@@ -173,10 +174,10 @@ free to point at a remote endpoint instead.
 8. **M8**: CoreAudio process tap replaces ScreenCaptureKit, minimum macOS 14.2 (done).
 9. **M9**: app icon, About, first-run permissions, updater, uninstaller, installer, cask and CI release (done).
 10. **M10**: Linux port with PipeWire/PulseAudio capture and shared local engine management, model manager UI with source selection and downloaded-only models, desktop integration, tarball/`install.sh` and AppImage packaging (done).
+11. **M11**: remote transcription adapters for OpenAI, Deepgram and OpenAI-compatible endpoints with API key, model and language options, endpoint checks and masked key storage (done).
 
 ## Next
 
-- Remote endpoints: first-class OpenAI and Deepgram cloud adapters with auth and language options.
 - Export: save a transcript or summary as plain text and copy it in one action.
 - Recording control: a menu-bar item or an always-on-top control while another app is frontmost.
 - Device changes: rebuild the tap when the output device or its sample rate changes mid-recording.
