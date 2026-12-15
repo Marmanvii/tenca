@@ -14,7 +14,7 @@ and keeps the transcript on disk.
 | Local engine | shared config, venv, bridge.py and models with STT Bridge; starts on demand, stops on exit |
 | Engine source | explicit Local engine (Tenca runs it) or External endpoint (Tenca only sends HTTP) |
 | Engine settings | status, default model list with sizes, per-model download/delete, progress, downloaded-only selection, custom id, apply/restart |
-| System audio | CoreAudio process tap, mixed to mono, aggregate rate read at start |
+| System audio | CoreAudio process tap on macOS; PipeWire/PulseAudio monitor via `parec` on Linux |
 | Storage | one markdown file per session in `~/Documents/Tenca` |
 | Session list | sidebar, reads saved files |
 | Endpoint | editable in the window, saved to config.json |
@@ -26,16 +26,22 @@ and keeps the transcript on disk.
 | Transcript filter | All, You and Them on the saved transcript, with counts |
 | Background recording | banner and Live dot while recording on another view |
 | Summaries | OpenAI-compatible chat model, OpenRouter and Ollama presets, auto or on demand |
-| Shortcuts | Cmd N new, Cmd . stop, Cmd 1 Meetings, Cmd 2 Live, Cmd , Settings, Cmd B sidebar |
+| Shortcuts | Cmd on macOS, Ctrl on Linux: N new, . stop, 1 Meetings, 2 Live, , Settings, B sidebar |
 | Live transcript (VAD windows) | works, one line per utterance |
 | First run | permission screen with microphone and system audio status |
-| Single instance | a second launch focuses the running window |
-| Updates | in-app check, checksum-verified download, bundle swap and restart |
+| Single instance | a second launch focuses the running window on macOS |
+| Updates | macOS: in-app check, checksum-verified download, bundle swap and restart |
 | Uninstall | removes the app and settings, optional meeting deletion |
-| Distribution | app icon, install.sh, Homebrew cask, Linux tarball/AppImage, CI release and optional notarization |
+| Distribution | macOS `.app`, `install.sh`, Homebrew cask; Linux tarball/`install.sh`/AppImage; CI release and optional notarization |
 | Export | not started |
 
 ## Install
+
+Prebuilt releases live on [GitHub Releases](https://github.com/Marmanvii/tenca/releases/latest):
+macOS (Apple silicon) and Linux x86_64 (tarball with `install.sh` and AppImage).
+Every release includes `sha256sums.txt`.
+
+### macOS
 
 Requires macOS 14.2 or later on Apple silicon.
 
@@ -48,6 +54,30 @@ Or with Homebrew:
 ```bash
 brew trust marmanvii/tap
 brew install --cask marmanvii/tap/tenca
+```
+
+### Linux
+
+The same install script detects Linux, verifies the checksum, and installs to
+`~/.local` (`~/.local/bin/tenca`, menu entry and hicolor icons). Pass
+`--dest /usr/local` with `sudo`, or `--system`, for a system install.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Marmanvii/tenca/main/install.sh | sh
+```
+
+Or download an asset directly from the latest release:
+
+```sh
+# tarball + installer
+curl -fsSLO https://github.com/Marmanvii/tenca/releases/latest/download/Tenca-linux-x86_64.tar.gz
+tar -xzf Tenca-linux-x86_64.tar.gz
+./Tenca-linux-x86_64/install.sh --launch
+
+# AppImage (bundles uv; uses FUSE, or --appimage-extract-and-run)
+curl -fsSLO https://github.com/Marmanvii/tenca/releases/latest/download/Tenca-linux-x86_64.AppImage
+chmod +x Tenca-linux-x86_64.AppImage
+./Tenca-linux-x86_64.AppImage
 ```
 
 ## Run
@@ -93,35 +123,24 @@ in the STT Bridge app, which reads the same config and model cache.
 
 The app also builds and runs on Linux. The microphone goes through `cpal`
 (ALSA), and system audio records the monitor of the default PipeWire or
-PulseAudio sink with `parec`. Install the Rust toolchain, ALSA headers
-(`alsa-lib` on Arch), fontconfig, `libxkbcommon`/`libxcb` development headers,
-PipeWire or PulseAudio (`parec`), and `python3` (`uv` is recommended for
-virtualenvs), then run:
+PulseAudio sink with `parec`. Install the Rust toolchain, ALSA and fontconfig
+headers (`alsa-lib`, `fontconfig` on Arch), `libxkbcommon`/`libxcb`
+development headers, PipeWire or PulseAudio (`parec`), and `python3` (`uv` is
+recommended for virtualenvs), then run:
 
 ```bash
 cargo run
 ```
 
-Release installs support x86_64 Linux in two shapes:
-
-```sh
-# tarball + install script (installs to ~/.local by default)
-curl -fsSL https://raw.githubusercontent.com/Marmanvii/tenca/main/install.sh | sh
-# or pass --dest /usr/local with sudo, or unpack Tenca-linux-x86_64.tar.gz
-# and run ./install.sh --launch
-
-# AppImage (bundles uv; needs a desktop with FUSE or --appimage-extract-and-run)
-chmod +x Tenca-linux-x86_64.AppImage
-./Tenca-linux-x86_64.AppImage
-```
-
-The tarball installer installs `tenca` to `~/.local/bin`, the desktop entry,
-and hicolor icons, and refreshes the desktop/icon caches. The AppImage is
-built on Ubuntu 22.04 for broad glibc compatibility and self-registers its
-menu entry pointing at the AppImage file. The AppImage bundles `uv`; the
-tarball expects `uv` or `python3` on the host. Both formats still use the
-host's PipeWire/PulseAudio `parec`, ALSA, GPU/Vulkan drivers, and the shared
-engine directory. Build the artifacts with `./scripts/make-linux-release.sh`.
+The tarball installer installs `tenca` to `~/.local/bin` (or the chosen
+prefix), the desktop entry, and hicolor icons, and refreshes the desktop/icon
+caches. The AppImage is built on Ubuntu 22.04 for broad glibc compatibility
+and self-registers its menu entry pointing at the AppImage file. The AppImage
+bundles `uv`; the tarball expects `uv` or `python3` on the host. Both formats
+still use the host's PipeWire/PulseAudio `parec`, ALSA, GPU/Vulkan drivers, and
+the shared engine directory. Build the artifacts locally with
+`./scripts/make-linux-release.sh` (needs `curl`, `file`,
+`desktop-file-utils`, and the build headers above).
 
 Settings and the lock file live in `~/.config/tenca`; meetings stay in
 `~/Documents/Tenca`; the shared engine lives in `~/.local/share/STTBridge`.
@@ -153,6 +172,7 @@ free to point at a remote endpoint instead.
 7. **M7**: follow-scroll, background recording banner, speaker filter, delete with confirmation, shortcuts and Library group header (done).
 8. **M8**: CoreAudio process tap replaces ScreenCaptureKit, minimum macOS 14.2 (done).
 9. **M9**: app icon, About, first-run permissions, updater, uninstaller, installer, cask and CI release (done).
+10. **M10**: Linux port with PipeWire/PulseAudio capture and shared local engine management, model manager UI with source selection and downloaded-only models, desktop integration, tarball/`install.sh` and AppImage packaging (done).
 
 ## Next
 
