@@ -3,6 +3,7 @@ extern crate gpui_kit as gpui;
 use gpui_kit::component::button::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::label::Label;
+use gpui_kit::component::progress::Progress;
 use gpui_kit::base::component_traits::Collapsible;
 use gpui_kit::component::sidebar::{
     Sidebar, SidebarCollapsible, SidebarFooter, SidebarGroup, SidebarItem, SidebarMenu,
@@ -203,6 +204,7 @@ struct Tenca {
     delete_meetings: bool,
     playback: Option<Playback>,
     confirm_audio_delete: bool,
+    download_rates: HashMap<String, DownloadRate>,
 }
 
 fn clock(seconds: f64) -> String {
@@ -233,38 +235,143 @@ fn title_of(entry: &session::Entry) -> String {
     }
 }
 
-fn progress_bar(fraction: f32, cx: &mut Context<Tenca>) -> Div {
-    let fraction = fraction.clamp(0.0, 1.0);
-    div()
-        .w_full()
-        .h(px(5.))
-        .rounded_full()
-        .bg(cx.theme().border)
-        .overflow_hidden()
-        .child(
-            div()
-                .h_full()
-                .rounded_full()
-                .bg(cx.theme().primary)
-                .w(relative(fraction)),
-        )
+fn progress_bar(
+    id: impl Into<ElementId>,
+    fraction: f32,
+    loading: bool,
+    cx: &mut Context<Tenca>,
+) -> impl IntoElement {
+    let value = if loading {
+        0.0
+    } else {
+        fraction.clamp(0.0, 1.0) * 100.0
+    };
+    Progress::new(id)
+        .value(value)
+        .loading(loading)
+        .color(cx.theme().primary)
+        .h(px(6.))
 }
 
-fn engine_notice(status: &EngineStatus) -> (String, Option<f32>) {
+#[derive(Clone, Debug)]
+struct DownloadRate {
+    last_bytes: u64,
+    last_at: Option<Instant>,
+    speed: f64,
+}
+
+impl DownloadRate {
+    fn starting(now: Instant) -> Self {
+        Self {
+            last_bytes: 0,
+            last_at: Some(now),
+            speed: 0.0,
+        }
+    }
+
+    fn tracking(bytes: u64, now: Instant) -> Self {
+        Self {
+            last_bytes: bytes,
+            last_at: Some(now),
+            speed: 0.0,
+        }
+    }
+
+    fn observe(&mut self, downloaded: u64, now: Instant) -> f64 {
+        let Some(last_at) = self.last_at else {
+            self.last_at = Some(now);
+            self.last_bytes = downloaded;
+            return 0.0;
+        };
+        if downloaded < self.last_bytes {
+            self.last_bytes = downloaded;
+            self.last_at = Some(now);
+            self.speed = 0.0;
+        } else if downloaded > self.last_bytes {
+            let dt = now.duration_since(last_at).as_secs_f64();
+            if dt >= 0.05 {
+                let instant = (downloaded - self.last_bytes) as f64 / dt;
+                self.speed = if self.speed <= 0.0 {
+                    instant
+                } else {
+                    self.speed * 0.7 + instant * 0.3
+                };
+                self.last_bytes = downloaded;
+                self.last_at = Some(now);
+            }
+        } else if self.speed <= 0.0 {
+            self.last_at = Some(now);
+        } else if now.duration_since(last_at).as_secs_f64() > 4.0 {
+            self.speed = 0.0;
+            self.last_at = Some(now);
+        }
+        self.speed
+    }
+}
+
+fn speed_text(bytes_per_second: f64) -> Option<String> {
+    if !bytes_per_second.is_finite() || bytes_per_second < 1.0 {
+        return None;
+    }
+    Some(format!(
+        "{}/s",
+        uninstall::human_size(bytes_per_second.round() as u64)
+    ))
+}
+
+fn span_text(seconds: u64) -> String {
+    if seconds >= 3600 {
+        format!(
+            "{}:{:02}:{:02}",
+            seconds / 3600,
+            (seconds % 3600) / 60,
+            seconds % 60
+        )
+    } else {
+        format!("{}:{:02}", seconds / 60, seconds % 60)
+    }
+}
+
+/// Progress text with speed and ETA; `include_file` adds the current file name.
+fn download_status(download: &DownloadState, speed: f64, include_file: bool) -> String {
+    if download.total == 0 {
+        return "Preparing download…".to_string();
+    }
+    let mut text = format!(
+        "{} ({:.0}%)",
+        download.bytes_label(),
+        download.fraction() * 100.0
+    );
+    if let Some(rate) = speed_text(speed) {
+        text.push_str(" · ");
+        text.push_str(&rate);
+        if download.total > download.downloaded {
+            let remaining = download.total - download.downloaded;
+            let seconds = (remaining as f64 / speed).ceil() as u64;
+            text.push_str(" · ");
+            text.push_str(&span_text(seconds));
+            text.push_str(" left");
+        }
+    }
+    if include_file && !download.file.is_empty() {
+        text.push_str(" · ");
+        text.push_str(&download.file);
+    }
+    text
+}
+
+fn engine_notice(status: &EngineStatus, speed: f64) -> (String, Option<f32>) {
     if let Some(error) = &status.error {
         return (format!("Local engine: {error}"), None);
     }
     if let Some(download) = &status.download {
-        if download.total > 0 {
-            return (
-                format!(
-                    "Local engine: downloading model ({}% · {})",
-                    download.percent(),
-                    download.bytes_label()
-                ),
-                Some(download.fraction()),
-            );
-        }
+        return (
+            format!(
+                "Local engine: downloading model · {}",
+                download_status(download, speed, false)
+            ),
+            Some(download.fraction()),
+        );
     }
     if status.phase.is_empty() {
         (
@@ -514,6 +621,7 @@ impl Tenca {
             delete_meetings: false,
             playback: None,
             confirm_audio_delete: false,
+            download_rates: HashMap::new(),
         };
         if !this.config.onboarded {
             this.route = Route::Welcome;
@@ -1018,6 +1126,14 @@ impl Tenca {
                         .await;
                     let alive = this
                         .update(&mut cx, |this, cx| {
+                            let now = Instant::now();
+                            if let Some(download) = &status.download {
+                                this.observe_download(&status.configured_model, download, now);
+                            }
+                            let observed = downloads.clone();
+                            for (model, state) in &observed {
+                                this.observe_download(model, state, now);
+                            }
                             let mut changed = false;
                             if this.engine_status != status {
                                 this.engine_status = status;
@@ -1045,6 +1161,24 @@ impl Tenca {
         .detach();
     }
 
+    fn observe_download(&mut self, model: &str, state: &DownloadState, now: Instant) {
+        if state.total == 0 && state.downloaded == 0 {
+            return;
+        }
+        let rate = self
+            .download_rates
+            .entry(model.to_string())
+            .or_insert_with(|| DownloadRate::tracking(state.downloaded, now));
+        rate.observe(state.downloaded, now);
+    }
+
+    fn download_rate(&self, model: &str) -> f64 {
+        self.download_rates
+            .get(model)
+            .map(|rate| rate.speed)
+            .unwrap_or(0.0)
+    }
+
     fn download_model(&mut self, model: String, label: String, cx: &mut Context<Self>) {
         if self.engine_applying || self.checking {
             return;
@@ -1056,6 +1190,8 @@ impl Tenca {
         }
         self.model_downloads
             .insert(model.clone(), DownloadState::default());
+        self.download_rates
+            .insert(model.clone(), DownloadRate::starting(Instant::now()));
         self.notice = Some(Notice::info(format!("Downloading {label}…")));
         cx.notify();
 
@@ -1074,14 +1210,15 @@ impl Tenca {
                         let model = worker_model.clone();
                         let label = label.clone();
                         if let Some(progress) = progress.clone() {
-                            this.model_downloads.insert(model, progress.clone());
+                            this.observe_download(&model, &progress, Instant::now());
+                            let speed = this.download_rate(&model);
+                            this.model_downloads.insert(model.clone(), progress.clone());
+                            let message = format!(
+                                "Downloading {label} · {}",
+                                download_status(&progress, speed, false)
+                            );
+                            let fraction = Some(progress.fraction());
                             if let Some(notice) = &mut this.notice {
-                                let message = format!(
-                                    "Local engine: downloading model ({}% · {})",
-                                    progress.percent(),
-                                    progress.bytes_label()
-                                );
-                                let fraction = Some(progress.fraction());
                                 if notice.message != message || notice.progress != fraction {
                                     notice.message = message;
                                     notice.progress = fraction;
@@ -1091,6 +1228,7 @@ impl Tenca {
                             false
                         } else if let Some(result) = result {
                             this.model_downloads.remove(&model);
+                            this.download_rates.remove(&model);
                             match result {
                                 Ok(()) => {
                                     this.model_cache.insert(model, true);
@@ -1128,6 +1266,7 @@ impl Tenca {
             Ok(freed) => {
                 self.model_cache.insert(model.clone(), false);
                 self.model_downloads.remove(&model);
+                self.download_rates.remove(&model);
                 if freed > 0 {
                     self.notice = Some(Notice::info(format!(
                         "Deleted {label} (freed {}).",
@@ -1226,7 +1365,15 @@ impl Tenca {
                                     return;
                                 }
                                 let status = this.engine.status(&base);
-                                let (message, progress) = engine_notice(&status);
+                                if let Some(download) = &status.download {
+                                    this.observe_download(
+                                        &status.configured_model,
+                                        download,
+                                        Instant::now(),
+                                    );
+                                }
+                                let speed = this.download_rate(&status.configured_model);
+                                let (message, progress) = engine_notice(&status, speed);
                                 if let Some(notice) = &mut this.notice {
                                     if notice.message != message || notice.progress != progress {
                                         notice.message = message;
@@ -1384,8 +1531,16 @@ impl Tenca {
                             if phase.is_none() {
                                 this.update(&mut cx, |this, cx| {
                                     let status = this.engine.status(&base);
+                                    if let Some(download) = &status.download {
+                                        this.observe_download(
+                                            &status.configured_model,
+                                            download,
+                                            Instant::now(),
+                                        );
+                                    }
+                                    let speed = this.download_rate(&status.configured_model);
                                     let (message, progress) = if status.managed {
-                                        engine_notice(&status)
+                                        engine_notice(&status, speed)
                                     } else {
                                         (
                                             "Checking the endpoint, permissions and input…"
@@ -1999,6 +2154,10 @@ impl Tenca {
                                         .text_color(cx.theme().muted_foreground),
                                 ),
                         ),
+                )
+                .children(
+                    (self.notice.as_ref().and_then(|notice| notice.progress).is_none())
+                        .then(|| progress_bar("preparing-progress", 0.0, true, cx)),
                 )
                 .child(divider(cx))
                 .child(
@@ -2918,7 +3077,12 @@ impl Tenca {
                             .items_center()
                             .gap_3()
                             .w_full()
-                            .child(div().flex_1().min_w_0().child(progress_bar(progress, cx)))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(progress_bar("audio-progress", progress, false, cx)),
+                            )
                             .child(
                                 Label::new(format!(
                                     "{} / {}",
@@ -3388,6 +3552,11 @@ impl Tenca {
 
         let local_mode = self.local_mode();
         let engine_status = self.engine_status.clone();
+        let download_speeds: HashMap<String, f64> = self
+            .download_rates
+            .iter()
+            .map(|(model, rate)| (model.clone(), rate.speed))
+            .collect();
         let selected_model = self.engine_model.read(cx).value().trim().to_string();
         let normalized_model = tenca::engine::normalize_model(&selected_model);
         let typed_blocked = self
@@ -3454,19 +3623,28 @@ impl Tenca {
                     )
                     .child(Label::new(status_text).text_sm().text_color(status_color))
                     .children(engine_status.download.as_ref().map(|download| {
+                        let speed = download_speeds
+                            .get(&engine_status.configured_model)
+                            .copied()
+                            .unwrap_or(0.0);
                         div()
                             .v_flex()
-                            .gap_1()
+                            .gap_2()
                             .w_full()
                             .child(
                                 Label::new(format!(
-                                    "Downloading model: {}",
-                                    download.detail()
+                                    "Downloading model · {}",
+                                    download_status(download, speed, true)
                                 ))
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground),
                             )
-                            .child(progress_bar(download.fraction(), cx))
+                            .child(progress_bar(
+                                "engine-download-progress",
+                                download.fraction(),
+                                download.total == 0,
+                                cx,
+                            ))
                     }))
                     .child(
                         Label::new(format!(
@@ -3514,6 +3692,7 @@ impl Tenca {
                                             }
                                         },
                                     );
+                                    let row_speed = download_speeds.get(&id).copied().unwrap_or(0.0);
                                     let in_use = (engine_status.running
                                         && engine_status.model == id)
                                         || (engine_status.configured_model == id
@@ -3619,8 +3798,12 @@ impl Tenca {
                                                         .mt(px(2.))
                                                         .child(
                                                             Label::new(format!(
-                                                                "Downloading: {}",
-                                                                download.detail()
+                                                                "Downloading · {}",
+                                                                download_status(
+                                                                    download,
+                                                                    row_speed,
+                                                                    true
+                                                                )
                                                             ))
                                                             .text_xs()
                                                             .text_color(
@@ -3628,7 +3811,11 @@ impl Tenca {
                                                             ),
                                                         )
                                                         .child(progress_bar(
+                                                            format!(
+                                                                "model-download-progress-{index}"
+                                                            ),
                                                             download.fraction(),
+                                                            download.total == 0,
                                                             cx,
                                                         ))
                                                 })),
@@ -4185,7 +4372,9 @@ fn notice_banner(notice: &Notice, cx: &mut Context<Tenca>) -> Div {
                 .v_flex()
                 .gap_2()
                 .child(Label::new(notice.message.clone()).text_sm())
-                .children(notice.progress.map(|fraction| progress_bar(fraction, cx))),
+                .children(notice.progress.map(|fraction| {
+                    progress_bar("notice-progress", fraction, fraction <= 0.0, cx)
+                })),
         )
         .children(notice.fix.map(|url| {
             Button::new("notice-fix")
