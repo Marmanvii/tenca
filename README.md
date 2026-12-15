@@ -1,8 +1,8 @@
 # Tenca
 
 Local-first meeting transcription. A GPUI desktop app that records the
-microphone and system audio, sends it to `stt-bridge`, and keeps the transcript
-on disk.
+microphone and system audio, runs a local STT engine shared with `stt-bridge`,
+and keeps the transcript on disk.
 
 ## State
 
@@ -10,7 +10,9 @@ on disk.
 | --- | --- |
 | Mic capture (48 kHz → 16 kHz mono WAV) | works, `mic_spike` transcribes 10 s end to end |
 | GPUI Kit window with a record button | works |
-| Engine | `stt-bridge` at `http://127.0.0.1:8477/v1` (OpenAI route) |
+| Engine | local STT Bridge library or any OpenAI-compatible endpoint |
+| Local engine | shared config, venv, bridge.py and models with STT Bridge; starts on demand, stops on exit |
+| Engine settings | status, model field and apply/restart in Settings |
 | System audio | CoreAudio process tap, mixed to mono, aggregate rate read at start |
 | Storage | one markdown file per session in `~/Documents/Tenca` |
 | Session list | sidebar, reads saved files |
@@ -59,38 +61,48 @@ local certificate keeps the grants across rebuilds, but trusting it needs a
 keychain prompt. Requires macOS 14.2 or later.
 
 ```bash
-# engine (any model the bridge can load)
+# optional standalone engine app (same config, venv and models)
 open "/Applications/STT-Bridge.app"
 
 # headless audio spike: record 10 s, print the transcript
 cargo run --bin mic_spike
 
-# the app
+# the app; starts the shared local engine when needed
 cargo run
 ```
+
+Tenca manages the local engine itself through the headless `stt-bridge`
+library. On first start it creates the shared Python venv, installs `mlx-audio`
+and downloads the chosen model. If the STT Bridge app is already serving on the
+configured port, Tenca reuses it; otherwise it starts the engine itself and
+stops it on exit. Advanced engine settings (warm mode, API flavors, logs) live
+in the STT Bridge app, which reads the same config and model cache.
 
 ### Linux
 
 The app also builds and runs on Linux. The microphone goes through `cpal`
 (ALSA), and system audio records the monitor of the default PipeWire or
 PulseAudio sink with `parec`. Install the Rust toolchain, ALSA headers
-(`alsa-lib` on Arch), PipeWire or PulseAudio, and `parec`, then run:
+(`alsa-lib` on Arch), PipeWire or PulseAudio, `parec`, and `python3` (`uv` is
+recommended for virtualenvs), then run:
 
 ```bash
 cargo run
 ```
 
 Settings and the lock file live in `~/.config/tenca`; meetings stay in
-`~/Documents/Tenca`. Permissions are not gated per app on Linux, so the first
-run screen shows both inputs as allowed. Self-update, `.app` packaging,
-`install.sh` and the Homebrew cask remain macOS-only.
+`~/Documents/Tenca`; the shared engine lives in `~/.local/share/STTBridge`.
+Permissions are not gated per app on Linux, so the first run screen shows both
+inputs as allowed. Self-update, `.app` packaging, `install.sh` and the Homebrew
+cask remain macOS-only.
 
 ## Why this shape
 
-The model is the expensive part, so it lives outside the app. `stt-bridge` already
-downloads checkpoints, loads them lazily and releases them after idle, and speaks
-OpenAI and Deepgram. This app is a client: light while idle, and free to point at a
-remote endpoint instead.
+The model is the expensive part, so it lives outside the app. Tenca links the
+headless `stt-bridge` library to manage the same Python sidecar, config and
+checkpoints as the standalone app, then talks to it over loopback. The engine
+still loads checkpoints lazily and releases them after idle, and Tenca remains
+free to point at a remote endpoint instead.
 
 ## Roadmap
 
@@ -106,7 +118,7 @@ remote endpoint instead.
 
 ## Next
 
-- Model picker: choose a model from the loaded `stt-bridge` instance, once the bridge exposes its model list.
+- Model picker: turn the Settings model field into a picker over the `stt-bridge` registry.
 - Remote endpoints: first-class OpenAI and Deepgram cloud adapters with auth and language options.
 - Export: save a transcript or summary as plain text and copy it in one action.
 - Recording control: a menu-bar item or an always-on-top control while another app is frontmost.

@@ -14,6 +14,7 @@ use gpui_kit::component::TitleBar;
 use gpui_kit::component::*;
 use gpui_kit::*;
 use tenca::config::Config;
+use tenca::engine::{Engine, EngineState, EngineStatus};
 use tenca::meeting::{self, Meeting, Note};
 use tenca::platform;
 use tenca::preflight;
@@ -142,9 +143,18 @@ struct Open {
     meeting: Meeting,
 }
 
+enum Prep {
+    Phase(String),
+    Done(Result<preflight::Report, String>),
+}
+
 struct Tenca {
     config: Config,
     endpoint: Entity<InputState>,
+    engine: Engine,
+    engine_model: Entity<InputState>,
+    engine_status: EngineStatus,
+    engine_applying: bool,
     query: Entity<InputState>,
     title_input: Option<Entity<InputState>>,
     subscriptions: Vec<Subscription>,
@@ -227,10 +237,17 @@ fn level_bar(level: f32, cx: &mut Context<Tenca>) -> impl IntoElement {
 impl Tenca {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let config = Config::load();
+        let engine = Engine::new();
+        let engine_status = engine.status(&config.base_url);
         let endpoint = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(config.base_url.clone())
                 .placeholder("http://127.0.0.1:8477/v1")
+        });
+        let engine_model = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(engine.configured_model())
+                .placeholder("CohereLabs/cohere-transcribe-2.0")
         });
         let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
         let note_input = cx.new(|cx| {
@@ -290,6 +307,13 @@ impl Tenca {
                     }
                 }
             }),
+            cx.subscribe_in(&engine_model, window, {
+                move |this, _, event: &InputEvent, _window, cx| {
+                    if let InputEvent::PressEnter { .. } = event {
+                        this.apply_engine_model(cx);
+                    }
+                }
+            }),
             cx.subscribe_in(&query, window, {
                 let query = query.clone();
                 move |this, _, event: &InputEvent, _window, cx| {
@@ -313,6 +337,10 @@ impl Tenca {
         let mut this = Self {
             config,
             endpoint,
+            engine,
+            engine_model,
+            engine_status,
+            engine_applying: false,
             query,
             title_input: None,
             subscriptions,
@@ -350,6 +378,13 @@ impl Tenca {
         if !this.config.onboarded {
             this.route = Route::Welcome;
         }
+        let engine = this.engine.clone();
+        let quit = cx.on_app_quit(move |_this, _cx| {
+            engine.shutdown();
+            async {}
+        });
+        this.subscriptions.push(quit);
+        this.watch_engine(cx);
         window.focus(&this.focus_handle, cx);
         match std::env::var("TENCA_VIEW").as_deref() {
             Ok("settings") => this.route = Route::Settings,
@@ -605,13 +640,146 @@ impl Tenca {
         }
     }
 
+    fn watch_engine(&mut self, cx: &mut Context<Self>) {
+        let engine = self.engine.clone();
+        cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let mut cx = cx.clone();
+            async move {
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(1500))
+                        .await;
+                    let base = match this.update(&mut cx, |this, _| this.config.base_url.clone()) {
+                        Ok(base) => base,
+                        Err(_) => break,
+                    };
+                    let engine = engine.clone();
+                    let status = cx
+                        .background_executor()
+                        .spawn(async move { engine.refresh(&base) })
+                        .await;
+                    let alive = this
+                        .update(&mut cx, |this, cx| {
+                            if this.engine_status != status {
+                                this.engine_status = status;
+                                cx.notify();
+                            }
+                        })
+                        .is_ok();
+                    if !alive {
+                        break;
+                    }
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn apply_engine_model(&mut self, cx: &mut Context<Self>) {
+        if self.engine_applying || self.checking || !self.engine_status.managed {
+            return;
+        }
+        let base = self.config.base_url.clone();
+        let model = self
+            .engine_model
+            .read(cx)
+            .value()
+            .trim()
+            .to_string();
+        if model.is_empty() {
+            self.notice = Some(Notice::error("Model is required.", None));
+            cx.notify();
+            return;
+        }
+        self.engine_applying = true;
+        self.notice = Some(Notice::info("Applying engine settings…"));
+        cx.notify();
+
+        let engine = self.engine.clone();
+        let work_base = base.clone();
+        let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
+        std::thread::spawn(move || {
+            let _ = tx.send(
+                engine
+                    .apply_model(&work_base, &model)
+                    .map_err(|err| format!("{err:#}")),
+            );
+        });
+
+        cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let mut cx = cx.clone();
+            async move {
+                loop {
+                    match rx.try_recv() {
+                        Ok(result) => {
+                            this.update(&mut cx, |this, cx| {
+                                this.engine_applying = false;
+                                this.engine_status = this.engine.status(&base);
+                                match result {
+                                    Ok(()) => {
+                                        this.notice = Some(Notice::info(format!(
+                                            "Local engine ready with {}.",
+                                            this.engine_status.model
+                                        )));
+                                    }
+                                    Err(err) => {
+                                        this.notice = Some(Notice::error(err, None));
+                                    }
+                                }
+                                cx.notify();
+                            })
+                            .ok();
+                            break;
+                        }
+                        Err(TryRecvError::Empty) => {
+                            this.update(&mut cx, |this, cx| {
+                                if !this.engine_applying {
+                                    return;
+                                }
+                                let status = this.engine.status(&base);
+                                let message = match &status.error {
+                                    Some(error) => format!("Local engine: {error}"),
+                                    None => format!("Local engine: {}", status.phase),
+                                };
+                                if let Some(notice) = &mut this.notice {
+                                    if notice.message != message {
+                                        notice.message = message;
+                                        cx.notify();
+                                    }
+                                }
+                            })
+                            .ok();
+                            cx.background_executor()
+                                .timer(Duration::from_millis(150))
+                                .await;
+                        }
+                        Err(TryRecvError::Disconnected) => {
+                            this.update(&mut cx, |this, cx| {
+                                this.engine_applying = false;
+                                this.engine_status = this.engine.status(&base);
+                                this.notice = Some(Notice::error(
+                                    "The engine setup stopped unexpectedly.",
+                                    None,
+                                ));
+                                cx.notify();
+                            })
+                            .ok();
+                            break;
+                        }
+                    }
+                }
+            }
+        })
+        .detach();
+    }
+
     fn start(&mut self, cx: &mut Context<Self>) {
         if self.handle.is_some() {
             self.live = true;
             cx.notify();
             return;
         }
-        if self.checking {
+        if self.checking || self.engine_applying {
             return;
         }
         self.checking = true;
@@ -620,24 +788,105 @@ impl Tenca {
             "Checking the endpoint, permissions and input…",
         ));
         cx.notify();
+
+        let engine = self.engine.clone();
+        let (tx, rx) = std::sync::mpsc::channel::<Prep>();
+        let work_base = base.clone();
+        std::thread::spawn(move || {
+            let result = match engine.ensure(&work_base) {
+                Ok(()) => {
+                    let _ = tx.send(Prep::Phase("Checking permissions and input…".to_string()));
+                    Ok(preflight::run(&work_base))
+                }
+                Err(err) => Err(format!("{err:#}")),
+            };
+            let _ = tx.send(Prep::Done(result));
+        });
+
         cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let mut cx = cx.clone();
             async move {
-                let report = cx
-                    .background_executor()
-                    .spawn(async move { preflight::run(&base) })
-                    .await;
-                this.update(&mut cx, |this, cx| {
-                    this.checking = false;
-                    if report.ok() {
-                        this.begin(cx);
-                    } else {
-                        eprintln!("preflight: {}", report.summary());
-                        this.notice = Some(Notice::error(report.summary(), report.fix()));
-                        cx.notify();
+                let mut phase: Option<String> = None;
+                loop {
+                    match rx.try_recv() {
+                        Ok(Prep::Phase(line)) => {
+                            phase = Some(line.clone());
+                            this.update(&mut cx, |this, cx| {
+                                if let Some(notice) = &mut this.notice {
+                                    if notice.message != line {
+                                        notice.message = line;
+                                        cx.notify();
+                                    }
+                                }
+                            })
+                            .ok();
+                        }
+                        Ok(Prep::Done(result)) => {
+                            this.update(&mut cx, |this, cx| {
+                                this.checking = false;
+                                this.engine_status = this.engine.status(&base);
+                                match result {
+                                    Ok(report) if report.ok() => this.begin(cx),
+                                    Ok(report) => {
+                                        eprintln!("preflight: {}", report.summary());
+                                        this.notice =
+                                            Some(Notice::error(report.summary(), report.fix()));
+                                        cx.notify();
+                                    }
+                                    Err(err) => {
+                                        eprintln!("engine: {err}");
+                                        this.notice = Some(Notice::error(err, None));
+                                        cx.notify();
+                                    }
+                                }
+                            })
+                            .ok();
+                            break;
+                        }
+                        Err(TryRecvError::Empty) => {
+                            if phase.is_none() {
+                                this.update(&mut cx, |this, cx| {
+                                    let status = this.engine.status(&base);
+                                    let message = if status.managed {
+                                        match &status.error {
+                                            Some(error) => format!("Local engine: {error}"),
+                                            None if status.phase.is_empty() => {
+                                                "Checking the endpoint, permissions and input…"
+                                                    .to_string()
+                                            }
+                                            None => format!("Local engine: {}", status.phase),
+                                        }
+                                    } else {
+                                        "Checking the endpoint, permissions and input…".to_string()
+                                    };
+                                    if let Some(notice) = &mut this.notice {
+                                        if notice.message != message {
+                                            notice.message = message;
+                                            cx.notify();
+                                        }
+                                    }
+                                })
+                                .ok();
+                            }
+                            cx.background_executor()
+                                .timer(Duration::from_millis(150))
+                                .await;
+                        }
+                        Err(TryRecvError::Disconnected) => {
+                            this.update(&mut cx, |this, cx| {
+                                this.checking = false;
+                                this.engine_status = this.engine.status(&base);
+                                this.notice = Some(Notice::error(
+                                    "The local engine setup stopped unexpectedly.",
+                                    None,
+                                ));
+                                cx.notify();
+                            })
+                            .ok();
+                            break;
+                        }
                     }
-                })
-                .ok();
+                }
             }
         })
         .detach();
@@ -2266,26 +2515,142 @@ impl Tenca {
         let folder = session::directory();
         let folder_label = folder.display().to_string();
 
-        let transcription = card(cx).p_5().gap_2().child(
-            Label::new("Transcription")
-                .text_lg()
-                .font_weight(FontWeight::SEMIBOLD),
-        )
-        .child(
-            Label::new("Tenca sends each recording to this endpoint. Point it at a local STT Bridge or any compatible server.")
-                .text_sm()
-                .text_color(cx.theme().muted_foreground),
-        )
-        .child(field(
-            "Endpoint",
-            Input::new(&self.endpoint).aria_label("Transcription endpoint"),
-            cx,
-        ))
-        .child(
-            Label::new("Saved as you type.")
-                .text_xs()
-                .text_color(cx.theme().muted_foreground),
-        );
+        let engine_status = self.engine_status.clone();
+        let engine_section = if engine_status.local_endpoint {
+            Some(if engine_status.managed {
+                let (status_text, status_color) = match &engine_status.state {
+                    EngineState::Error => (
+                        engine_status
+                            .error
+                            .clone()
+                            .unwrap_or_else(|| "Local engine error".to_string()),
+                        cx.theme().danger,
+                    ),
+                    EngineState::Starting => (
+                        format!("Starting: {}", engine_status.phase),
+                        cx.theme().muted_foreground,
+                    ),
+                    EngineState::Running => {
+                        let origin = if engine_status.owned {
+                            ""
+                        } else {
+                            " · already running"
+                        };
+                        let text = if engine_status.loaded {
+                            format!("Running — {} loaded{origin}", engine_status.model)
+                        } else {
+                            format!(
+                                "Running — {} (weights released){origin}",
+                                engine_status.model
+                            )
+                        };
+                        (text, cx.theme().foreground)
+                    }
+                    EngineState::Stopped => (
+                        "Not running. Start a meeting to start it.".to_string(),
+                        cx.theme().muted_foreground,
+                    ),
+                    EngineState::Remote => (String::new(), cx.theme().muted_foreground),
+                };
+                let action = if engine_status.running {
+                    "Apply & restart"
+                } else {
+                    "Save & start"
+                };
+                div()
+                    .v_flex()
+                    .gap_2()
+                    .w_full()
+                    .child(
+                        Label::new("Local engine")
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD),
+                    )
+                    .child(Label::new(status_text).text_sm().text_color(status_color))
+                    .child(
+                        Label::new(format!(
+                            "Shared with STT Bridge · {}",
+                            engine_status.data_dir.display()
+                        ))
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground),
+                    )
+                    .child(field(
+                        "Model",
+                        Input::new(&self.engine_model).aria_label("Local engine model"),
+                        cx,
+                    ))
+                    .child(
+                        div()
+                            .h_flex()
+                            .items_center()
+                            .gap_3()
+                            .w_full()
+                            .child(
+                                Button::new("engine-apply")
+                                    .compact()
+                                    .loading(self.engine_applying)
+                                    .disabled(self.engine_applying || self.checking)
+                                    .label(action)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.apply_engine_model(cx)
+                                    })),
+                            )
+                            .child(
+                                Label::new("Saved to STT Bridge's config.json.")
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground),
+                            ),
+                    )
+            } else {
+                div()
+                    .v_flex()
+                    .gap_2()
+                    .w_full()
+                    .child(
+                        Label::new("Local engine")
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD),
+                    )
+                    .child(
+                        Label::new(format!(
+                            "STT Bridge is configured for port {}. Point the endpoint at http://127.0.0.1:{}/v1 to use the local engine, or keep this port for another local server.",
+                            engine_status.port, engine_status.port
+                        ))
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground),
+                    )
+            })
+        } else {
+            None
+        };
+
+        let mut transcription = card(cx)
+            .p_5()
+            .gap_2()
+            .child(
+                Label::new("Transcription")
+                    .text_lg()
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+            .child(
+                Label::new("Tenca sends each recording to this endpoint. A loopback endpoint on STT Bridge's port starts the shared local engine automatically; any other URL is used as-is.")
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground),
+            )
+            .child(field(
+                "Endpoint",
+                Input::new(&self.endpoint).aria_label("Transcription endpoint"),
+                cx,
+            ))
+            .child(
+                Label::new("Saved as you type.")
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground),
+            );
+        if let Some(section) = engine_section {
+            transcription = transcription.child(divider(cx)).child(section);
+        }
 
         let summary_card = card(cx)
             .p_5()
@@ -2806,6 +3171,12 @@ fn pump(lines: Receiver<Line>, cx: &mut Context<Tenca>) {
         }
     })
     .detach();
+}
+
+impl Drop for Tenca {
+    fn drop(&mut self) {
+        self.engine.shutdown();
+    }
 }
 
 impl Render for Tenca {
