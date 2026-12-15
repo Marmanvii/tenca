@@ -6,7 +6,7 @@ use crate::{audio, bridge, remote, system};
 use cpal::traits::StreamTrait;
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -97,8 +97,11 @@ fn stamp(started: &Instant, segment: &mut Segment) {
 #[derive(Clone)]
 pub struct Handle {
     stop: Arc<AtomicBool>,
+    cancel: Arc<AtomicBool>,
     level: Arc<AtomicU32>,
     done: Arc<AtomicBool>,
+    pending: Arc<AtomicUsize>,
+    inflight: Arc<AtomicUsize>,
 }
 
 impl Handle {
@@ -108,6 +111,18 @@ impl Handle {
         while !self.done.load(Ordering::SeqCst) && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    pub fn cancel(&self) {
+        self.cancel.store(true, Ordering::SeqCst);
+    }
+
+    pub fn has_work(&self) -> bool {
+        self.pending.load(Ordering::SeqCst) > 0 || self.inflight.load(Ordering::SeqCst) > 0
+    }
+
+    pub fn line_consumed(&self) {
+        self.inflight.fetch_sub(1, Ordering::SeqCst);
     }
 
     /// Peak of the last microphone chunk, 0.0 to 1.0.
@@ -180,6 +195,32 @@ impl Gate {
             }
         }
         done
+    }
+
+    fn flush(&mut self) -> Option<Segment> {
+        if !self.speaking {
+            return None;
+        }
+        self.speaking = false;
+        self.quiet = 0;
+        self.pre.clear();
+        if !self.pending.is_empty() {
+            self.speech.append(&mut self.pending);
+        }
+        if self.voiced < 3 || self.speech.is_empty() {
+            self.voiced = 0;
+            self.speech.clear();
+            return None;
+        }
+        self.voiced = 0;
+        let samples = std::mem::take(&mut self.speech);
+        Some(Segment {
+            channel: self.channel,
+            start: self.start_sample as f64 / self.rate as f64,
+            at: 0.0,
+            samples,
+            rate: self.rate,
+        })
     }
 
     fn frame(&mut self, chunk: &[f32]) -> Option<Segment> {
@@ -256,8 +297,11 @@ pub fn start_with_audio(
     audio_path: Option<PathBuf>,
 ) -> Result<(Handle, Receiver<Line>)> {
     let stop = Arc::new(AtomicBool::new(false));
+    let cancel = Arc::new(AtomicBool::new(false));
     let level = Arc::new(AtomicU32::new(0));
     let done = Arc::new(AtomicBool::new(false));
+    let pending = Arc::new(AtomicUsize::new(0));
+    let inflight = Arc::new(AtomicUsize::new(0));
     let mic_sink: Arc<Mutex<Vec<f32>>> = Arc::new(Mutex::new(Vec::new()));
     let sys_sink = system::SampleSink::new();
     let mic_rate = Arc::new(Mutex::new(None::<u32>));
@@ -310,10 +354,12 @@ pub fn start_with_audio(
         let stop = stop.clone();
         let level = level.clone();
         let done = done.clone();
+        let pending = pending.clone();
         thread::spawn(move || {
             let mut gates: Option<(Gate, Gate)> = None;
             let mut recorder = recorder;
-            while !stop.load(Ordering::SeqCst) {
+            loop {
+                let stopping = stop.load(Ordering::SeqCst);
                 if gates.is_none() {
                     let mic = *mic_rate.lock().unwrap();
                     let sys = *sys_rate.lock().unwrap();
@@ -330,20 +376,33 @@ pub fn start_with_audio(
                         .iter()
                         .fold(0.0f32, |peak, sample| peak.max(sample.abs()));
                     level.store(peak.to_bits(), Ordering::Relaxed);
-                    for mut segment in mine.push(&mic_chunk) {
-                        stamp(&started, &mut segment);
-                        let _ = work_tx.send(segment);
-                    }
+                    let mut mic_segments = mine.push(&mic_chunk);
                     let sys_chunk = sys_sink.take();
-                    for mut segment in theirs.push(&sys_chunk) {
+                    let mut sys_segments = theirs.push(&sys_chunk);
+                    if stopping {
+                        if let Some(segment) = mine.flush() {
+                            mic_segments.push(segment);
+                        }
+                        if let Some(segment) = theirs.flush() {
+                            sys_segments.push(segment);
+                        }
+                    }
+                    for mut segment in mic_segments {
                         stamp(&started, &mut segment);
-                        let _ = work_tx.send(segment);
+                        enqueue(&work_tx, &pending, segment);
+                    }
+                    for mut segment in sys_segments {
+                        stamp(&started, &mut segment);
+                        enqueue(&work_tx, &pending, segment);
                     }
                     if let Some(recorder) = recorder.as_mut() {
                         if let Err(err) = recorder.push(&mic_chunk, &sys_chunk) {
                             eprintln!("audio: {err:#}");
                         }
                     }
+                }
+                if stopping {
+                    break;
                 }
                 thread::sleep(Duration::from_millis(20));
             }
@@ -356,77 +415,113 @@ pub fn start_with_audio(
         });
     }
 
-    thread::spawn(move || {
-        let transcribe = |wav: &[u8]| -> Result<String> {
-            match &remote_config {
-                Some(settings) => remote::transcribe(wav, &base, settings),
-                None => bridge::transcribe(wav, &base),
-            }
-        };
-        let mut pending: Option<(Line, Instant)> = None;
-        let mut emitted: Vec<(usize, f64, String)> = Vec::new();
-        loop {
-            match work_rx.recv_timeout(Duration::from_millis(100)) {
-                Ok(segment) => {
-                    let seconds = segment.samples.len() as f32 / segment.rate as f32;
-                    let rms = (segment
-                        .samples
-                        .iter()
-                        .map(|s| s * s)
-                        .sum::<f32>()
-                        / segment.samples.len().max(1) as f32)
-                        .sqrt();
-                    if seconds < 0.3 || rms < 0.005 {
-                        continue;
-                    }
-                    let recording = audio::Recording {
-                        samples: segment.samples,
-                        rate: segment.rate,
-                    };
-                    let Ok(wav) = audio::wav_16k(&recording) else {
-                        continue;
-                    };
-                    match transcribe(&wav) {
-                        Ok(text) if !text.trim().is_empty() => {
-                            let line = Line {
-                                channel: segment.channel,
-                                at: segment.at,
-                                text: text.trim().to_string(),
-                            };
-                            if line.channel == 1 {
-                                emit(line, &mut emitted, &line_tx);
-                            } else {
-                                if let Some((old, _)) = pending.take() {
-                                    emit(old, &mut emitted, &line_tx);
-                                }
-                                pending = Some((line, Instant::now()));
-                            }
-                        }
-                        Ok(_) => {}
-                        Err(err) => eprintln!("bridge: {err:#}"),
-                    }
+    {
+        let cancel = cancel.clone();
+        let pending = pending.clone();
+        let inflight = inflight.clone();
+        thread::spawn(move || {
+            let transcribe = |wav: &[u8]| -> Result<String> {
+                match &remote_config {
+                    Some(settings) => remote::transcribe(wav, &base, settings),
+                    None => bridge::transcribe(wav, &base),
                 }
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    if let Some((line, _)) = pending.take() {
-                        emit(line, &mut emitted, &line_tx);
+            };
+            let mut held: Option<(Line, Instant)> = None;
+            let mut emitted: Vec<(usize, f64, String)> = Vec::new();
+            loop {
+                if cancel.load(Ordering::SeqCst) {
+                    if let Some((line, _)) = held.take() {
+                        emit(line, &mut emitted, &line_tx, &pending, &inflight);
                     }
                     break;
                 }
-            }
+                match work_rx.recv_timeout(Duration::from_millis(100)) {
+                    Ok(segment) => {
+                        let seconds = segment.samples.len() as f32 / segment.rate as f32;
+                        let rms = (segment
+                            .samples
+                            .iter()
+                            .map(|s| s * s)
+                            .sum::<f32>()
+                            / segment.samples.len().max(1) as f32)
+                            .sqrt();
+                        if seconds < 0.3 || rms < 0.005 {
+                            pending.fetch_sub(1, Ordering::SeqCst);
+                            continue;
+                        }
+                        let recording = audio::Recording {
+                            samples: segment.samples,
+                            rate: segment.rate,
+                        };
+                        let Ok(wav) = audio::wav_16k(&recording) else {
+                            pending.fetch_sub(1, Ordering::SeqCst);
+                            continue;
+                        };
+                        let result = transcribe(&wav);
+                        if cancel.load(Ordering::SeqCst) {
+                            pending.fetch_sub(1, Ordering::SeqCst);
+                            if let Some((line, _)) = held.take() {
+                                emit(line, &mut emitted, &line_tx, &pending, &inflight);
+                            }
+                            break;
+                        }
+                        match result {
+                            Ok(text) if !text.trim().is_empty() => {
+                                let line = Line {
+                                    channel: segment.channel,
+                                    at: segment.at,
+                                    text: text.trim().to_string(),
+                                };
+                                if line.channel == 1 {
+                                    emit(line, &mut emitted, &line_tx, &pending, &inflight);
+                                } else {
+                                    if let Some((old, _)) = held.take() {
+                                        emit(old, &mut emitted, &line_tx, &pending, &inflight);
+                                    }
+                                    held = Some((line, Instant::now()));
+                                }
+                            }
+                            Ok(_) => {
+                                pending.fetch_sub(1, Ordering::SeqCst);
+                            }
+                            Err(err) => {
+                                pending.fetch_sub(1, Ordering::SeqCst);
+                                eprintln!("bridge: {err:#}");
+                            }
+                        }
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => {
+                        if let Some((line, _)) = held.take() {
+                            emit(line, &mut emitted, &line_tx, &pending, &inflight);
+                        }
+                        break;
+                    }
+                }
 
-            let held = pending
-                .as_ref()
-                .map(|(_, seen)| seen.elapsed() >= Duration::from_millis(2000))
-                .unwrap_or(false);
-            if held {
-                let (line, _) = pending.take().unwrap();
-                emit(line, &mut emitted, &line_tx);
+                let held_due = held
+                    .as_ref()
+                    .map(|(_, seen)| seen.elapsed() >= Duration::from_millis(2000))
+                    .unwrap_or(false);
+                if held_due {
+                    let (line, _) = held.take().unwrap();
+                    emit(line, &mut emitted, &line_tx, &pending, &inflight);
+                }
             }
-        }
-    });
+        });
+    }
 
-    Ok((Handle { stop, level, done }, line_rx))
+    Ok((
+        Handle {
+            stop,
+            cancel,
+            level,
+            done,
+            pending,
+            inflight,
+        },
+        line_rx,
+    ))
 }
 
 fn words(text: &str) -> Vec<String> {
@@ -452,18 +547,34 @@ fn same_speech(a: &str, b: &str) -> bool {
     shared as f32 / union as f32 > 0.6
 }
 
-fn emit(line: Line, emitted: &mut Vec<(usize, f64, String)>, tx: &Sender<Line>) {
+fn enqueue(work_tx: &mpsc::SyncSender<Segment>, pending: &AtomicUsize, segment: Segment) {
+    pending.fetch_add(1, Ordering::SeqCst);
+    if work_tx.send(segment).is_err() {
+        pending.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+fn emit(
+    line: Line,
+    emitted: &mut Vec<(usize, f64, String)>,
+    tx: &Sender<Line>,
+    pending: &AtomicUsize,
+    inflight: &AtomicUsize,
+) {
     let echo = emitted.iter().any(|(channel, at, text)| {
         *channel != line.channel && (at - line.at).abs() < 4.0 && same_speech(text, &line.text)
     });
-    if echo {
-        return;
+    if !echo {
+        emitted.push((line.channel, line.at, line.text.clone()));
+        if emitted.len() > 8 {
+            emitted.remove(0);
+        }
+        inflight.fetch_add(1, Ordering::SeqCst);
+        if tx.send(line).is_err() {
+            inflight.fetch_sub(1, Ordering::SeqCst);
+        }
     }
-    emitted.push((line.channel, line.at, line.text.clone()));
-    if emitted.len() > 8 {
-        emitted.remove(0);
-    }
-    let _ = tx.send(line);
+    pending.fetch_sub(1, Ordering::SeqCst);
 }
 
 #[cfg(test)]
@@ -487,6 +598,39 @@ mod tests {
         segments.extend(gate.push(&vec![0.0; 48_000 * 20 * 30 / 1000]));
         assert_eq!(segments.len(), 1);
         assert!(segments[0].samples.len() > 48_000 / 2);
+    }
+
+    #[test]
+    fn flush_emits_speech_without_trailing_silence() {
+        let mut gate = Gate::new(0, 48_000);
+        let mut segments = gate.push(&tone(15, 48_000));
+        assert!(segments.is_empty());
+        let segment = gate.flush().expect("partial speech should flush");
+        assert!(segment.samples.len() > 48_000 / 3);
+        assert!(gate.flush().is_none());
+        segments.clear();
+    }
+
+    #[test]
+    fn handle_tracks_pending_and_inflight_work() {
+        let handle = Handle {
+            stop: Arc::new(AtomicBool::new(false)),
+            cancel: Arc::new(AtomicBool::new(false)),
+            level: Arc::new(AtomicU32::new(0)),
+            done: Arc::new(AtomicBool::new(false)),
+            pending: Arc::new(AtomicUsize::new(0)),
+            inflight: Arc::new(AtomicUsize::new(0)),
+        };
+        assert!(!handle.has_work());
+        handle.pending.fetch_add(1, Ordering::SeqCst);
+        assert!(handle.has_work());
+        handle.pending.fetch_sub(1, Ordering::SeqCst);
+        handle.inflight.fetch_add(1, Ordering::SeqCst);
+        assert!(handle.has_work());
+        handle.line_consumed();
+        assert!(!handle.has_work());
+        handle.cancel();
+        assert!(handle.cancel.load(Ordering::SeqCst));
     }
 
     #[test]

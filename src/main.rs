@@ -154,6 +154,10 @@ struct Open {
     meeting: Meeting,
 }
 
+struct Finishing {
+    path: PathBuf,
+}
+
 enum Prep {
     Phase(String),
     Done(Result<preflight::Report, String>),
@@ -179,6 +183,7 @@ struct Tenca {
     level: f32,
     lines: Vec<Line>,
     handle: Option<Handle>,
+    finishing: Option<Finishing>,
     session: Option<Session>,
     sessions: Vec<session::Entry>,
     viewing: Option<Open>,
@@ -605,6 +610,7 @@ impl Tenca {
             level: 0.0,
             lines: Vec::new(),
             handle: None,
+            finishing: None,
             session: None,
             sessions: session::list(),
             viewing: None,
@@ -643,6 +649,7 @@ impl Tenca {
         let quit = cx.on_app_quit(move |this, _cx| {
             this.stop_playback();
             if let Some(handle) = this.handle.take() {
+                handle.cancel();
                 handle.stop();
             }
             engine.shutdown();
@@ -707,6 +714,11 @@ impl Tenca {
     }
 
     fn open(&mut self, entry: session::Entry, window: &mut Window, cx: &mut Context<Self>) {
+        if self.finishing.is_some() {
+            self.live = true;
+            cx.notify();
+            return;
+        }
         self.stop_playback();
         let title = title_of(&entry);
         self.attach_title(&entry.path, title, window, cx);
@@ -1646,8 +1658,10 @@ impl Tenca {
                 return;
             }
         };
+        let pump_handle = handle.clone();
         self.level = 0.0;
         self.handle = Some(handle);
+        self.finishing = None;
         self.meter(cx);
         self.notice = None;
         self.confirm_delete = false;
@@ -1669,54 +1683,84 @@ impl Tenca {
         self.live = true;
         self.started = Some(Instant::now());
         cx.notify();
-        pump(lines, cx);
+        pump(lines, pump_handle, cx);
     }
 
     fn stop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let path = self.session.as_ref().map(|s| s.path().to_path_buf());
-        if let Some(handle) = self.handle.take() {
-            handle.stop();
+        let Some(path) = self.session.as_ref().map(|s| s.path().to_path_buf()) else {
+            return;
+        };
+        let Some(handle) = self.handle.take() else {
+            return;
+        };
+        handle.stop();
+        self.started = None;
+        self.level = 0.0;
+        self.notice = None;
+        let meeting = meeting::read(&path).unwrap_or_default();
+        let title = if meeting.title.is_empty() {
+            path.file_stem()
+                .map(|stem| stem.to_string_lossy().to_string())
+                .unwrap_or_else(|| "Meeting".to_string())
+        } else {
+            meeting.title.clone()
+        };
+        self.attach_title(&path, title, window, cx);
+        if handle.has_work() {
+            self.handle = Some(handle);
+            self.finishing = Some(Finishing { path });
+            self.live = true;
+            cx.notify();
+        } else {
+            self.finish_meeting(path, cx);
         }
+    }
+
+    fn finish_meeting(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.session = None;
+        self.finishing = None;
+        self.handle = None;
         self.sessions = session::list();
         self.notice = None;
         self.started = None;
         self.level = 0.0;
         self.live = false;
-        if let Some(path) = path {
-            let meeting = meeting::read(&path).unwrap_or_default();
-            let title = if meeting.title.is_empty() {
-                path.file_stem()
-                    .map(|stem| stem.to_string_lossy().to_string())
-                    .unwrap_or_else(|| "Meeting".to_string())
-            } else {
-                meeting.title.clone()
-            };
-            let auto = self.config.summary.auto
-                && summarize::configured(&self.config.summary)
-                && !meeting.lines.is_empty()
-                && meeting
-                    .summary
-                    .as_ref()
-                    .map(|summary| summary.markdown.trim().is_empty())
-                    .unwrap_or(true);
-            self.attach_title(&path, title, window, cx);
-            self.route = Route::Meeting(path.clone());
-            self.viewing = Some(Open { meeting });
-            self.tab = Tab::Summary;
-            self.renaming = false;
-            self.editing_note = None;
-            self.note_edit = None;
-            self.transcript_scroll = ScrollHandle::new();
-            self.summary_error = None;
-            self.speaker = SpeakerFilter::All;
-            self.confirm_delete = false;
-            self.confirm_audio_delete = false;
-            if auto {
-                self.generate_summary(path, cx);
-            }
+        self.lines.clear();
+        self.summary_error = None;
+        self.speaker = SpeakerFilter::All;
+        self.confirm_delete = false;
+        self.confirm_audio_delete = false;
+        let meeting = meeting::read(&path).unwrap_or_default();
+        let auto = self.config.summary.auto
+            && summarize::configured(&self.config.summary)
+            && !meeting.lines.is_empty()
+            && meeting
+                .summary
+                .as_ref()
+                .map(|summary| summary.markdown.trim().is_empty())
+                .unwrap_or(true);
+        self.route = Route::Meeting(path.clone());
+        self.viewing = Some(Open { meeting });
+        self.tab = Tab::Summary;
+        self.renaming = false;
+        self.editing_note = None;
+        self.note_edit = None;
+        self.transcript_scroll = ScrollHandle::new();
+        if auto {
+            self.generate_summary(path, cx);
         }
         cx.notify();
+    }
+
+    fn cancel_finishing(&mut self, cx: &mut Context<Self>) {
+        let Some(finishing) = self.finishing.take() else {
+            return;
+        };
+        if let Some(handle) = self.handle.take() {
+            handle.cancel();
+        }
+        self.session = None;
+        self.finish_meeting(finishing.path, cx);
     }
 
     fn add_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1970,7 +2014,7 @@ impl Tenca {
                         .await;
                     let finished = this
                         .update(&mut cx, |this, cx| {
-                            if this.handle.is_none() {
+                            if this.handle.is_none() || this.finishing.is_some() {
                                 return true;
                             }
                             let now = Instant::now();
@@ -2035,11 +2079,14 @@ impl Tenca {
             .icon(IconName::Plus)
             .on_click(cx.listener(|this, _, _, cx| this.start(cx)))];
         if self.handle.is_some() || self.checking || self.live {
-            let mut live = SidebarMenuItem::new(if self.handle.is_some() || !self.checking {
+            let live_label = if self.finishing.is_some() {
+                "Finishing"
+            } else if self.handle.is_some() || !self.checking {
                 "Live"
             } else {
                 "Starting"
-            })
+            };
+            let mut live = SidebarMenuItem::new(live_label)
             .id("live")
             .icon(IconName::Mic)
             .active(self.live)
@@ -2047,7 +2094,7 @@ impl Tenca {
                 this.live = true;
                 cx.notify();
             }));
-            if self.handle.is_some() {
+            if self.handle.is_some() && self.finishing.is_none() {
                 live = live.suffix(|_, cx| {
                     div()
                         .w(px(6.))
@@ -2064,6 +2111,11 @@ impl Tenca {
                 .icon(IconName::Inbox)
                 .active(!self.live && route == Route::Meetings)
                 .on_click(cx.listener(|this, _, _, cx| {
+                    if this.finishing.is_some() {
+                        this.live = true;
+                        cx.notify();
+                        return;
+                    }
                     this.stop_playback();
                     this.route = Route::Meetings;
                     this.live = false;
@@ -2117,6 +2169,11 @@ impl Tenca {
                         .collapsed(collapsed)
                         .active(!self.live && route == Route::Settings)
                         .on_click(cx.listener(|this, _, _, cx| {
+                            if this.finishing.is_some() {
+                                this.live = true;
+                                cx.notify();
+                                return;
+                            }
                             this.stop_playback();
                             this.route = Route::Settings;
                             this.live = false;
@@ -2238,6 +2295,99 @@ impl Tenca {
                 .child(divider(cx))
                 .children(self.notice_view(cx))
                 .children(tip),
+        )
+    }
+
+    fn finishing_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let cancel = Button::new("cancel-finishing")
+            .outline()
+            .icon(IconName::X)
+            .label("Cancel")
+            .on_click(cx.listener(|this, _, _, cx| this.cancel_finishing(cx)));
+        let mut transcript_rows = div().v_flex().gap_0();
+        if self.lines.is_empty() {
+            transcript_rows = transcript_rows.child(
+                Label::new("Waiting for the last utterances to finish transcribing.")
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground),
+            );
+        }
+        for (index, line) in self.lines.iter().enumerate() {
+            transcript_rows = transcript_rows.child(line_row(
+                format!("finishing-line-{index}"),
+                line.channel,
+                line.at,
+                &line.text,
+                false,
+                cx,
+            ));
+        }
+        let status = card(cx)
+            .p_5()
+            .gap_3()
+            .child(
+                div()
+                    .h_flex()
+                    .items_start()
+                    .gap_3()
+                    .w_full()
+                    .child(icon_tile(IconName::AudioLines, cx))
+                    .child(
+                        div()
+                            .v_flex()
+                            .gap_1()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                Label::new("Transcription in progress")
+                                    .text_base()
+                                    .font_weight(FontWeight::MEDIUM),
+                            )
+                            .child(
+                                Label::new("The recording is saved. Tenca is transcribing the remaining audio and writes each line as it finishes. You can cancel and keep the transcript so far.")
+                                    .text_sm()
+                                    .line_height(rems(1.45))
+                                    .text_color(cx.theme().muted_foreground),
+                            ),
+                    ),
+            )
+            .child(progress_bar("finishing-progress", 0.0, true, cx));
+        centered(
+            column(760.)
+                .child(page_heading(
+                    "Finishing transcription",
+                    "The recording stopped while audio was still being transcribed.",
+                    cancel,
+                    cx,
+                ))
+                .child(divider(cx))
+                .child(status)
+                .child(
+                    div()
+                        .v_flex()
+                        .gap_2()
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .child(section_label("Transcript"))
+                        .child(
+                            card(cx)
+                                .flex_1()
+                                .min_h_0()
+                                .w_full()
+                                .p_4()
+                                .child(
+                                    div()
+                                        .id("finishing-transcript")
+                                        .flex_1()
+                                        .min_h_0()
+                                        .w_full()
+                                        .overflow_y_scroll()
+                                        .track_scroll(&self.live_scroll)
+                                        .child(transcript_rows),
+                                ),
+                        ),
+                ),
         )
     }
 
@@ -4691,7 +4841,7 @@ fn saved_note_row(
         )
 }
 
-fn pump(lines: Receiver<Line>, cx: &mut Context<Tenca>) {
+fn pump(lines: Receiver<Line>, handle: Handle, cx: &mut Context<Tenca>) {
     cx.spawn(|this: WeakEntity<Tenca>, cx: &mut AsyncApp| {
         let mut cx = cx.clone();
         async move {
@@ -4699,6 +4849,9 @@ fn pump(lines: Receiver<Line>, cx: &mut Context<Tenca>) {
                 match lines.recv_timeout(Duration::from_millis(150)) {
                     Ok(line) => {
                         let updated = this.update(&mut cx, |this, cx| {
+                            if this.session.is_none() {
+                                return;
+                            }
                             if let Some(session) = this.session.as_mut() {
                                 if let Err(err) = session.append(line.channel, line.at, &line.text) {
                                     eprintln!("session: {err:#}");
@@ -4712,12 +4865,20 @@ fn pump(lines: Receiver<Line>, cx: &mut Context<Tenca>) {
                             }
                             cx.notify();
                         });
+                        handle.line_consumed();
                         if updated.is_err() {
                             break;
                         }
                     }
                     Err(RecvTimeoutError::Timeout) => {}
-                    Err(RecvTimeoutError::Disconnected) => break,
+                    Err(RecvTimeoutError::Disconnected) => {
+                        let _ = this.update(&mut cx, |this, cx| {
+                            if let Some(finishing) = this.finishing.take() {
+                                this.finish_meeting(finishing.path, cx);
+                            }
+                        });
+                        break;
+                    }
                 }
                 cx.background_executor()
                     .timer(Duration::from_millis(40))
@@ -4747,12 +4908,19 @@ impl Render for Tenca {
                 }
             }))
             .on_action(cx.listener(|this, _: &StopRecording, window, cx| {
-                if this.handle.is_some() {
+                if this.finishing.is_some() {
+                    this.cancel_finishing(cx);
+                } else if this.handle.is_some() {
                     this.stop(window, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &ShowMeetings, _, cx| {
                 if !matches!(this.route, Route::Welcome) {
+                    if this.finishing.is_some() {
+                        this.live = true;
+                        cx.notify();
+                        return;
+                    }
                     this.stop_playback();
                     this.route = Route::Meetings;
                     this.live = false;
@@ -4761,6 +4929,11 @@ impl Render for Tenca {
             }))
             .on_action(cx.listener(|this, _: &ShowSettings, _, cx| {
                 if !matches!(this.route, Route::Welcome) {
+                    if this.finishing.is_some() {
+                        this.live = true;
+                        cx.notify();
+                        return;
+                    }
                     this.stop_playback();
                     this.route = Route::Settings;
                     this.live = false;
@@ -4783,7 +4956,9 @@ impl Render for Tenca {
         }
 
         let sidebar = self.sidebar(window, cx);
-        let body = if self.live && self.handle.is_some() {
+        let body = if self.finishing.is_some() {
+            self.finishing_view(cx).into_any_element()
+        } else if self.live && self.handle.is_some() {
             self.live_view(window, cx).into_any_element()
         } else if self.live {
             self.preparing_view(cx).into_any_element()
