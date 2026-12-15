@@ -724,15 +724,15 @@ impl Tenca {
         self.summary_error = None;
         self.speaker = SpeakerFilter::All;
         self.confirm_delete = false;
+        self.confirm_audio_delete = false;
         self.route = Route::Meeting(entry.path);
         self.live = false;
         cx.notify();
     }
 
     fn stop_playback(&mut self) {
-        if self.playback.take().is_some() {
-            self.confirm_audio_delete = false;
-        }
+        self.playback = None;
+        self.confirm_audio_delete = false;
     }
 
     fn toggle_audio(&mut self, meeting: &Path, cx: &mut Context<Self>) {
@@ -1652,6 +1652,8 @@ impl Tenca {
         self.handle = Some(handle);
         self.meter(cx);
         self.notice = None;
+        self.confirm_delete = false;
+        self.confirm_audio_delete = false;
         self.renaming = false;
         self.session = Some(session);
         self.lines.clear();
@@ -1710,6 +1712,7 @@ impl Tenca {
             self.summary_error = None;
             self.speaker = SpeakerFilter::All;
             self.confirm_delete = false;
+            self.confirm_audio_delete = false;
             if auto {
                 self.generate_summary(path, cx);
             }
@@ -1809,6 +1812,8 @@ impl Tenca {
         }
         let _ = std::fs::remove_file(session::audio_path(path));
         self.confirm_delete = false;
+        self.confirm_audio_delete = false;
+        self.notice = None;
         self.viewing = None;
         self.title_input = None;
         self.summary_error = None;
@@ -2969,6 +2974,7 @@ impl Tenca {
                         .disabled(self.summary_target.as_deref() == Some(path))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.confirm_delete = true;
+                            this.confirm_audio_delete = false;
                             cx.notify();
                         })),
                 )
@@ -3114,6 +3120,7 @@ impl Tenca {
                                     .label("Delete audio")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.stop_playback();
+                                        this.confirm_delete = false;
                                         this.confirm_audio_delete = true;
                                         cx.notify();
                                     })),
@@ -3221,7 +3228,7 @@ impl Tenca {
             None
         };
 
-        let audio_delete_banner = if self.confirm_audio_delete && has_audio {
+        let audio_delete_banner = if self.confirm_audio_delete && has_audio && !self.confirm_delete {
             let audio_meeting = path.to_path_buf();
             Some(
                 div()
