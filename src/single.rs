@@ -31,6 +31,21 @@ pub fn activate_existing() {
     if let Some(bundle) = crate::uninstall::bundle_path() {
         let _ = std::process::Command::new("open").arg(bundle).spawn();
     }
+    #[cfg(target_os = "windows")]
+    unsafe {
+        #[link(name = "user32")]
+        extern "system" {
+            fn FindWindowW(class: *const u16, title: *const u16) -> isize;
+            fn ShowWindow(window: isize, command: i32) -> i32;
+            fn SetForegroundWindow(window: isize) -> i32;
+        }
+        let title: Vec<u16> = "Tenca".encode_utf16().chain(std::iter::once(0)).collect();
+        let window = FindWindowW(std::ptr::null(), title.as_ptr());
+        if window != 0 {
+            ShowWindow(window, 9);
+            SetForegroundWindow(window);
+        }
+    }
 }
 
 #[cfg(test)]

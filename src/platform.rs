@@ -7,7 +7,13 @@ use std::process::{Command, Stdio};
 pub const MACOS: bool = cfg!(target_os = "macos");
 
 pub fn home() -> PathBuf {
-    PathBuf::from(std::env::var("HOME").unwrap_or_default())
+    #[cfg(target_os = "windows")]
+    let home = std::env::var("USERPROFILE")
+        .or_else(|_| std::env::var("HOME"))
+        .unwrap_or_default();
+    #[cfg(not(target_os = "windows"))]
+    let home = std::env::var("HOME").unwrap_or_default();
+    PathBuf::from(home)
 }
 
 /// Where the app keeps its config, lock and log.
@@ -24,6 +30,14 @@ pub fn support_dir() -> PathBuf {
     }
 }
 
+#[cfg(target_os = "windows")]
+pub fn support_dir() -> PathBuf {
+    match std::env::var_os("APPDATA") {
+        Some(dir) if !dir.is_empty() => PathBuf::from(dir).join("Tenca"),
+        _ => home().join("AppData/Roaming/Tenca"),
+    }
+}
+
 pub fn documents_dir() -> PathBuf {
     home().join("Documents/Tenca")
 }
@@ -33,7 +47,12 @@ pub fn open(path: impl AsRef<std::ffi::OsStr>) {
     let target = path.as_ref();
     #[cfg(target_os = "macos")]
     let _ = Command::new("open").arg(target).spawn();
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    let _ = Command::new("cmd")
+        .args(["/C", "start", ""])
+        .arg(target)
+        .spawn();
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     let _ = Command::new("xdg-open").arg(target).spawn();
 }
 
@@ -43,7 +62,17 @@ pub fn reveal(path: &Path) {
     {
         let _ = Command::new("open").arg("-R").arg(path).spawn();
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        if path.is_dir() {
+            let _ = Command::new("explorer").arg(path).spawn();
+        } else {
+            let _ = Command::new("explorer")
+                .arg(format!("/select,{}", path.display()))
+                .spawn();
+        }
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     {
         let folder = if path.is_dir() {
             path
@@ -211,7 +240,9 @@ mod desktop_tests {
 pub fn copy(text: &str) {
     #[cfg(target_os = "macos")]
     let candidates: &[(&str, &[&str])] = &[("pbcopy", &[])];
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    let candidates: &[(&str, &[&str])] = &[("clip", &[])];
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
     let candidates: &[(&str, &[&str])] = &[
         ("wl-copy", &[]),
         ("xclip", &["-selection", "clipboard"]),

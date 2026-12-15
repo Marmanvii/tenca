@@ -18,6 +18,14 @@ jobs:
       - name: Verify signature
         run: codesign --verify --deep dist/Tenca.app
 
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test
+        run: cargo test --lib
+
   linux:
     runs-on: ubuntu-22.04
     steps:

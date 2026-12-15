@@ -1,5 +1,5 @@
 //! System audio capture. macOS uses a CoreAudio process tap, Linux uses the
-//! monitor of the default PipeWire/PulseAudio sink.
+//! monitor of the default PipeWire/PulseAudio sink, Windows uses WASAPI loopback.
 
 use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -99,8 +99,12 @@ mod backend;
 #[path = "system_linux.rs"]
 mod backend;
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-compile_error!("Tenca supports macOS and Linux only");
+#[cfg(target_os = "windows")]
+#[path = "system_windows.rs"]
+mod backend;
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+compile_error!("Tenca supports macOS, Linux and Windows only");
 
 pub use backend::{permission, probe, record, start, microphone_permission, Stream};
 
