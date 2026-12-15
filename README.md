@@ -31,6 +31,7 @@ and keeps the transcript on disk.
 | Live notes | notes pane during recording, stamped with the elapsed time |
 | Transcript filter | All, You and Them on the saved transcript, with counts |
 | Background recording | banner and Live dot while recording on another view |
+| Recording control | compact always-on-top floating bar while recording with timer, microphone meter, Open and Stop |
 | Summaries | OpenAI-compatible chat model, OpenRouter and Ollama presets, auto or on demand, includes transcript and notes (including notes-only meetings) |
 | Shortcuts | Cmd on macOS, Ctrl on Linux: N new, . stop or cancel finishing, 1 Meetings, 2 Live, , Settings, B sidebar |
 | Live transcript (VAD windows) | works, one line per utterance |
@@ -183,11 +184,11 @@ free to point at OpenAI, Deepgram or another compatible endpoint instead.
 10. **M10**: Linux port with PipeWire/PulseAudio capture and shared local engine management, model manager UI with source selection and downloaded-only models, desktop integration, tarball/`install.sh` and AppImage packaging (done).
 11. **M11**: remote transcription adapters for OpenAI, Deepgram and OpenAI-compatible endpoints with API key, model and language options, endpoint checks and masked key storage (done).
 12. **M12**: meeting audio recording and playback with delete-audio option, plus plain-text copy and Save .txt for transcripts and summaries (done).
+13. **M13**: always-on-top floating recording control with timer, microphone meter, Open and Stop (done).
 
 ## Next
 
-- Recording control: a menu-bar item or an always-on-top control while another app is frontmost.
 - Device changes: rebuild the tap when the output device or its sample rate changes mid-recording.
 
 Known gap: GPUI has no tray/menu-bar support (zed PR #44047 is closed, unmerged), so
-menu-bar presence needs an `NSStatusItem` beside it or a floating always-on-top bar.
+Tenca uses a floating always-on-top recording bar instead of a menu-bar item.

@@ -158,6 +158,135 @@ struct Finishing {
     path: PathBuf,
 }
 
+struct RecordingControl {
+    main: Entity<Tenca>,
+    main_window: AnyWindowHandle,
+    _observe: Subscription,
+}
+
+impl RecordingControl {
+    fn new(
+        main: Entity<Tenca>,
+        main_window: AnyWindowHandle,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let observe = cx.observe(&main, |_, _, cx| cx.notify());
+        Self {
+            main,
+            main_window,
+            _observe: observe,
+        }
+    }
+
+    fn stop(&mut self, cx: &mut Context<Self>) {
+        let main = self.main.clone();
+        let _ = self.main_window.update(cx, |_, window, cx| {
+            let _ = main.update(cx, |tenca, cx| tenca.stop(window, cx));
+        });
+    }
+
+    fn open_main(&mut self, cx: &mut Context<Self>) {
+        let main = self.main.clone();
+        let _ = self.main_window.update(cx, |_, window, cx| {
+            let _ = main.update(cx, |tenca, cx| {
+                tenca.live = true;
+                cx.notify();
+            });
+            cx.activate(true);
+            window.activate_window();
+        });
+    }
+}
+
+impl Render for RecordingControl {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (elapsed, level) = {
+            let main = self.main.read(cx);
+            (
+                main.started
+                    .map(|started| started.elapsed().as_secs_f64())
+                    .unwrap_or(0.0),
+                main.level,
+            )
+        };
+        div()
+            .size_full()
+            .h_flex()
+            .items_center()
+            .gap_3()
+            .px_4()
+            .bg(cx.theme().background)
+            .child(
+                div()
+                    .id("control-drag")
+                    .flex_shrink_0()
+                    .cursor_move()
+                    .on_mouse_down(MouseButton::Left, |_, window, _| {
+                        window.start_window_move();
+                    })
+                    .child(
+                        Icon::new(IconName::GripVertical)
+                            .text_color(cx.theme().muted_foreground),
+                    ),
+            )
+            .child(
+                div()
+                    .w(px(8.))
+                    .h(px(8.))
+                    .rounded_full()
+                    .bg(cx.theme().danger),
+            )
+            .child(
+                div()
+                    .v_flex()
+                    .gap(px(1.))
+                    .flex_shrink_0()
+                    .child(
+                        Label::new(clock(elapsed))
+                            .text_xl()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .font_weight(FontWeight::MEDIUM),
+                    )
+                    .child(
+                        Label::new("Recording")
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground),
+                    ),
+            )
+            .child(
+                div()
+                    .v_flex()
+                    .gap_1()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        Label::new("Microphone")
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground),
+                    )
+                    .child(meter_bar("control-mic-level", level, 96., window, cx)),
+            )
+            .child(
+                Button::new("control-open")
+                    .ghost()
+                    .compact()
+                    .icon(IconName::Maximize2)
+                    .label("Open")
+                    .tooltip("Open Tenca")
+                    .on_click(cx.listener(|this, _, _, cx| this.open_main(cx))),
+            )
+            .child(
+                Button::new("control-stop")
+                    .danger()
+                    .compact()
+                    .icon(IconName::Square)
+                    .label("Stop")
+                    .tooltip("Stop recording")
+                    .on_click(cx.listener(|this, _, _, cx| this.stop(cx))),
+            )
+    }
+}
+
 enum Prep {
     Phase(String),
     Done(Result<preflight::Report, String>),
@@ -214,6 +343,9 @@ struct Tenca {
     confirm_audio_delete: bool,
     audio_bar_bounds: Rc<Cell<Bounds<Pixels>>>,
     download_rates: HashMap<String, DownloadRate>,
+    main_window: AnyWindowHandle,
+    control_window: Option<AnyWindowHandle>,
+    control_opening: bool,
 }
 
 fn clock(seconds: f64) -> String {
@@ -394,11 +526,16 @@ fn engine_notice(status: &EngineStatus, speed: f64) -> (String, Option<f32>) {
     }
 }
 
-fn level_bar(level: f32, window: &mut Window, cx: &mut Context<Tenca>) -> impl IntoElement {
-    let width = 140.;
+fn meter_bar(
+    id: &'static str,
+    level: f32,
+    width: f32,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement {
     let easing = cx.theme().motion_tokens().easing_move.clone();
     let animated = transition(
-        "mic-level",
+        id,
         level.clamp(0.0, 1.0),
         Transition::new(Duration::from_millis(80)).easing(easing),
         window,
@@ -416,6 +553,10 @@ fn level_bar(level: f32, window: &mut Window, cx: &mut Context<Tenca>) -> impl I
                 .bg(cx.theme().primary)
                 .w(px(width * animated)),
         )
+}
+
+fn level_bar(level: f32, window: &mut Window, cx: &mut Context<Tenca>) -> impl IntoElement {
+    meter_bar("mic-level", level, 140., window, cx)
 }
 
 impl Tenca {
@@ -643,6 +784,9 @@ impl Tenca {
             confirm_audio_delete: false,
             audio_bar_bounds: Rc::new(Cell::new(Bounds::default())),
             download_rates: HashMap::new(),
+            main_window: window.window_handle(),
+            control_window: None,
+            control_opening: false,
         };
         if !this.config.onboarded {
             this.route = Route::Welcome;
@@ -1718,6 +1862,7 @@ impl Tenca {
         self.title_input = None;
         self.live = true;
         self.started = Some(Instant::now());
+        self.show_control_window(cx);
         cx.notify();
         pump(lines, pump_handle, cx);
     }
@@ -1730,6 +1875,7 @@ impl Tenca {
             return;
         };
         handle.stop();
+        self.close_control_window(cx);
         self.started = None;
         self.level = 0.0;
         self.notice = None;
@@ -1753,6 +1899,7 @@ impl Tenca {
     }
 
     fn finish_meeting(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.close_control_window(cx);
         self.session = None;
         self.finishing = None;
         self.handle = None;
@@ -2033,6 +2180,98 @@ impl Tenca {
             }
         })
         .detach();
+    }
+
+    fn show_control_window(&mut self, cx: &mut Context<Self>) {
+        if self.control_window.is_some() || self.control_opening {
+            return;
+        }
+        self.control_opening = true;
+        let main = cx.entity();
+        let main_window = self.main_window;
+        let window_size = size(px(440.), px(76.));
+        let bounds = cx
+            .primary_display()
+            .map(|display| {
+                let area = display.visible_bounds();
+                Bounds::new(
+                    point(
+                        area.right() - window_size.width - px(20.),
+                        area.top() + px(20.),
+                    ),
+                    window_size,
+                )
+            })
+            .unwrap_or_else(|| Bounds::centered(None, window_size, cx));
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: Some(TitlebarOptions {
+                title: Some("Tenca recording".into()),
+                appears_transparent: true,
+                traffic_light_position: None,
+            }),
+            focus: false,
+            show: true,
+            kind: if cfg!(target_os = "macos") {
+                WindowKind::PopUp
+            } else {
+                WindowKind::Floating
+            },
+            is_movable: true,
+            app_owns_titlebar_drag: true,
+            is_resizable: false,
+            is_minimizable: false,
+            window_min_size: Some(window_size),
+            app_id: Some("tenca".into()),
+            window_decorations: Some(WindowDecorations::Client),
+            ..Default::default()
+        };
+        let task = gpui_kit::open_window(options, cx, move |window, cx| {
+            #[cfg(target_os = "macos")]
+            window.set_native_titlebar_visibility(false);
+            cx.new(|cx| RecordingControl::new(main, main_window, cx))
+        });
+        cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let mut cx = cx.clone();
+            async move {
+                let handle = match task.await {
+                    Ok((handle, _)) => Some(handle),
+                    _ => None,
+                };
+                let keep = this
+                    .update(&mut cx, |this, cx| {
+                        this.control_opening = false;
+                        let Some(handle) = handle else {
+                            return false;
+                        };
+                        if this.handle.is_some()
+                            && this.finishing.is_none()
+                            && this.control_window.is_none()
+                        {
+                            this.control_window = Some(handle);
+                            cx.notify();
+                            true
+                        } else {
+                            false
+                        }
+                    })
+                    .unwrap_or(false);
+                if !keep {
+                    if let Some(handle) = handle {
+                        let _ = handle.update(&mut cx, |_, window, _| window.remove_window());
+                    }
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn close_control_window(&mut self, cx: &mut Context<Self>) {
+        if let Some(handle) = self.control_window.take() {
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, _| window.remove_window());
+            });
+        }
     }
 
     fn meter(&mut self, cx: &mut Context<Self>) {
