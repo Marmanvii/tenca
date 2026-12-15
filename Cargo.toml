@@ -16,6 +16,9 @@ webrtc-vad = "0.4"
 time = { version = "0.3", features = ["local-offset"] }
 stt-bridge = { git = "https://github.com/Marmanvii/stt-bridge", rev = "fde4de9cb299962b4db8fdc07c256c806adbbf6c", default-features = false }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 coreaudio = { version = "0.6.2", features = ["process-tap"] }
 core-foundation = "0.10.1"

@@ -103,9 +103,13 @@ cargo run
 
 Settings and the lock file live in `~/.config/tenca`; meetings stay in
 `~/Documents/Tenca`; the shared engine lives in `~/.local/share/STTBridge`.
-Permissions are not gated per app on Linux, so the first run screen shows both
-inputs as allowed. Self-update, `.app` packaging, `install.sh` and the Homebrew
-cask remain macOS-only.
+On first launch Tenca installs a `tenca.desktop` entry in
+`~/.local/share/applications` and hicolor icons under `~/.local/share/icons`
+pointing at the current binary, so it appears in application launchers and its
+title bar and taskbar show the Tenca name and icon. Permissions are not gated
+per app on Linux, so the first run screen shows both inputs as allowed.
+Self-update, `.app` packaging, `install.sh` and the Homebrew cask remain
+macOS-only.
 
 ## Why this shape
 

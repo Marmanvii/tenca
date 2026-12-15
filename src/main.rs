@@ -3824,6 +3824,8 @@ impl Render for Tenca {
 }
 
 fn main() {
+    #[cfg(target_os = "linux")]
+    tenca::platform::install_desktop_entry();
     tenca::legacy::migrate();
     let Some(_instance) = tenca::single::acquire() else {
         tenca::single::activate_existing();
@@ -3851,8 +3853,17 @@ fn main() {
                 KeyBinding::new("ctrl-,", ShowSettings, None),
                 KeyBinding::new("ctrl-b", ToggleSidebar, None),
             ]);
+            let mut titlebar = TitleBar::title_bar_options();
+            titlebar.title = Some("Tenca".into());
+            #[cfg(target_os = "linux")]
+            let icon = tenca::platform::window_icon();
+            #[cfg(not(target_os = "linux"))]
+            let icon = None;
             let options = WindowOptions {
                 window_min_size: Some(size(px(820.), px(560.))),
+                titlebar: Some(titlebar),
+                app_id: Some("tenca".into()),
+                icon,
                 ..TitleBar::window_options()
             };
             gpui_kit::open_window(options, cx, |window, cx| {

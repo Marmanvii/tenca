@@ -55,6 +55,143 @@ pub fn reveal(path: &Path) {
 }
 
 /// Copies text to the system clipboard.
+#[cfg(target_os = "linux")]
+const DESKTOP_ICONS: &[(u32, &[u8])] = &[
+    (16, include_bytes!("../assets/icons/tenca-16.png")),
+    (24, include_bytes!("../assets/icons/tenca-24.png")),
+    (32, include_bytes!("../assets/icons/tenca-32.png")),
+    (48, include_bytes!("../assets/icons/tenca-48.png")),
+    (64, include_bytes!("../assets/icons/tenca-64.png")),
+    (128, include_bytes!("../assets/icons/tenca-128.png")),
+    (256, include_bytes!("../assets/icons/tenca-256.png")),
+    (512, include_bytes!("../assets/icons/tenca-512.png")),
+];
+
+#[cfg(target_os = "linux")]
+const WINDOW_ICON: &[u8] = include_bytes!("../assets/icons/tenca-256.png");
+
+/// The X11 window icon. Wayland windows take their icon from the desktop file.
+#[cfg(target_os = "linux")]
+pub fn window_icon() -> Option<std::sync::Arc<image::RgbaImage>> {
+    let icon = image::load_from_memory(WINDOW_ICON).ok()?.to_rgba8();
+    Some(std::sync::Arc::new(icon))
+}
+
+#[cfg(target_os = "linux")]
+fn data_home() -> PathBuf {
+    match std::env::var_os("XDG_DATA_HOME") {
+        Some(dir) if !dir.is_empty() => PathBuf::from(dir),
+        _ => home().join(".local/share"),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn write_if_changed(path: &Path, bytes: &[u8]) -> bool {
+    if std::fs::read(path).is_ok_and(|existing| existing == bytes) {
+        return false;
+    }
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    std::fs::write(path, bytes).is_ok()
+}
+
+#[cfg(target_os = "linux")]
+fn desktop_exec(path: &Path) -> String {
+    let mut escaped = String::from("\"");
+    for ch in path.to_string_lossy().chars() {
+        match ch {
+            '"' | '`' | '$' | '\\' => {
+                escaped.push('\\');
+                escaped.push(ch);
+            }
+            '%' => escaped.push_str("%%"),
+            _ => escaped.push(ch),
+        }
+    }
+    escaped.push('"');
+    escaped
+}
+
+#[cfg(target_os = "linux")]
+fn desktop_entry(exec: &Path) -> String {
+    format!(
+        "[Desktop Entry]\nType=Application\nVersion=1.0\nName=Tenca\nGenericName=Meeting Transcription\nComment=Local-first meeting transcription\nExec={}\nIcon=tenca\nTerminal=false\nCategories=AudioVideo;Audio;\nKeywords=transcription;meeting;speech;audio;\nStartupNotify=true\nStartupWMClass=tenca\n",
+        desktop_exec(exec)
+    )
+}
+
+/// Installs the application menu entry and icon theme files for this binary.
+///
+/// The window sets app_id `tenca`, so Wayland compositors match the toplevel
+/// to `tenca.desktop` for its title-bar, taskbar and launcher icon.
+#[cfg(target_os = "linux")]
+pub fn install_desktop_entry() {
+    let data = data_home();
+    let mut icons_changed = false;
+    let icons = data.join("icons/hicolor");
+    for (size, bytes) in DESKTOP_ICONS {
+        let path = icons
+            .join(format!("{size}x{size}"))
+            .join("apps/tenca.png");
+        icons_changed |= write_if_changed(&path, bytes);
+    }
+
+    let exec = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("tenca"));
+    let applications = data.join("applications");
+    let desktop_changed = write_if_changed(
+        &applications.join("tenca.desktop"),
+        desktop_entry(&exec).as_bytes(),
+    );
+
+    let quiet = |program: &str, args: &[&std::ffi::OsStr]| {
+        let _ = Command::new(program)
+            .args(args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    };
+    if desktop_changed {
+        quiet("update-desktop-database", &[applications.as_os_str()]);
+    }
+    if icons_changed && icons.join("index.theme").exists() {
+        quiet(
+            "gtk-update-icon-cache",
+            &[
+                std::ffi::OsStr::new("-f"),
+                std::ffi::OsStr::new("-t"),
+                icons.as_os_str(),
+            ],
+        );
+    }
+    if desktop_changed || icons_changed {
+        quiet("kbuildsycoca6", &[std::ffi::OsStr::new("--noincremental")]);
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod desktop_tests {
+    use super::*;
+
+    #[test]
+    fn desktop_entry_names_the_app_and_binary() {
+        let entry = desktop_entry(Path::new("/opt/Tenca/tenca"));
+        assert!(entry.contains("Name=Tenca\n"));
+        assert!(entry.contains("Exec=\"/opt/Tenca/tenca\"\n"));
+        assert!(entry.contains("Icon=tenca\n"));
+        assert!(entry.contains("StartupWMClass=tenca\n"));
+    }
+
+    #[test]
+    fn desktop_exec_quotes_reserved_characters() {
+        assert_eq!(desktop_exec(Path::new("/opt/Tenca/tenca")), "\"/opt/Tenca/tenca\"");
+        assert_eq!(
+            desktop_exec(Path::new("/opt/100% \"x\"/tenca")),
+            "\"/opt/100%% \\\"x\\\"/tenca\""
+        );
+    }
+}
+
 pub fn copy(text: &str) {
     #[cfg(target_os = "macos")]
     let candidates: &[(&str, &[&str])] = &[("pbcopy", &[])];
