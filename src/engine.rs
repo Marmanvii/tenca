@@ -32,6 +32,9 @@ const START_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 /// The first request may download the selected checkpoint and load it.
 const PRIME_TIMEOUT: Duration = Duration::from_secs(45 * 60);
 
+/// Serializes first-time downloader environment setup between model threads.
+static ENV_SETUP: Mutex<()> = Mutex::new(());
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum EngineState {
     Remote,
@@ -509,12 +512,6 @@ impl Engine {
                 return Err(anyhow!("{model} is already downloading"));
             }
         }
-        let python = stt_bridge::supervisor::venv_python();
-        if !python.exists() {
-            return Err(anyhow!(
-                "The local engine environment is not set up yet. Start the engine once from Settings or a meeting, then download other models."
-            ));
-        }
         let script = stt_bridge::supervisor::downloader_script()
             .context("could not write the model downloader")?;
         let dir = config::data_dir();
@@ -530,13 +527,19 @@ impl Engine {
         let engine = self.clone();
         let worker_model = model.clone();
         std::thread::spawn(move || {
-            let result = run_row_download(
-                &engine,
-                &python,
-                &script,
-                &worker_model,
-                &progress_path,
-            );
+            let python = {
+                let _guard = ENV_SETUP.lock().unwrap_or_else(|err| err.into_inner());
+                ensure_download_python(&config::data_dir())
+            };
+            let result = python.and_then(|python| {
+                run_row_download(
+                    &engine,
+                    &python,
+                    &script,
+                    &worker_model,
+                    &progress_path,
+                )
+            });
             let _ = std::fs::remove_file(&progress_path);
             let _ = std::fs::remove_file(progress_path.with_extension("tmp"));
             if result.is_ok() {
@@ -870,6 +873,122 @@ fn prime_model(base: &str) -> Result<()> {
         writer.finalize()?;
     }
     crate::bridge::transcribe_with_timeout(&out.into_inner(), base, PRIME_TIMEOUT)?;
+    Ok(())
+}
+
+/// The shared STT Bridge virtualenv may not exist until the local engine has
+/// been started once. Model downloads need only huggingface_hub and tqdm, so
+/// create the venv and install those packages here; the engine setup later
+/// adds the rest of its dependencies to the same venv.
+fn ensure_download_python(dir: &Path) -> Result<PathBuf> {
+    std::fs::create_dir_all(dir).context("could not create the STT Bridge data directory")?;
+    let python = stt_bridge::supervisor::venv_python();
+    if python.exists() && download_deps_ready(&python) {
+        return Ok(python);
+    }
+
+    let uv = find_executable("uv", &["/opt/homebrew/bin/uv", "/usr/local/bin/uv"]);
+    if !python.exists() {
+        let venv = dir.join("venv");
+        let created = match &uv {
+            Some(uv) => {
+                let mut command = Command::new(uv);
+                command.args(["venv", "--python", "3.11"]).arg(&venv);
+                run_setup_command(command, "uv venv").is_ok()
+            }
+            None => false,
+        };
+        if !created {
+            let python3 = find_executable(
+                "python3",
+                &["/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"],
+            )
+            .ok_or_else(|| {
+                anyhow!("uv or python3 is required to set up the local engine environment")
+            })?;
+            let mut command = Command::new(python3);
+            command.arg("-m").arg("venv").arg(&venv);
+            run_setup_command(command, "python3 -m venv")
+                .context("could not create the local engine environment")?;
+        }
+    }
+    if !python.exists() {
+        return Err(anyhow!(
+            "the local engine environment has no Python at {}",
+            python.display()
+        ));
+    }
+    if !download_deps_ready(&python) {
+        let installed = match &uv {
+            Some(uv) => {
+                let mut command = Command::new(uv);
+                command
+                    .args(["pip", "install", "--quiet", "--python"])
+                    .arg(&python)
+                    .args(["huggingface_hub", "tqdm"]);
+                run_setup_command(command, "uv pip install").is_ok()
+            }
+            None => false,
+        };
+        if !installed {
+            let mut command = Command::new(&python);
+            command
+                .args(["-m", "pip", "install", "--quiet", "huggingface_hub", "tqdm"]);
+            run_setup_command(command, "pip install")
+                .context("could not install the model downloader packages")?;
+        }
+    }
+    if !download_deps_ready(&python) {
+        return Err(anyhow!(
+            "the local engine environment is missing huggingface_hub or tqdm"
+        ));
+    }
+    Ok(python)
+}
+
+fn find_executable(name: &str, extra: &[&str]) -> Option<PathBuf> {
+    let found = Command::new(name)
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false);
+    if found {
+        return Some(PathBuf::from(name));
+    }
+    extra.iter().map(PathBuf::from).find(|path| path.is_file())
+}
+
+fn download_deps_ready(python: &Path) -> bool {
+    Command::new(python)
+        .args(["-c", "import huggingface_hub, tqdm"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
+}
+
+fn run_setup_command(mut command: Command, what: &str) -> Result<()> {
+    command.stdin(Stdio::null());
+    let output = command
+        .output()
+        .with_context(|| format!("could not start {what}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let detail: String = stderr
+            .trim()
+            .lines()
+            .last()
+            .unwrap_or("")
+            .chars()
+            .take(300)
+            .collect();
+        return Err(anyhow!("{what} failed: {detail}"));
+    }
     Ok(())
 }
 
