@@ -246,6 +246,7 @@ fn title_of(entry: &session::Entry) -> String {
 
 fn progress_bar(
     id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
     fraction: f32,
     loading: bool,
     cx: &mut Context<Tenca>,
@@ -259,6 +260,7 @@ fn progress_bar(
         .value(value)
         .loading(loading)
         .color(cx.theme().primary)
+        .accessibility_label(label)
         .h(px(6.))
 }
 
@@ -2264,7 +2266,7 @@ impl Tenca {
                 )
                 .children(
                     (self.notice.as_ref().and_then(|notice| notice.progress).is_none())
-                        .then(|| progress_bar("preparing-progress", 0.0, true, cx)),
+                        .then(|| progress_bar("preparing-progress", "Preparing meeting", 0.0, true, cx)),
                 )
                 .child(divider(cx))
                 .child(
@@ -2351,7 +2353,7 @@ impl Tenca {
                             ),
                     ),
             )
-            .child(progress_bar("finishing-progress", 0.0, true, cx));
+            .child(progress_bar("finishing-progress", "Finishing transcription", 0.0, true, cx));
         centered(
             column(760.)
                 .child(page_heading(
@@ -3320,6 +3322,7 @@ impl Tenca {
                                     )
                                     .child(progress_bar(
                                         "audio-progress",
+                                        "Meeting audio progress",
                                         progress,
                                         false,
                                         cx,
@@ -3883,6 +3886,7 @@ impl Tenca {
                             )
                             .child(progress_bar(
                                 "engine-download-progress",
+                                "Model download progress",
                                 download.fraction(),
                                 download.total == 0,
                                 cx,
@@ -3962,6 +3966,7 @@ impl Tenca {
                                     let selectable = cached;
                                     let download_id = id.clone();
                                     let download_label_for_click = display.clone();
+                                    let download_accessibility = format!("Download progress for {id}");
                                     let delete_id = id.clone();
                                     let delete_label_for_click = display.clone();
                                     let title_color = if selected {
@@ -4056,6 +4061,7 @@ impl Tenca {
                                                             format!(
                                                                 "model-download-progress-{index}"
                                                             ),
+                                                            download_accessibility.clone(),
                                                             download.fraction(),
                                                             download.total == 0,
                                                             cx,
@@ -4615,7 +4621,7 @@ fn notice_banner(notice: &Notice, cx: &mut Context<Tenca>) -> Div {
                 .gap_2()
                 .child(Label::new(notice.message.clone()).text_sm())
                 .children(notice.progress.map(|fraction| {
-                    progress_bar("notice-progress", fraction, fraction <= 0.0, cx)
+                    progress_bar("notice-progress", "Task progress", fraction, fraction <= 0.0, cx)
                 })),
         )
         .children(notice.fix.map(|url| {

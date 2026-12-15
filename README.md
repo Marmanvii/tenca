@@ -105,6 +105,9 @@ cargo run --bin mic_spike
 
 # the app; starts the shared local engine when needed
 cargo run
+
+# debug builds can be driven from stdin or a socket through GPUI Kit's driver
+GPUI_KIT_DRIVER=stdin cargo run --features driver
 ```
 
 Tenca manages the local engine itself through the headless `stt-bridge`
