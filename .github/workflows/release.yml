@@ -92,8 +92,29 @@ jobs:
           name: tenca-linux
           path: out/*
 
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check version
+        shell: bash
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v$version" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match Cargo.toml v$version" >&2
+            exit 1
+          fi
+      - name: Package
+        shell: bash
+        run: ./scripts/make-windows-release.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tenca-windows
+          path: out/*
+
   publish:
-    needs: [macos, linux]
+    needs: [macos, linux, windows]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -105,13 +126,17 @@ jobs:
         with:
           name: tenca-linux
           path: out
+      - uses: actions/download-artifact@v4
+        with:
+          name: tenca-windows
+          path: out
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
           tag="v$version"
-          (cd out && sha256sum Tenca-macos-arm64.zip Tenca-linux-x86_64.tar.gz Tenca-linux-x86_64.AppImage > sha256sums.txt)
+          (cd out && sha256sum Tenca-macos-arm64.zip Tenca-linux-x86_64.tar.gz Tenca-linux-x86_64.AppImage Tenca-windows-x86_64.zip > sha256sums.txt)
           cat out/sha256sums.txt
           notes_file="release-notes/$tag.md"
           if [ -f "$notes_file" ]; then

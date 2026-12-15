@@ -15,7 +15,7 @@ and keeps the transcript on disk.
 | Engine source | explicit Local engine (Tenca runs it) or remote provider (Tenca only sends HTTP) |
 | Engine settings | status, default model list with sizes, per-model download/delete with speed, remaining time and progress, downloaded-only selection, custom id, apply/restart |
 | Remote transcription | OpenAI, Deepgram or OpenAI-compatible endpoint with API key, model and language |
-| System audio | CoreAudio process tap on macOS; PipeWire/PulseAudio monitor via `parec` on Linux |
+| System audio | CoreAudio process tap on macOS; PipeWire/PulseAudio monitor via `parec` on Linux; WASAPI loopback on Windows |
 | Storage | one markdown file and matching WAV per session in `~/Documents/Tenca` |
 | Session list | sidebar, reads saved files |
 | Endpoint | editable in the window with remote settings, saved to config.json |
@@ -33,18 +33,18 @@ and keeps the transcript on disk.
 | Background recording | banner and Live dot while recording on another view |
 | Recording control | compact always-on-top floating bar while recording with timer, microphone meter, Open and Stop |
 | Summaries | OpenAI-compatible chat model, OpenRouter and Ollama presets, auto or on demand, includes transcript and notes (including notes-only meetings) |
-| Shortcuts | Cmd on macOS, Ctrl on Linux: N new, . stop or cancel finishing, 1 Meetings, 2 Live, , Settings, B sidebar |
+| Shortcuts | Cmd on macOS, Ctrl on Linux and Windows: N new, . stop or cancel finishing, 1 Meetings, 2 Live, , Settings, B sidebar |
 | Live transcript (VAD windows) | works, one line per utterance |
 | First run | permission screen with microphone and system audio status |
-| Single instance | a second launch focuses the running window on macOS |
+| Single instance | a second launch focuses the running window on macOS and Windows |
 | Updates | macOS: in-app check, checksum-verified download, bundle swap and restart |
 | Uninstall | removes the app and settings, optional meeting deletion |
-| Distribution | macOS `.app`, `install.sh`, Homebrew cask; Linux tarball/`install.sh`/AppImage; CI release and optional notarization |
+| Distribution | macOS `.app`, `install.sh`, Homebrew cask; Linux tarball/`install.sh`/AppImage; Windows zip; CI release and optional notarization |
 
 ## Install
 
 Prebuilt releases live on [GitHub Releases](https://github.com/Marmanvii/tenca/releases/latest):
-macOS (Apple silicon) and Linux x86_64 (tarball with `install.sh` and AppImage).
+macOS (Apple silicon), Linux x86_64 (tarball with `install.sh` and AppImage) and Windows x86_64 (zip).
 Every release includes `sha256sums.txt`.
 
 ### macOS
@@ -61,6 +61,14 @@ Or with Homebrew:
 brew trust marmanvii/tap
 brew install --cask marmanvii/tap/tenca
 ```
+
+### Windows
+
+Download `Tenca-windows-x86_64.zip` from the latest release, extract it and run
+`Tenca\tenca.exe`. The executable links the C runtime statically, so it does not
+need the Visual C++ redistributable. System audio is captured with WASAPI
+loopback and needs no permission prompt; the local engine installs
+faster-whisper on first run and defaults to Whisper large-v3.
 
 ### Linux
 
