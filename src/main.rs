@@ -1733,7 +1733,7 @@ impl Tenca {
         let meeting = meeting::read(&path).unwrap_or_default();
         let auto = self.config.summary.auto
             && summarize::configured(&self.config.summary)
-            && !meeting.lines.is_empty()
+            && summarize::has_content(&meeting)
             && meeting
                 .summary
                 .as_ref()
@@ -1949,7 +1949,7 @@ impl Tenca {
                 return;
             }
         };
-        if meeting.lines.is_empty() && meeting.notes.is_empty() {
+        if !summarize::has_content(&meeting) {
             self.summary_error = Some((
                 path,
                 "Nothing to summarize yet. This meeting has no transcript or notes.".to_string(),

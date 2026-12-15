@@ -7,6 +7,7 @@ use std::time::Duration;
 
 const SYSTEM: &str = "You summarize meeting transcripts and notes. Reply with markdown only. \
 Use short sections such as Overview, Decisions and Follow-ups when they fit the content. \
+Always include the user's notes in the summary, even when they add details the transcript does not mention. \
 Use only facts present in the meeting, do not invent details, keep the language of the meeting, \
 and do not use em dashes.";
 
@@ -19,18 +20,16 @@ fn clock(seconds: f64) -> String {
     format!("{:02}:{:02}", total / 60, total % 60)
 }
 
+pub fn has_content(meeting: &Meeting) -> bool {
+    !meeting.lines.is_empty() || !meeting.notes.is_empty()
+}
+
 pub fn user_prompt(meeting: &Meeting) -> String {
     let mut text = String::new();
     if !meeting.title.trim().is_empty() {
         text.push_str("Meeting: ");
         text.push_str(meeting.title.trim());
         text.push('\n');
-    }
-    if !meeting.notes.is_empty() {
-        text.push_str("\nNotes:\n");
-        for Note { at, text: body } in &meeting.notes {
-            text.push_str(&format!("- [{}] {}\n", clock(*at), body.trim()));
-        }
     }
     if !meeting.lines.is_empty() {
         text.push_str("\nTranscript:\n");
@@ -41,6 +40,12 @@ pub fn user_prompt(meeting: &Meeting) -> String {
                 clock(line.at),
                 line.text.trim()
             ));
+        }
+    }
+    if !meeting.notes.is_empty() {
+        text.push_str("\nUser notes (include these in the summary, even if the transcript does not mention them):\n");
+        for Note { at, text: body } in &meeting.notes {
+            text.push_str(&format!("- [{}] {}\n", clock(*at), body.trim()));
         }
     }
     text
@@ -168,6 +173,20 @@ mod tests {
         assert!(prompt.contains("- [00:30] check travel budget"));
         assert!(prompt.contains("[00:02] Them: We should freeze hiring."));
         assert!(prompt.contains("[01:05] You: I will update the sheet."));
+        assert!(prompt.contains("User notes (include these in the summary"));
+        assert!(prompt.find("Transcript:").unwrap() < prompt.find("User notes").unwrap());
+    }
+
+    #[test]
+    fn notes_alone_count_as_summarizable_content() {
+        let mut meeting = sample();
+        meeting.lines.clear();
+        assert!(has_content(&meeting));
+        let prompt = user_prompt(&meeting);
+        assert!(prompt.contains("- [00:30] check travel budget"));
+        assert!(!prompt.contains("Transcript:"));
+        meeting.notes.clear();
+        assert!(!has_content(&meeting));
     }
 
     #[test]
