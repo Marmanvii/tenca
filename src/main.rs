@@ -14,7 +14,7 @@ use gpui_kit::component::TitleBar;
 use gpui_kit::component::*;
 use gpui_kit::*;
 use tenca::config::Config;
-use tenca::engine::{Engine, EngineState, EngineStatus, ModelInfo};
+use tenca::engine::{DownloadState, Engine, EngineState, EngineStatus, ModelInfo};
 use tenca::meeting::{self, Meeting, Note};
 use tenca::platform;
 use tenca::preflight;
@@ -24,6 +24,7 @@ use tenca::stream::{self, Handle, Line};
 use tenca::system::{self, Permission};
 use tenca::uninstall;
 use tenca::updates;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::time::{Duration, Instant};
@@ -157,6 +158,8 @@ struct Tenca {
     engine: Engine,
     engine_model: Entity<InputState>,
     engine_models: Vec<ModelInfo>,
+    model_cache: HashMap<String, bool>,
+    model_downloads: HashMap<String, DownloadState>,
     engine_status: EngineStatus,
     engine_applying: bool,
     query: Entity<InputState>,
@@ -286,6 +289,12 @@ impl Tenca {
         let config = Config::load();
         let engine = Engine::new();
         let engine_models = Engine::registry();
+        let model_ids: Vec<String> = engine_models
+            .iter()
+            .map(|model| model.id.clone())
+            .collect();
+        let model_cache = tenca::engine::cached_model_ids(&model_ids);
+        let model_downloads = engine.downloads();
         let engine_status = engine.status(&config.base_url);
         let endpoint = cx.new(|cx| {
             InputState::new(window, cx)
@@ -388,6 +397,8 @@ impl Tenca {
             engine,
             engine_model,
             engine_models,
+            model_cache,
+            model_downloads,
             engine_status,
             engine_applying: false,
             query,
@@ -691,6 +702,11 @@ impl Tenca {
 
     fn watch_engine(&mut self, cx: &mut Context<Self>) {
         let engine = self.engine.clone();
+        let model_ids: Vec<String> = self
+            .engine_models
+            .iter()
+            .map(|model| model.id.clone())
+            .collect();
         cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let mut cx = cx.clone();
             async move {
@@ -703,14 +719,32 @@ impl Tenca {
                         Err(_) => break,
                     };
                     let engine = engine.clone();
-                    let status = cx
+                    let ids = model_ids.clone();
+                    let (status, cache, downloads) = cx
                         .background_executor()
-                        .spawn(async move { engine.refresh(&base) })
+                        .spawn(async move {
+                            let status = engine.refresh(&base);
+                            let cache = tenca::engine::cached_model_ids(&ids);
+                            let downloads = engine.downloads();
+                            (status, cache, downloads)
+                        })
                         .await;
                     let alive = this
                         .update(&mut cx, |this, cx| {
+                            let mut changed = false;
                             if this.engine_status != status {
                                 this.engine_status = status;
+                                changed = true;
+                            }
+                            if this.model_cache != cache {
+                                this.model_cache = cache;
+                                changed = true;
+                            }
+                            if this.model_downloads != downloads {
+                                this.model_downloads = downloads;
+                                changed = true;
+                            }
+                            if changed {
                                 cx.notify();
                             }
                         })
@@ -723,6 +757,107 @@ impl Tenca {
         })
         .detach();
     }
+
+    fn download_model(&mut self, model: String, label: String, cx: &mut Context<Self>) {
+        if self.engine_applying || self.checking {
+            return;
+        }
+        if let Err(err) = self.engine.start_model_download(&model) {
+            self.notice = Some(Notice::error(format!("{err:#}"), None));
+            cx.notify();
+            return;
+        }
+        self.model_downloads
+            .insert(model.clone(), DownloadState::default());
+        self.notice = Some(Notice::info(format!("Downloading {label}…")));
+        cx.notify();
+
+        let engine = self.engine.clone();
+        let worker_model = model.clone();
+        cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let mut cx = cx.clone();
+            async move {
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(150))
+                        .await;
+                    let progress = engine.model_download(&worker_model);
+                    let result = engine.take_model_download_result(&worker_model);
+                    let done = this.update(&mut cx, |this, cx| {
+                        let model = worker_model.clone();
+                        let label = label.clone();
+                        if let Some(progress) = progress.clone() {
+                            this.model_downloads.insert(model, progress.clone());
+                            if let Some(notice) = &mut this.notice {
+                                let message = format!(
+                                    "Local engine: downloading model — {}% · {}",
+                                    progress.percent(),
+                                    progress.bytes_label()
+                                );
+                                let fraction = Some(progress.fraction());
+                                if notice.message != message || notice.progress != fraction {
+                                    notice.message = message;
+                                    notice.progress = fraction;
+                                    cx.notify();
+                                }
+                            }
+                            false
+                        } else if let Some(result) = result {
+                            this.model_downloads.remove(&model);
+                            match result {
+                                Ok(()) => {
+                                    this.model_cache.insert(model, true);
+                                    this.notice =
+                                        Some(Notice::info(format!("Downloaded {label}.")));
+                                }
+                                Err(err) => {
+                                    this.notice = Some(Notice::error(
+                                        format!("Could not download {label}: {err}"),
+                                        None,
+                                    ));
+                                }
+                            }
+                            cx.notify();
+                            true
+                        } else {
+                            false
+                        }
+                    });
+                    match done {
+                        Ok(true) | Err(_) => break,
+                        Ok(false) => {}
+                    }
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn delete_model_cache(&mut self, model: String, label: String, cx: &mut Context<Self>) {
+        if self.engine_applying || self.checking {
+            return;
+        }
+        match self.engine.delete_model(&model) {
+            Ok(freed) => {
+                self.model_cache.insert(model.clone(), false);
+                self.model_downloads.remove(&model);
+                if freed > 0 {
+                    self.notice = Some(Notice::info(format!(
+                        "Deleted {label} (freed {}).",
+                        uninstall::human_size(freed)
+                    )));
+                } else {
+                    self.notice = Some(Notice::info(format!("Deleted {label}.")));
+                }
+                cx.notify();
+            }
+            Err(err) => {
+                self.notice = Some(Notice::error(format!("{err:#}"), None));
+                cx.notify();
+            }
+        }
+    }
+
 
     fn apply_engine_model(&mut self, cx: &mut Context<Self>) {
         if self.engine_applying || self.checking || !self.engine_status.managed {
@@ -2663,6 +2798,51 @@ impl Tenca {
                                         format!("{id} · {tags}")
                                     };
                                     let size = model.size.clone();
+                                    let cached = self.model_cache.get(&id).copied().unwrap_or(false);
+                                    let row_download = self.model_downloads.get(&id).cloned().or_else(
+                                        || {
+                                            if engine_status.configured_model == id
+                                                && engine_status.download.is_some()
+                                            {
+                                                engine_status.download.clone()
+                                            } else {
+                                                None
+                                            }
+                                        },
+                                    );
+                                    let in_use = (engine_status.running
+                                        && engine_status.model == id)
+                                        || (engine_status.configured_model == id
+                                            && matches!(
+                                                engine_status.state,
+                                                EngineState::Starting
+                                            ));
+                                    let busy = self.engine_applying || self.checking;
+                                    let download_label = if let Some(download) = &row_download {
+                                        if download.total == 0 {
+                                            "Downloading…".to_string()
+                                        } else {
+                                            format!("{}%", download.percent())
+                                        }
+                                    } else if cached {
+                                        "Downloaded".to_string()
+                                    } else {
+                                        "Download".to_string()
+                                    };
+                                    let download_disabled =
+                                        cached || row_download.is_some() || busy;
+                                    let delete_disabled =
+                                        !cached || row_download.is_some() || in_use || busy;
+                                    let row_id = id.clone();
+                                    let download_id = id.clone();
+                                    let download_label_for_click = display.clone();
+                                    let delete_id = id.clone();
+                                    let delete_label_for_click = display.clone();
+                                    let title_color = if selected {
+                                        cx.theme().success
+                                    } else {
+                                        cx.theme().foreground
+                                    };
                                     div()
                                         .id(format!("engine-model-{index}"))
                                         .h_flex()
@@ -2675,19 +2855,19 @@ impl Tenca {
                                         .rounded_md()
                                         .border_1()
                                         .border_color(if selected {
-                                            cx.theme().primary
+                                            cx.theme().success
                                         } else {
                                             cx.theme().border
                                         })
                                         .bg(if selected {
-                                            cx.theme().muted
+                                            cx.theme().success.opacity(0.08)
                                         } else {
                                             cx.theme().background
                                         })
                                         .on_click(cx.listener(move |this, _, window, cx| {
-                                            let id = id.clone();
+                                            let row_id = row_id.clone();
                                             this.engine_model.update(cx, |state, cx| {
-                                                state.set_value(id, window, cx);
+                                                state.set_value(row_id, window, cx);
                                             });
                                             cx.notify();
                                         }))
@@ -2700,18 +2880,83 @@ impl Tenca {
                                                 .child(
                                                     Label::new(display)
                                                         .text_sm()
-                                                        .font_weight(FontWeight::MEDIUM),
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .text_color(title_color),
                                                 )
-                                                .child(
-                                                    Label::new(details).text_xs().text_color(
-                                                        cx.theme().muted_foreground,
-                                                    ),
-                                                ),
+                                                .child(Label::new(details).text_xs().text_color(
+                                                    cx.theme().muted_foreground,
+                                                ))
+                                                .children(row_download.as_ref().map(|download| {
+                                                    div()
+                                                        .v_flex()
+                                                        .gap_1()
+                                                        .w_full()
+                                                        .mt(px(2.))
+                                                        .child(
+                                                            Label::new(format!(
+                                                                "Downloading — {}",
+                                                                download.detail()
+                                                            ))
+                                                            .text_xs()
+                                                            .text_color(
+                                                                cx.theme().muted_foreground,
+                                                            ),
+                                                        )
+                                                        .child(progress_bar(
+                                                            download.fraction(),
+                                                            cx,
+                                                        ))
+                                                })),
                                         )
                                         .child(
-                                            Label::new(size).text_xs().text_color(
-                                                cx.theme().muted_foreground,
-                                            ),
+                                            div()
+                                                .h_flex()
+                                                .items_center()
+                                                .gap_2()
+                                                .flex_shrink_0()
+                                                .child(
+                                                    Label::new(size).text_xs().text_color(
+                                                        cx.theme().muted_foreground,
+                                                    ),
+                                                )
+                                                .child(
+                                                    Button::new(format!(
+                                                        "engine-download-{index}"
+                                                    ))
+                                                    .outline()
+                                                    .compact()
+                                                    .label(download_label)
+                                                    .disabled(download_disabled)
+                                                    .on_click(cx.listener(
+                                                        move |this, _, _, cx| {
+                                                            this.download_model(
+                                                                download_id.clone(),
+                                                                download_label_for_click
+                                                                    .clone(),
+                                                                cx,
+                                                            );
+                                                        },
+                                                    )),
+                                                )
+                                                .child(
+                                                    Button::new(format!(
+                                                        "engine-delete-{index}"
+                                                    ))
+                                                    .ghost()
+                                                    .compact()
+                                                    .label("Delete")
+                                                    .disabled(delete_disabled)
+                                                    .on_click(cx.listener(
+                                                        move |this, _, _, cx| {
+                                                            this.delete_model_cache(
+                                                                delete_id.clone(),
+                                                                delete_label_for_click
+                                                                    .clone(),
+                                                                cx,
+                                                            );
+                                                        },
+                                                    )),
+                                                ),
                                         )
                                 },
                             )),

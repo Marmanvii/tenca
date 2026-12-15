@@ -6,8 +6,12 @@
 //! it without taking ownership; otherwise it starts one and stops it on exit.
 
 use anyhow::{anyhow, Context, Result};
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
-use std::path::PathBuf;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use stt_bridge::config::{self, Config as EngineConfig};
@@ -140,6 +144,9 @@ struct Shared {
     custom_phase: Option<String>,
     error: Option<String>,
     last_health: Option<Health>,
+    /// Per-model downloads started from the Settings list.
+    downloads: HashMap<String, DownloadState>,
+    download_results: HashMap<String, Result<(), String>>,
 }
 
 #[derive(Clone)]
@@ -431,6 +438,149 @@ impl Engine {
         }
     }
 
+    pub fn downloads(&self) -> HashMap<String, DownloadState> {
+        self.inner
+            .lock()
+            .map(|shared| shared.downloads.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn model_download(&self, model: &str) -> Option<DownloadState> {
+        self.inner
+            .lock()
+            .ok()
+            .and_then(|shared| shared.downloads.get(model).cloned())
+    }
+
+    pub fn take_model_download_result(&self, model: &str) -> Option<Result<(), String>> {
+        self.inner
+            .lock()
+            .ok()
+            .and_then(|mut shared| shared.download_results.remove(model))
+    }
+
+    /// Downloads one model from the Settings list without changing which model
+    /// the engine runs.
+    pub fn start_model_download(&self, input: &str) -> Result<()> {
+        let model = config::normalize_model(input);
+        if stt_bridge::uninstall::model_dir(&model).is_none() {
+            return Err(anyhow!(
+                "{model:?} is not a Hugging Face repo id that can be downloaded"
+            ));
+        }
+        if model_is_cached(&model) {
+            return Err(anyhow!("{model} is already downloaded"));
+        }
+        {
+            let shared = self
+                .inner
+                .lock()
+                .map_err(|_| anyhow!("engine state unavailable"))?;
+            if shared.downloads.contains_key(&model) {
+                return Err(anyhow!("{model} is already downloading"));
+            }
+        }
+        let python = stt_bridge::supervisor::venv_python();
+        if !python.exists() {
+            return Err(anyhow!(
+                "The local engine environment is not set up yet. Start the engine once from Settings or a meeting, then download other models."
+            ));
+        }
+        let script = stt_bridge::supervisor::downloader_script()
+            .context("could not write the model downloader")?;
+        let dir = config::data_dir();
+        let progress_path = dir.join(format!(
+            "download-progress-row-{:016x}.json",
+            stable_hash(&model)
+        ));
+        if let Ok(mut shared) = self.inner.lock() {
+            shared.error = None;
+            shared.download_results.remove(&model);
+            shared.downloads.insert(model.clone(), DownloadState::default());
+        }
+        let engine = self.clone();
+        let worker_model = model.clone();
+        std::thread::spawn(move || {
+            let result = run_row_download(
+                &engine,
+                &python,
+                &script,
+                &worker_model,
+                &progress_path,
+            );
+            let _ = std::fs::remove_file(&progress_path);
+            let _ = std::fs::remove_file(progress_path.with_extension("tmp"));
+            if result.is_ok() {
+                let data = config::data_dir();
+                append_line(&data.join("models-ready.txt"), &worker_model);
+                append_line(&data.join("models-used.txt"), &worker_model);
+            }
+            if let Ok(mut shared) = engine.inner.lock() {
+                shared.downloads.remove(&worker_model);
+                shared
+                    .download_results
+                    .insert(worker_model, result.map_err(|err| format!("{err:#}")));
+            }
+        });
+        Ok(())
+    }
+
+    /// Removes one model's cached checkpoint, keeping blobs shared with other
+    /// cached repos. Refuses while that model is loaded or downloading.
+    pub fn delete_model(&self, input: &str) -> Result<u64> {
+        let model = config::normalize_model(input);
+        if stt_bridge::uninstall::model_dir(&model).is_none() {
+            return Err(anyhow!(
+                "{model:?} is not a cached Hugging Face repo id"
+            ));
+        }
+        {
+            let shared = self
+                .inner
+                .lock()
+                .map_err(|_| anyhow!("engine state unavailable"))?;
+            if shared.downloads.contains_key(&model) {
+                return Err(anyhow!(
+                    "Wait for the download to finish before deleting {model}."
+                ));
+            }
+            if let Some(supervisor) = &shared.supervisor {
+                let status = supervisor.status();
+                if shared.owned_model.as_deref() == Some(model.as_str())
+                    && status.phase != "Stopped"
+                {
+                    return Err(anyhow!(
+                        "Stop the local engine before deleting the model it is using."
+                    ));
+                }
+            }
+        }
+        if !self.owns_engine() {
+            let port = self.shared_config().port;
+            if let Some(health) = probe_health(port) {
+                if health.model == model {
+                    return Err(anyhow!(
+                        "Stop the local engine before deleting the model it is using."
+                    ));
+                }
+            }
+        }
+        let cached = stt_bridge::uninstall::cached_models(std::slice::from_ref(&model));
+        let mut freed = 0u64;
+        for entry in &cached {
+            freed += entry.size;
+            std::fs::remove_dir_all(&entry.dir)
+                .with_context(|| format!("could not delete {}", entry.dir.display()))?;
+            for blob in &entry.exclusive_blobs {
+                let _ = std::fs::remove_file(blob);
+            }
+        }
+        let data = config::data_dir();
+        remove_line(&data.join("models-ready.txt"), &model);
+        remove_line(&data.join("models-used.txt"), &model);
+        Ok(freed)
+    }
+
     /// Stops the engine if Tenca started it. An engine owned by STT Bridge is
     /// left running.
     pub fn shutdown(&self) {
@@ -692,6 +842,139 @@ fn prime_model(base: &str) -> Result<()> {
     }
     crate::bridge::transcribe_with_timeout(&out.into_inner(), base, PRIME_TIMEOUT)?;
     Ok(())
+}
+
+fn run_row_download(
+    engine: &Engine,
+    python: &Path,
+    script: &Path,
+    model: &str,
+    progress_path: &Path,
+) -> Result<()> {
+    let _ = std::fs::remove_file(progress_path);
+    let mut child = Command::new(python)
+        .arg(script)
+        .arg(model)
+        .arg(progress_path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("could not start the model downloader")?;
+    loop {
+        if let Ok(text) = std::fs::read_to_string(progress_path) {
+            if let Ok(download) =
+                serde_json::from_str::<stt_bridge::supervisor::DownloadProgress>(&text)
+            {
+                if let Ok(mut shared) = engine.inner.lock() {
+                    shared.downloads.insert(
+                        model.to_string(),
+                        DownloadState {
+                            downloaded: download.downloaded,
+                            total: download.total,
+                            file: download.file,
+                        },
+                    );
+                }
+            }
+        }
+        match child.try_wait()? {
+            Some(status) => {
+                anyhow::ensure!(status.success(), "download failed with {status}");
+                return Ok(());
+            }
+            None => std::thread::sleep(Duration::from_millis(150)),
+        }
+    }
+}
+
+fn stable_hash(value: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Whether each model has a complete checkpoint in the shared Hugging Face
+/// cache. Used by the Settings list to enable Download or Delete.
+pub fn cached_model_ids(models: &[String]) -> HashMap<String, bool> {
+    models
+        .iter()
+        .map(|model| (model.clone(), model_is_cached(model)))
+        .collect()
+}
+
+pub fn model_is_cached(model: &str) -> bool {
+    let Some(dir) = stt_bridge::uninstall::model_dir(model) else {
+        return false;
+    };
+    if !dir.is_dir() {
+        return false;
+    }
+    let mut seen = HashSet::new();
+    let mut size = 0u64;
+    let mut broken = false;
+    scan_cache(&dir, &mut seen, &mut size, &mut broken);
+    !broken && size > 1_000_000
+}
+
+fn scan_cache(path: &Path, seen: &mut HashSet<PathBuf>, size: &mut u64, broken: &mut bool) {
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let child = entry.path();
+        if entry.file_name().to_string_lossy().ends_with(".incomplete") {
+            *broken = true;
+            continue;
+        }
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_symlink() {
+            match std::fs::canonicalize(&child) {
+                Ok(target) => {
+                    if seen.insert(target.clone()) {
+                        if let Ok(meta) = std::fs::metadata(&target) {
+                            *size += meta.len();
+                        }
+                    }
+                }
+                Err(_) => *broken = true,
+            }
+        } else if kind.is_dir() {
+            scan_cache(&child, seen, size, broken);
+        } else if seen.insert(child) {
+            if let Ok(meta) = entry.metadata() {
+                *size += meta.len();
+            }
+        }
+    }
+}
+
+fn append_line(path: &Path, value: &str) {
+    let existing = std::fs::read_to_string(path).unwrap_or_default();
+    if existing.lines().any(|line| line == value) {
+        return;
+    }
+    let mut text = existing;
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(value);
+    text.push('\n');
+    let _ = std::fs::write(path, text);
+}
+
+fn remove_line(path: &Path, value: &str) {
+    let Ok(existing) = std::fs::read_to_string(path) else {
+        return;
+    };
+    let kept: Vec<&str> = existing.lines().filter(|line| *line != value).collect();
+    let mut text = kept.join("\n");
+    if !text.is_empty() {
+        text.push('\n');
+    }
+    let _ = std::fs::write(path, text);
 }
 
 #[cfg(test)]
