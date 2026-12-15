@@ -16,13 +16,15 @@ and keeps the transcript on disk.
 | Engine settings | status, default model list with sizes, per-model download/delete, progress, downloaded-only selection, custom id, apply/restart |
 | Remote transcription | OpenAI, Deepgram or OpenAI-compatible endpoint with API key, model and language |
 | System audio | CoreAudio process tap on macOS; PipeWire/PulseAudio monitor via `parec` on Linux |
-| Storage | one markdown file per session in `~/Documents/Tenca` |
+| Storage | one markdown file and matching WAV per session in `~/Documents/Tenca` |
 | Session list | sidebar, reads saved files |
 | Endpoint | editable in the window with remote settings, saved to config.json |
 | Pre-flight | endpoint, system audio and microphone checked before listening |
 | Titles and search | front matter per file, sidebar search over title and body |
 | Navigation | collapsible icon sidebar, Meetings, Meeting detail, Settings |
 | Meeting detail | Transcript, Notes and Summary tabs; notes jump to their line, edit and delete |
+| Meeting audio | 16 kHz mono WAV beside the markdown; play, pause and delete audio while transcript, notes and summary stay |
+| Export | plain-text transcript and summary copy and Save .txt actions |
 | Live notes | notes pane during recording, stamped with the elapsed time |
 | Transcript filter | All, You and Them on the saved transcript, with counts |
 | Background recording | banner and Live dot while recording on another view |
@@ -34,7 +36,6 @@ and keeps the transcript on disk.
 | Updates | macOS: in-app check, checksum-verified download, bundle swap and restart |
 | Uninstall | removes the app and settings, optional meeting deletion |
 | Distribution | macOS `.app`, `install.sh`, Homebrew cask; Linux tarball/`install.sh`/AppImage; CI release and optional notarization |
-| Export | not started |
 
 ## Install
 
@@ -175,10 +176,10 @@ free to point at OpenAI, Deepgram or another compatible endpoint instead.
 9. **M9**: app icon, About, first-run permissions, updater, uninstaller, installer, cask and CI release (done).
 10. **M10**: Linux port with PipeWire/PulseAudio capture and shared local engine management, model manager UI with source selection and downloaded-only models, desktop integration, tarball/`install.sh` and AppImage packaging (done).
 11. **M11**: remote transcription adapters for OpenAI, Deepgram and OpenAI-compatible endpoints with API key, model and language options, endpoint checks and masked key storage (done).
+12. **M12**: meeting audio recording and playback with delete-audio option, plus plain-text copy and Save .txt for transcripts and summaries (done).
 
 ## Next
 
-- Export: save a transcript or summary as plain text and copy it in one action.
 - Recording control: a menu-bar item or an always-on-top control while another app is frontmost.
 - Device changes: rebuild the tap when the output device or its sample rate changes mid-recording.
 

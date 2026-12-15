@@ -115,6 +115,10 @@ pub fn directory() -> PathBuf {
     PathBuf::from(home).join("Documents/Tenca")
 }
 
+pub fn audio_path(meeting: &Path) -> PathBuf {
+    meeting.with_extension("wav")
+}
+
 impl Session {
     pub fn create() -> Result<Self> {
         Self::create_in(directory())
@@ -185,6 +189,15 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_sits_next_to_the_markdown() {
+        let meeting = Path::new("/tmp/2026-12-15-1437.md");
+        assert_eq!(
+            audio_path(meeting),
+            Path::new("/tmp/2026-12-15-1437.wav")
+        );
+    }
 
     #[test]
     fn search_finds_titles_and_bodies() {

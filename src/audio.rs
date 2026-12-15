@@ -141,6 +141,69 @@ pub(crate) fn resample_linear(samples: &[f32], from: u32, to: u32) -> Vec<f32> {
         .collect()
 }
 
+/// Streaming linear resampler with fractional carry between chunks.
+pub struct StreamResampler {
+    from: u32,
+    to: u32,
+    ratio: f64,
+    next: f64,
+    previous: f32,
+}
+
+impl StreamResampler {
+    pub fn new(from: u32, to: u32) -> Self {
+        let ratio = if to == 0 { 1.0 } else { from as f64 / to as f64 };
+        Self {
+            from,
+            to,
+            ratio,
+            next: 0.0,
+            previous: 0.0,
+        }
+    }
+
+    pub fn push(&mut self, samples: &[f32]) -> Vec<f32> {
+        if self.from == self.to || samples.is_empty() {
+            return samples.to_vec();
+        }
+        let mut out = Vec::with_capacity(
+            (samples.len() as f64 / self.ratio).ceil() as usize + 1,
+        );
+        let len = samples.len() as f64;
+        let mut pos = self.next;
+        loop {
+            if pos > len - 1.0 {
+                break;
+            }
+            let index = pos.floor() as isize;
+            let frac = pos - index as f64;
+            let a = if index < 0 {
+                self.previous
+            } else {
+                samples[index as usize]
+            };
+            if index + 1 >= samples.len() as isize && frac > 0.0 {
+                break;
+            }
+            let b = if index + 1 < 0 {
+                self.previous
+            } else {
+                samples
+                    .get((index + 1) as usize)
+                    .copied()
+                    .unwrap_or(a)
+            };
+            out.push(a + (b - a) * frac as f32);
+            pos += self.ratio;
+        }
+        if let Some(last) = samples.last() {
+            self.previous = *last;
+        }
+        self.next = pos - len;
+        out
+    }
+}
+
 /// 16 kHz mono WAV, ready for `/v1/audio/transcriptions`.
 pub fn wav_16k(recording: &Recording) -> Result<Vec<u8>> {
     let samples = resample(&recording.samples, recording.rate, 16_000);
@@ -212,6 +275,29 @@ mod tests {
         let input = vec![0.0f32; 16_000];
         let output = resample(&input, 48_000, 16_000);
         assert!(rms(&output) < 1e-6);
+    }
+
+    #[test]
+    fn streaming_resampler_keeps_rate_across_chunks() {
+        let input = sine(1_000.0, 48_000, 48_000);
+        let mut resampler = StreamResampler::new(48_000, 16_000);
+        let mut output = Vec::new();
+        for chunk in input.chunks(960) {
+            output.extend(resampler.push(chunk));
+        }
+        assert_eq!(output.len(), 16_000);
+        assert!((output.len() as f64 / 16_000.0 - 1.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn streaming_resampler_matches_length_for_odd_rates() {
+        let input = sine(440.0, 44_100, 44_100);
+        let mut resampler = StreamResampler::new(44_100, 16_000);
+        let mut output = Vec::new();
+        for chunk in input.chunks(883) {
+            output.extend(resampler.push(chunk));
+        }
+        assert!((output.len() as i64 - 16_000).abs() <= 2, "{}", output.len());
     }
 
     #[test]

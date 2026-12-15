@@ -15,7 +15,9 @@ use gpui_kit::component::*;
 use gpui_kit::*;
 use tenca::config::{Config, EngineMode, RemoteProvider};
 use tenca::engine::{DownloadState, Engine, EngineState, EngineStatus, ModelInfo};
+use tenca::export::{self, ExportKind};
 use tenca::meeting::{self, Meeting, Note};
+use tenca::playback::{self, Playback};
 use tenca::platform;
 use tenca::preflight;
 use tenca::session::{self, Session};
@@ -198,6 +200,8 @@ struct Tenca {
     update: UpdateState,
     confirm_uninstall: bool,
     delete_meetings: bool,
+    playback: Option<Playback>,
+    confirm_audio_delete: bool,
 }
 
 fn clock(seconds: f64) -> String {
@@ -507,12 +511,18 @@ impl Tenca {
             update: UpdateState::Idle,
             confirm_uninstall: false,
             delete_meetings: false,
+            playback: None,
+            confirm_audio_delete: false,
         };
         if !this.config.onboarded {
             this.route = Route::Welcome;
         }
         let engine = this.engine.clone();
-        let quit = cx.on_app_quit(move |_this, _cx| {
+        let quit = cx.on_app_quit(move |this, _cx| {
+            this.stop_playback();
+            if let Some(handle) = this.handle.take() {
+                handle.stop();
+            }
             engine.shutdown();
             async {}
         });
@@ -575,6 +585,7 @@ impl Tenca {
     }
 
     fn open(&mut self, entry: session::Entry, window: &mut Window, cx: &mut Context<Self>) {
+        self.stop_playback();
         let title = title_of(&entry);
         self.attach_title(&entry.path, title, window, cx);
         self.viewing = Some(Open {
@@ -590,6 +601,132 @@ impl Tenca {
         self.confirm_delete = false;
         self.route = Route::Meeting(entry.path);
         self.live = false;
+        cx.notify();
+    }
+
+    fn stop_playback(&mut self) {
+        if self.playback.take().is_some() {
+            self.confirm_audio_delete = false;
+        }
+    }
+
+    fn toggle_audio(&mut self, meeting: &Path, cx: &mut Context<Self>) {
+        let audio_path = session::audio_path(meeting);
+        if let Some(player) = self.playback.as_mut() {
+            if player.path() == audio_path && !player.finished() {
+                player.toggle_pause();
+                cx.notify();
+                return;
+            }
+        }
+        self.playback = None;
+        match Playback::start(&audio_path) {
+            Ok(player) => {
+                self.playback = Some(player);
+                self.confirm_audio_delete = false;
+                cx.notify();
+                cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                    let mut cx = cx.clone();
+                    async move {
+                        loop {
+                            cx.background_executor()
+                                .timer(Duration::from_millis(120))
+                                .await;
+                            let keep = this
+                                .update(&mut cx, |this, cx| {
+                                    if let Some(player) = &this.playback {
+                                        if player.finished() {
+                                            this.playback = None;
+                                            this.confirm_audio_delete = false;
+                                            cx.notify();
+                                            false
+                                        } else {
+                                            cx.notify();
+                                            true
+                                        }
+                                    } else {
+                                        false
+                                    }
+                                })
+                                .unwrap_or(false);
+                            if !keep {
+                                break;
+                            }
+                        }
+                    }
+                })
+                .detach();
+            }
+            Err(err) => {
+                self.notice =
+                    Some(Notice::error(format!("Could not play audio: {err:#}"), None));
+                cx.notify();
+            }
+        }
+    }
+
+    fn delete_audio(&mut self, meeting: &Path, cx: &mut Context<Self>) {
+        let audio_path = session::audio_path(meeting);
+        if self
+            .playback
+            .as_ref()
+            .is_some_and(|player| player.path() == audio_path)
+        {
+            self.stop_playback();
+        }
+        match std::fs::remove_file(&audio_path) {
+            Ok(()) => {
+                self.confirm_audio_delete = false;
+                self.notice = Some(Notice::info("Deleted meeting audio."));
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                self.confirm_audio_delete = false;
+            }
+            Err(err) => {
+                self.confirm_audio_delete = false;
+                self.notice = Some(Notice::error(
+                    format!("Could not delete the audio: {err}"),
+                    None,
+                ));
+            }
+        }
+        cx.notify();
+    }
+
+    fn copy_export(&mut self, kind: ExportKind, cx: &mut Context<Self>) {
+        let Some(meeting) = self.viewing.as_ref().map(|open| &open.meeting) else {
+            return;
+        };
+        platform::copy(&kind.text(meeting));
+        self.notice = Some(Notice::info(format!("Copied {}.", kind.label())));
+        cx.notify();
+    }
+
+    fn save_export(
+        &mut self,
+        meeting_path: &Path,
+        kind: ExportKind,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(meeting) = self.viewing.as_ref().map(|open| &open.meeting) else {
+            return;
+        };
+        let target = export::path(meeting_path, kind);
+        match std::fs::write(&target, kind.text(meeting)) {
+            Ok(()) => {
+                let name = target
+                    .file_name()
+                    .map(|name| name.to_string_lossy().to_string())
+                    .unwrap_or_else(|| target.display().to_string());
+                self.notice = Some(Notice::info(format!("Saved {name}.")));
+            }
+            Err(err) => {
+                self.notice = Some(Notice::error(
+                    format!("Could not save the {}: {err}", kind.label()),
+                    None,
+                ));
+            }
+        }
         cx.notify();
     }
 
@@ -1131,6 +1268,7 @@ impl Tenca {
         if self.checking || self.engine_applying {
             return;
         }
+        self.stop_playback();
         if self.local_mode() {
             let model = self.engine.reload_config().model;
             let normalized = tenca::engine::normalize_model(&model);
@@ -1279,19 +1417,7 @@ impl Tenca {
     }
 
     fn begin(&mut self, cx: &mut Context<Self>) {
-        let started = if self.local_mode() {
-            stream::start(self.effective_base())
-        } else {
-            stream::start_remote(self.effective_base(), self.config.remote.clone())
-        };
-        let (handle, lines) = match started {
-            Ok(pair) => pair,
-            Err(err) => {
-                self.notice = Some(Notice::error(format!("Could not start: {err:#}"), None));
-                cx.notify();
-                return;
-            }
-        };
+        self.stop_playback();
         let session = match Session::create() {
             Ok(session) => session,
             Err(err) => {
@@ -1299,6 +1425,26 @@ impl Tenca {
                     format!("Could not create the note: {err:#}"),
                     None,
                 ));
+                cx.notify();
+                return;
+            }
+        };
+        let audio_path = session::audio_path(session.path());
+        let remote_config = if self.local_mode() {
+            None
+        } else {
+            Some(self.config.remote.clone())
+        };
+        let started = stream::start_with_audio(
+            self.effective_base(),
+            remote_config,
+            Some(audio_path),
+        );
+        let (handle, lines) = match started {
+            Ok(pair) => pair,
+            Err(err) => {
+                let _ = std::fs::remove_file(session.path());
+                self.notice = Some(Notice::error(format!("Could not start: {err:#}"), None));
                 cx.notify();
                 return;
             }
@@ -1453,6 +1599,7 @@ impl Tenca {
     }
 
     fn delete_meeting(&mut self, path: &Path, cx: &mut Context<Self>) {
+        self.stop_playback();
         if let Err(err) = std::fs::remove_file(path) {
             if err.kind() != std::io::ErrorKind::NotFound {
                 self.notice = Some(Notice::error(format!("Could not delete: {err}"), None));
@@ -1460,6 +1607,7 @@ impl Tenca {
                 return;
             }
         }
+        let _ = std::fs::remove_file(session::audio_path(path));
         self.confirm_delete = false;
         self.viewing = None;
         self.title_input = None;
@@ -1695,6 +1843,7 @@ impl Tenca {
                 .icon(IconName::Inbox)
                 .active(!self.live && route == Route::Meetings)
                 .on_click(cx.listener(|this, _, _, cx| {
+                    this.stop_playback();
                     this.route = Route::Meetings;
                     this.live = false;
                     cx.notify();
@@ -1747,6 +1896,7 @@ impl Tenca {
                         .collapsed(collapsed)
                         .active(!self.live && route == Route::Settings)
                         .on_click(cx.listener(|this, _, _, cx| {
+                            this.stop_playback();
                             this.route = Route::Settings;
                             this.live = false;
                             cx.notify();
@@ -2103,6 +2253,8 @@ impl Tenca {
             n => format!("{n} lines"),
         };
         let subtitle = format!("{} · {line_label}", when(&name));
+        let audio_path = session::audio_path(path);
+        let has_audio = audio_path.is_file();
 
         let mut rows: Vec<AnyElement> = Vec::new();
         match self.tab {
@@ -2226,17 +2378,38 @@ impl Tenca {
                                     .text_color(cx.theme().muted_foreground),
                             );
                         }
-                        bar = bar.child(div().flex_1()).child(
-                            Button::new("regenerate-summary")
-                                .outline()
-                                .compact()
-                                .loading(generating)
-                                .disabled(generating)
-                                .label(if generating { "Generating…" } else { "Regenerate" })
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.generate_summary(generate_path.clone(), cx)
-                                })),
-                        );
+                        let summary_path = path.to_path_buf();
+                        bar = bar
+                            .child(div().flex_1())
+                            .child(
+                                Button::new("copy-summary")
+                                    .ghost()
+                                    .compact()
+                                    .label("Copy summary")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.copy_export(ExportKind::Summary, cx)
+                                    })),
+                            )
+                            .child(
+                                Button::new("save-summary")
+                                    .outline()
+                                    .compact()
+                                    .label("Save .txt")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.save_export(&summary_path, ExportKind::Summary, cx)
+                                    })),
+                            )
+                            .child(
+                                Button::new("regenerate-summary")
+                                    .outline()
+                                    .compact()
+                                    .loading(generating)
+                                    .disabled(generating)
+                                    .label(if generating { "Generating…" } else { "Regenerate" })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.generate_summary(generate_path.clone(), cx)
+                                    })),
+                            );
                         rows.push(bar.into_any_element());
                         if let Some(message) = error {
                             rows.push(
@@ -2501,7 +2674,91 @@ impl Tenca {
                     },
                 )));
             }
+            let transcript_path = path.to_path_buf();
+            bar = bar
+                .child(div().flex_1())
+                .child(
+                    Button::new("copy-transcript")
+                        .ghost()
+                        .compact()
+                        .label("Copy transcript")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.copy_export(ExportKind::Transcript, cx)
+                        })),
+                )
+                .child(
+                    Button::new("save-transcript")
+                        .outline()
+                        .compact()
+                        .label("Save .txt")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.save_export(&transcript_path, ExportKind::Transcript, cx)
+                        })),
+                );
             Some(bar)
+        } else {
+            None
+        };
+
+        let audio_bar = if has_audio {
+            let active = self
+                .playback
+                .as_ref()
+                .filter(|player| player.path() == audio_path);
+            let duration = active
+                .map(|player| player.duration())
+                .unwrap_or_else(|| playback::duration(&audio_path));
+            let progress = active.map(|player| player.progress()).unwrap_or(0.0);
+            let paused = active.map(|player| player.is_paused()).unwrap_or(false);
+            let label = match active {
+                Some(_) if paused => "Resume",
+                Some(_) => "Pause",
+                None => "Play",
+            };
+            let play_path = path.to_path_buf();
+            Some(
+                div()
+                    .h_flex()
+                    .items_center()
+                    .gap_3()
+                    .w_full()
+                    .child(
+                        Label::new("Audio")
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground),
+                    )
+                    .child(
+                        Button::new("audio-toggle")
+                            .outline()
+                            .compact()
+                            .label(label)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.toggle_audio(&play_path, cx)
+                            })),
+                    )
+                    .child(div().flex_1().min_w_0().child(progress_bar(progress, cx)))
+                    .child(
+                        Label::new(format!(
+                            "{} / {}",
+                            clock(progress as f64 * duration),
+                            clock(duration)
+                        ))
+                        .text_xs()
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_color(cx.theme().muted_foreground),
+                    )
+                    .child(
+                        Button::new("audio-delete")
+                            .ghost()
+                            .compact()
+                            .label("Delete audio")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.stop_playback();
+                                this.confirm_audio_delete = true;
+                                cx.notify();
+                            })),
+                    ),
+            )
         } else {
             None
         };
@@ -2523,7 +2780,7 @@ impl Tenca {
                     .py_3()
                     .child(
                         div().flex_1().min_w_0().child(
-                            Label::new("Delete this meeting? Its markdown file is removed from disk.")
+                            Label::new("Delete this meeting? Its markdown file and recording are removed from disk.")
                                 .text_sm(),
                         ),
                     )
@@ -2552,12 +2809,58 @@ impl Tenca {
             None
         };
 
+        let audio_delete_banner = if self.confirm_audio_delete && has_audio {
+            let audio_meeting = path.to_path_buf();
+            Some(
+                div()
+                    .h_flex()
+                    .items_center()
+                    .gap_3()
+                    .w_full()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(cx.theme().danger.opacity(0.35))
+                    .bg(cx.theme().danger.opacity(0.06))
+                    .px_4()
+                    .py_3()
+                    .child(
+                        div().flex_1().min_w_0().child(
+                            Label::new("Delete the meeting audio? The transcript, notes, summary and markdown stay.")
+                                .text_sm(),
+                        ),
+                    )
+                    .child(
+                        Button::new("confirm-delete-audio")
+                            .danger()
+                            .compact()
+                            .label("Delete audio")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.delete_audio(&audio_meeting, cx)
+                            })),
+                    )
+                    .child(
+                        Button::new("cancel-delete-audio")
+                            .ghost()
+                            .compact()
+                            .label("Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.confirm_audio_delete = false;
+                                cx.notify();
+                            })),
+                    ),
+            )
+        } else {
+            None
+        };
+
         centered(
             column(760.)
                 .children(self.recording_banner(cx))
                 .children(self.notice_view(cx))
                 .child(top)
+                .children(audio_bar)
                 .children(delete_banner)
+                .children(audio_delete_banner)
                 .children(filter_bar)
                 .child(
                     div()
@@ -3948,6 +4251,7 @@ impl Render for Tenca {
             }))
             .on_action(cx.listener(|this, _: &ShowMeetings, _, cx| {
                 if !matches!(this.route, Route::Welcome) {
+                    this.stop_playback();
                     this.route = Route::Meetings;
                     this.live = false;
                     cx.notify();
@@ -3955,6 +4259,7 @@ impl Render for Tenca {
             }))
             .on_action(cx.listener(|this, _: &ShowSettings, _, cx| {
                 if !matches!(this.route, Route::Welcome) {
+                    this.stop_playback();
                     this.route = Route::Settings;
                     this.live = false;
                     cx.notify();

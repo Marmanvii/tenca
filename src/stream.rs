@@ -4,7 +4,8 @@
 use crate::config::RemoteConfig;
 use crate::{audio, bridge, remote, system};
 use cpal::traits::StreamTrait;
-use anyhow::Result;
+use anyhow::{Context, Result};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -30,6 +31,63 @@ pub struct Segment {
     rate: u32,
 }
 
+struct Recorder {
+    writer: hound::WavWriter<std::io::BufWriter<std::fs::File>>,
+    mic: Option<audio::StreamResampler>,
+    sys: Option<audio::StreamResampler>,
+    mic_pending: Vec<f32>,
+    sys_pending: Vec<f32>,
+}
+
+impl Recorder {
+    fn create(path: &Path) -> Result<Self> {
+        let writer = hound::WavWriter::create(
+            path,
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: 16_000,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )
+        .with_context(|| format!("could not create {}", path.display()))?;
+        Ok(Self {
+            writer,
+            mic: None,
+            sys: None,
+            mic_pending: Vec::new(),
+            sys_pending: Vec::new(),
+        })
+    }
+
+    fn set_rates(&mut self, mic: u32, sys: u32) {
+        self.mic = Some(audio::StreamResampler::new(mic, 16_000));
+        self.sys = Some(audio::StreamResampler::new(sys, 16_000));
+    }
+
+    fn push(&mut self, mic: &[f32], sys: &[f32]) -> Result<()> {
+        let (Some(mic_rs), Some(sys_rs)) = (self.mic.as_mut(), self.sys.as_mut()) else {
+            return Ok(());
+        };
+        self.mic_pending.extend(mic_rs.push(mic));
+        self.sys_pending.extend(sys_rs.push(sys));
+        let frames = self.mic_pending.len().min(self.sys_pending.len());
+        for index in 0..frames {
+            let mixed = (self.mic_pending[index] + self.sys_pending[index]) * 0.5;
+            self.writer
+                .write_sample((mixed.clamp(-1.0, 1.0) * 32767.0) as i16)?;
+        }
+        self.mic_pending.drain(..frames);
+        self.sys_pending.drain(..frames);
+        Ok(())
+    }
+
+    fn finish(self) -> Result<()> {
+        self.writer.finalize()?;
+        Ok(())
+    }
+}
+
 fn stamp(started: &Instant, segment: &mut Segment) {
     let now = started.elapsed().as_secs_f64();
     let span = segment.samples.len() as f64 / segment.rate as f64;
@@ -40,11 +98,16 @@ fn stamp(started: &Instant, segment: &mut Segment) {
 pub struct Handle {
     stop: Arc<AtomicBool>,
     level: Arc<AtomicU32>,
+    done: Arc<AtomicBool>,
 }
 
 impl Handle {
     pub fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while !self.done.load(Ordering::SeqCst) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 
     /// Peak of the last microphone chunk, 0.0 to 1.0.
@@ -184,23 +247,25 @@ impl Gate {
 }
 
 pub fn start(base: String) -> Result<(Handle, Receiver<Line>)> {
-    start_with(base, None)
+    start_with_audio(base, None, None)
 }
 
-pub fn start_remote(base: String, remote_config: RemoteConfig) -> Result<(Handle, Receiver<Line>)> {
-    start_with(base, Some(remote_config))
-}
-
-fn start_with(
+pub fn start_with_audio(
     base: String,
     remote_config: Option<RemoteConfig>,
+    audio_path: Option<PathBuf>,
 ) -> Result<(Handle, Receiver<Line>)> {
     let stop = Arc::new(AtomicBool::new(false));
     let level = Arc::new(AtomicU32::new(0));
+    let done = Arc::new(AtomicBool::new(false));
     let mic_sink: Arc<Mutex<Vec<f32>>> = Arc::new(Mutex::new(Vec::new()));
     let sys_sink = system::SampleSink::new();
     let mic_rate = Arc::new(Mutex::new(None::<u32>));
     let sys_rate = Arc::new(Mutex::new(None::<u32>));
+    let recorder = match audio_path {
+        Some(path) => Some(Recorder::create(&path)?),
+        None => None,
+    };
 
     {
         let sink = mic_sink.clone();
@@ -244,14 +309,19 @@ fn start_with(
     {
         let stop = stop.clone();
         let level = level.clone();
+        let done = done.clone();
         thread::spawn(move || {
             let mut gates: Option<(Gate, Gate)> = None;
+            let mut recorder = recorder;
             while !stop.load(Ordering::SeqCst) {
                 if gates.is_none() {
                     let mic = *mic_rate.lock().unwrap();
                     let sys = *sys_rate.lock().unwrap();
                     if let (Some(mic), Some(sys)) = (mic, sys) {
                         gates = Some((Gate::new(0, mic), Gate::new(1, sys)));
+                        if let Some(recorder) = recorder.as_mut() {
+                            recorder.set_rates(mic, sys);
+                        }
                     }
                 }
                 if let Some((mine, theirs)) = gates.as_mut() {
@@ -269,9 +339,20 @@ fn start_with(
                         stamp(&started, &mut segment);
                         let _ = work_tx.send(segment);
                     }
+                    if let Some(recorder) = recorder.as_mut() {
+                        if let Err(err) = recorder.push(&mic_chunk, &sys_chunk) {
+                            eprintln!("audio: {err:#}");
+                        }
+                    }
                 }
                 thread::sleep(Duration::from_millis(20));
             }
+            if let Some(recorder) = recorder {
+                if let Err(err) = recorder.finish() {
+                    eprintln!("audio: {err:#}");
+                }
+            }
+            done.store(true, Ordering::SeqCst);
         });
     }
 
@@ -345,7 +426,7 @@ fn start_with(
         }
     });
 
-    Ok((Handle { stop, level }, line_rx))
+    Ok((Handle { stop, level, done }, line_rx))
 }
 
 fn words(text: &str) -> Vec<String> {
@@ -433,5 +514,28 @@ mod tests {
             "Punto 1. El presupuesto del trimestre.",
             "Contratar a dos ingenieros"
         ));
+    }
+
+    #[test]
+    fn recorder_mixes_and_writes_a_16k_wav() {
+        let path = std::env::temp_dir().join(format!("tenca-record-{}.wav", std::process::id()));
+        let mut recorder = Recorder::create(&path).unwrap();
+        recorder.set_rates(48_000, 48_000);
+        let mic = vec![0.5f32; 960];
+        let sys = vec![0.25f32; 960];
+        for _ in 0..10 {
+            recorder.push(&mic, &sys).unwrap();
+        }
+        recorder.finish().unwrap();
+        let reader = hound::WavReader::open(&path).unwrap();
+        let spec = reader.spec();
+        assert_eq!(spec.channels, 1);
+        assert_eq!(spec.sample_rate, 16_000);
+        assert_eq!(spec.bits_per_sample, 16);
+        assert_eq!(reader.duration(), 3200);
+        let samples: Vec<i16> = reader.into_samples::<i16>().map(|s| s.unwrap()).collect();
+        assert_eq!(samples.len(), 3200);
+        assert!(samples.iter().all(|sample| (*sample - 12287).abs() <= 1));
+        let _ = std::fs::remove_file(&path);
     }
 }
