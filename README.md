@@ -12,7 +12,8 @@ and keeps the transcript on disk.
 | GPUI Kit window with a record button | works |
 | Engine | local STT Bridge library or any OpenAI-compatible endpoint |
 | Local engine | shared config, venv, bridge.py and models with STT Bridge; starts on demand, stops on exit |
-| Engine settings | status, default model list with sizes, per-model download/delete, progress, custom id, apply/restart |
+| Engine source | explicit Local engine (Tenca runs it) or External endpoint (Tenca only sends HTTP) |
+| Engine settings | status, default model list with sizes, per-model download/delete, progress, downloaded-only selection, custom id, apply/restart |
 | System audio | CoreAudio process tap, mixed to mono, aggregate rate read at start |
 | Storage | one markdown file per session in `~/Documents/Tenca` |
 | Session list | sidebar, reads saved files |
@@ -72,13 +73,19 @@ cargo run
 ```
 
 Tenca manages the local engine itself through the headless `stt-bridge`
-library. On first start it creates the shared Python venv, installs `mlx-audio`
-and downloads the chosen model, showing setup phases and download progress in
-the notice banner and Settings. The Settings model list comes from the
-`stt-bridge` registry with parameter sizes and notes; each row has its own
-Download and Delete button, the selected model is highlighted green, and a
-custom id field accepts any repo id or local path. If the STT Bridge app is already serving on
-the configured port, Tenca reuses it; otherwise it starts the engine itself and
+library. Settings has an explicit **Source** choice: **Local engine** lets Tenca
+run and own the shared engine, while **External endpoint** sends recordings to
+any compatible server and never starts a local engine. In Local mode the first
+start creates the shared Python venv and installs `mlx-audio`, showing setup
+phases and download progress in the notice banner and Settings.
+
+The Settings model list comes from the `stt-bridge` registry with parameter
+sizes and notes; each row has its own Download and Delete button and shows
+download progress. A registry model can only be selected after it is
+downloaded; the selected model is highlighted green. A typed custom repo id or
+local path is allowed for custom models (a repo id downloads when applied, a
+local path loads directly). If the STT Bridge app is already serving on the
+configured port, Tenca reuses it; otherwise it starts the engine itself and
 stops it on exit. Advanced engine settings (warm mode, API flavors, logs) live
 in the STT Bridge app, which reads the same config and model cache.
 

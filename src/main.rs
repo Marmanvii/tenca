@@ -13,7 +13,7 @@ use gpui_kit::component::tab::{Tab as UiTab, TabBar};
 use gpui_kit::component::TitleBar;
 use gpui_kit::component::*;
 use gpui_kit::*;
-use tenca::config::Config;
+use tenca::config::{Config, EngineMode};
 use tenca::engine::{DownloadState, Engine, EngineState, EngineStatus, ModelInfo};
 use tenca::meeting::{self, Meeting, Note};
 use tenca::platform;
@@ -286,7 +286,7 @@ fn level_bar(level: f32, cx: &mut Context<Tenca>) -> impl IntoElement {
 
 impl Tenca {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let config = Config::load();
+        let mut config = Config::load();
         let engine = Engine::new();
         let engine_models = Engine::registry();
         let model_ids: Vec<String> = engine_models
@@ -295,11 +295,32 @@ impl Tenca {
             .collect();
         let model_cache = tenca::engine::cached_model_ids(&model_ids);
         let model_downloads = engine.downloads();
-        let engine_status = engine.status(&config.base_url);
+        let local = match config.engine_mode {
+            Some(EngineMode::Local) => true,
+            Some(EngineMode::External) => false,
+            None => {
+                tenca::engine::local_endpoint_port(&config.base_url)
+                    == Some(engine.shared_config().port)
+            }
+        };
+        if config.engine_mode.is_none() {
+            config.engine_mode = Some(if local {
+                EngineMode::Local
+            } else {
+                EngineMode::External
+            });
+        }
+        engine.set_local_managed(local);
+        let initial_base = if local {
+            engine.local_endpoint()
+        } else {
+            config.base_url.clone()
+        };
+        let engine_status = engine.status(&initial_base);
         let endpoint = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(config.base_url.clone())
-                .placeholder("http://127.0.0.1:8477/v1")
+                .placeholder("https://api.example.com/v1")
         });
         let engine_model = cx.new(|cx| {
             InputState::new(window, cx)
@@ -700,6 +721,41 @@ impl Tenca {
         }
     }
 
+    fn local_mode(&self) -> bool {
+        match self.config.engine_mode {
+            Some(EngineMode::Local) => true,
+            Some(EngineMode::External) => false,
+            None => {
+                tenca::engine::local_endpoint_port(&self.config.base_url)
+                    == Some(self.engine.shared_config().port)
+            }
+        }
+    }
+
+    fn effective_base(&self) -> String {
+        if self.local_mode() {
+            self.engine.local_endpoint()
+        } else {
+            self.config.base_url.clone()
+        }
+    }
+
+    fn set_engine_mode(&mut self, mode: EngineMode, cx: &mut Context<Self>) {
+        if self.checking || self.engine_applying || self.handle.is_some() {
+            return;
+        }
+        self.config.engine_mode = Some(mode);
+        self.config.save();
+        let local = mode == EngineMode::Local;
+        self.engine.set_local_managed(local);
+        if !local {
+            self.engine.shutdown();
+        }
+        self.engine_status = self.engine.status(&self.effective_base());
+        self.notice = None;
+        cx.notify();
+    }
+
     fn watch_engine(&mut self, cx: &mut Context<Self>) {
         let engine = self.engine.clone();
         let model_ids: Vec<String> = self
@@ -714,7 +770,7 @@ impl Tenca {
                     cx.background_executor()
                         .timer(Duration::from_millis(1500))
                         .await;
-                    let base = match this.update(&mut cx, |this, _| this.config.base_url.clone()) {
+                    let base = match this.update(&mut cx, |this, _| this.effective_base()) {
                         Ok(base) => base,
                         Err(_) => break,
                     };
@@ -860,10 +916,10 @@ impl Tenca {
 
 
     fn apply_engine_model(&mut self, cx: &mut Context<Self>) {
-        if self.engine_applying || self.checking || !self.engine_status.managed {
+        if self.engine_applying || self.checking || self.handle.is_some() || !self.local_mode() {
             return;
         }
-        let base = self.config.base_url.clone();
+        let base = self.effective_base();
         let model = self
             .engine_model
             .read(cx)
@@ -874,6 +930,24 @@ impl Tenca {
             self.notice = Some(Notice::error("Model is required.", None));
             cx.notify();
             return;
+        }
+        let normalized = tenca::engine::normalize_model(&model);
+        if let Some(entry) = self.engine_models.iter().find(|entry| entry.id == normalized) {
+            if !tenca::engine::model_is_cached(&entry.id) {
+                let label = if entry.label.is_empty() {
+                    entry.id.clone()
+                } else {
+                    entry.label.clone()
+                };
+                self.notice = Some(Notice::error(
+                    format!(
+                        "Download {label} before selecting it, or type a custom model id or path."
+                    ),
+                    None,
+                ));
+                cx.notify();
+                return;
+            }
         }
         self.engine_applying = true;
         self.notice = Some(Notice::info("Applying engine settings…"));
@@ -964,8 +1038,38 @@ impl Tenca {
         if self.checking || self.engine_applying {
             return;
         }
+        if self.local_mode() {
+            let model = self.engine.reload_config().model;
+            let normalized = tenca::engine::normalize_model(&model);
+            if let Some(entry) = self.engine_models.iter().find(|entry| entry.id == normalized) {
+                let cached = tenca::engine::model_is_cached(&entry.id)
+                    || (self.engine_status.running && self.engine_status.model == entry.id);
+                if !cached {
+                    let label = if entry.label.is_empty() {
+                        entry.id.clone()
+                    } else {
+                        entry.label.clone()
+                    };
+                    self.notice = Some(Notice::error(
+                        format!(
+                            "Download {label} before starting a meeting, or choose a downloaded model in Settings."
+                        ),
+                        None,
+                    ));
+                    cx.notify();
+                    return;
+                }
+            }
+        } else if self.config.base_url.trim().is_empty() {
+            self.notice = Some(Notice::error(
+                "Set an external endpoint in Settings before starting a meeting.",
+                None,
+            ));
+            cx.notify();
+            return;
+        }
         self.checking = true;
-        let base = self.config.base_url.clone();
+        let base = self.effective_base();
         self.notice = Some(Notice::info(
             "Checking the endpoint, permissions and input…",
         ));
@@ -1074,7 +1178,7 @@ impl Tenca {
     }
 
     fn begin(&mut self, cx: &mut Context<Self>) {
-        let (handle, lines) = match stream::start(self.config.base_url.clone()) {
+        let (handle, lines) = match stream::start(self.effective_base()) {
             Ok(pair) => pair,
             Err(err) => {
                 self.notice = Some(Notice::error(format!("Could not start: {err:#}"), None));
@@ -2696,9 +2800,28 @@ impl Tenca {
         let folder = session::directory();
         let folder_label = folder.display().to_string();
 
+        let local_mode = self.local_mode();
         let engine_status = self.engine_status.clone();
         let selected_model = self.engine_model.read(cx).value().trim().to_string();
-        let engine_section = if engine_status.local_endpoint {
+        let normalized_model = tenca::engine::normalize_model(&selected_model);
+        let typed_blocked = self
+            .engine_models
+            .iter()
+            .find(|model| model.id == normalized_model)
+            .is_some_and(|model| {
+                !self.model_cache.get(&model.id).copied().unwrap_or(false)
+            });
+        let is_custom = !selected_model.is_empty()
+            && !self
+                .engine_models
+                .iter()
+                .any(|model| model.id == normalized_model);
+        let apply_disabled = self.engine_applying
+            || self.checking
+            || self.handle.is_some()
+            || selected_model.is_empty()
+            || typed_blocked;
+        let engine_section = if local_mode {
             Some(if engine_status.managed {
                 let (status_text, status_color) = match &engine_status.state {
                     EngineState::Error => (
@@ -2784,7 +2907,8 @@ impl Tenca {
                             )
                             .children(self.engine_models.iter().enumerate().map(
                                 |(index, model)| {
-                                    let selected = selected_model == model.id;
+                                    let cached = self.model_cache.get(&model.id).copied().unwrap_or(false);
+                                    let selected = cached && normalized_model == model.id;
                                     let display = if model.label.is_empty() {
                                         model.id.clone()
                                     } else {
@@ -2798,7 +2922,6 @@ impl Tenca {
                                         format!("{id} · {tags}")
                                     };
                                     let size = model.size.clone();
-                                    let cached = self.model_cache.get(&id).copied().unwrap_or(false);
                                     let row_download = self.model_downloads.get(&id).cloned().or_else(
                                         || {
                                             if engine_status.configured_model == id
@@ -2834,6 +2957,8 @@ impl Tenca {
                                     let delete_disabled =
                                         !cached || row_download.is_some() || in_use || busy;
                                     let row_id = id.clone();
+                                    let selectable = cached;
+                                    let select_label = display.clone();
                                     let download_id = id.clone();
                                     let download_label_for_click = display.clone();
                                     let delete_id = id.clone();
@@ -2865,10 +2990,18 @@ impl Tenca {
                                             cx.theme().background
                                         })
                                         .on_click(cx.listener(move |this, _, window, cx| {
+                                            if !selectable {
+                                                this.notice = Some(Notice::info(format!(
+                                                    "Download {select_label} before selecting it."
+                                                )));
+                                                cx.notify();
+                                                return;
+                                            }
                                             let row_id = row_id.clone();
                                             this.engine_model.update(cx, |state, cx| {
                                                 state.set_value(row_id, window, cx);
                                             });
+                                            this.notice = None;
                                             cx.notify();
                                         }))
                                         .child(
@@ -2966,6 +3099,41 @@ impl Tenca {
                         Input::new(&self.engine_model).aria_label("Local engine model"),
                         cx,
                     ))
+                    .children(if selected_model.is_empty() {
+                        Some(
+                            Label::new("Pick a downloaded model from the list, or type a custom repo id or local path.")
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground),
+                        )
+                    } else if typed_blocked {
+                        let label = self
+                            .engine_models
+                            .iter()
+                            .find(|model| model.id == normalized_model)
+                            .map(|model| {
+                                if model.label.is_empty() {
+                                    model.id.clone()
+                                } else {
+                                    model.label.clone()
+                                }
+                            })
+                            .unwrap_or_else(|| normalized_model.clone());
+                        Some(
+                            Label::new(format!(
+                                "Download {label} first to select it, or type a custom repo id or local path."
+                            ))
+                            .text_xs()
+                            .text_color(cx.theme().danger),
+                        )
+                    } else if is_custom {
+                        Some(
+                            Label::new("Custom model. A repo id downloads when applied; a local path loads directly.")
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground),
+                        )
+                    } else {
+                        None
+                    })
                     .child(
                         div()
                             .h_flex()
@@ -2976,7 +3144,7 @@ impl Tenca {
                                 Button::new("engine-apply")
                                     .compact()
                                     .loading(self.engine_applying)
-                                    .disabled(self.engine_applying || self.checking)
+                                    .disabled(apply_disabled)
                                     .label(action)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.apply_engine_model(cx)
@@ -3011,6 +3179,18 @@ impl Tenca {
             None
         };
 
+        let local_active = local_mode;
+        let mode_busy = self.checking || self.engine_applying || self.handle.is_some();
+        let local_button = if local_active {
+            Button::new("engine-mode-local").outline().compact()
+        } else {
+            Button::new("engine-mode-local").ghost().compact()
+        };
+        let external_button = if local_active {
+            Button::new("engine-mode-external").ghost().compact()
+        } else {
+            Button::new("engine-mode-external").outline().compact()
+        };
         let mut transcription = card(cx)
             .p_5()
             .gap_2()
@@ -3020,20 +3200,58 @@ impl Tenca {
                     .font_weight(FontWeight::SEMIBOLD),
             )
             .child(
-                Label::new("Tenca sends each recording to this endpoint. A loopback endpoint on STT Bridge's port starts the shared local engine automatically; any other URL is used as-is.")
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground),
+                div()
+                    .h_flex()
+                    .items_center()
+                    .gap_2()
+                    .w_full()
+                    .child(
+                        Label::new("Source")
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground),
+                    )
+                    .child(
+                        local_button
+                            .label("Local engine")
+                            .disabled(mode_busy)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.set_engine_mode(EngineMode::Local, cx)
+                            })),
+                    )
+                    .child(
+                        external_button
+                            .label("External endpoint")
+                            .disabled(mode_busy)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.set_engine_mode(EngineMode::External, cx)
+                            })),
+                    ),
             )
-            .child(field(
-                "Endpoint",
-                Input::new(&self.endpoint).aria_label("Transcription endpoint"),
-                cx,
-            ))
             .child(
-                Label::new("Saved as you type.")
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground),
+                Label::new(if local_active {
+                    format!(
+                        "Tenca runs the shared local engine at http://127.0.0.1:{}/v1 and starts it when a meeting begins. Download a model before selecting it.",
+                        engine_status.port
+                    )
+                } else {
+                    "Tenca sends recordings to an external OpenAI-compatible server. It does not start or manage a local engine.".to_string()
+                })
+                .text_sm()
+                .text_color(cx.theme().muted_foreground),
             );
+        if !local_active {
+            transcription = transcription
+                .child(field(
+                    "Endpoint",
+                    Input::new(&self.endpoint).aria_label("Transcription endpoint"),
+                    cx,
+                ))
+                .child(
+                    Label::new("Saved as you type.")
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground),
+                );
+        }
         if let Some(section) = engine_section {
             transcription = transcription.child(divider(cx)).child(section);
         }

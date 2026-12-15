@@ -33,10 +33,21 @@ fn already_onboarded() -> bool {
     true
 }
 
+/// Where transcription audio is sent. `None` in old configs means infer from
+/// `base_url`: loopback on the STT Bridge port is local, anything else is
+/// external.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EngineMode {
+    Local,
+    External,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
     pub base_url: String,
+    pub engine_mode: Option<EngineMode>,
     pub ui: Ui,
     pub summary: SummaryConfig,
     #[serde(default = "already_onboarded")]
@@ -47,6 +58,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             base_url: crate::bridge::DEFAULT_BASE.to_string(),
+            engine_mode: None,
             ui: Ui::default(),
             summary: SummaryConfig::default(),
             onboarded: false,
@@ -96,6 +108,16 @@ mod tests {
         assert!(!config.summary.auto);
         assert!(config.summary.model.is_empty());
         assert!(config.onboarded);
+        assert_eq!(config.engine_mode, None);
+    }
+
+    #[test]
+    fn engine_mode_round_trips() {
+        let mut config = Config::default();
+        config.engine_mode = Some(EngineMode::External);
+        let text = serde_json::to_string(&config).unwrap();
+        let back: Config = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.engine_mode, Some(EngineMode::External));
     }
 
     #[test]

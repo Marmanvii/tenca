@@ -12,12 +12,17 @@ use std::fs::{File, OpenOptions};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use stt_bridge::config::{self, Config as EngineConfig};
 use stt_bridge::supervisor::{Cmd, Supervisor};
 
 pub use stt_bridge::config::ModelEntry as ModelInfo;
+
+pub fn normalize_model(input: &str) -> String {
+    config::normalize_model(input)
+}
 
 const HEALTH_CONNECT: Duration = Duration::from_millis(400);
 const HEALTH_GLOBAL: Duration = Duration::from_millis(900);
@@ -152,6 +157,7 @@ struct Shared {
 #[derive(Clone)]
 pub struct Engine {
     inner: Arc<Mutex<Shared>>,
+    local_managed: Arc<AtomicBool>,
 }
 
 impl Default for Engine {
@@ -167,7 +173,18 @@ impl Engine {
                 config: Some(EngineConfig::load()),
                 ..Default::default()
             })),
+            local_managed: Arc::new(AtomicBool::new(true)),
         }
+    }
+
+    /// Whether Tenca may start and own the local engine. Disabled when the
+    /// user picks an external compatible endpoint, even if its URL is loopback.
+    pub fn set_local_managed(&self, managed: bool) {
+        self.local_managed.store(managed, Ordering::Relaxed);
+    }
+
+    pub fn local_endpoint(&self) -> String {
+        format!("http://127.0.0.1:{}/v1", self.shared_config().port)
     }
 
     pub fn data_dir() -> PathBuf {
@@ -180,6 +197,16 @@ impl Engine {
 
     pub fn configured_model(&self) -> String {
         self.shared_config().model
+    }
+
+    /// Re-reads the shared STT Bridge config so edits made by the standalone
+    /// app are seen before starting a meeting.
+    pub fn reload_config(&self) -> EngineConfig {
+        let config = EngineConfig::load();
+        if let Ok(mut shared) = self.inner.lock() {
+            shared.config = Some(config.clone());
+        }
+        config
     }
 
     pub fn shared_config(&self) -> EngineConfig {
@@ -196,7 +223,8 @@ impl Engine {
     }
 
     fn is_managed_with(&self, config: &EngineConfig, base: &str) -> bool {
-        local_endpoint_port(base) == Some(config.port)
+        self.local_managed.load(Ordering::Relaxed)
+            && local_endpoint_port(base) == Some(config.port)
     }
 
     fn owns_engine(&self) -> bool {
@@ -218,7 +246,8 @@ impl Engine {
             .unwrap_or_else(EngineConfig::default);
         let endpoint_port = local_endpoint_port(base);
         let local_endpoint = endpoint_port.is_some();
-        let managed = endpoint_port == Some(config.port);
+        let managed =
+            self.local_managed.load(Ordering::Relaxed) && endpoint_port == Some(config.port);
         let data_dir = config::data_dir();
         let mut out = EngineStatus {
             managed,
@@ -1015,5 +1044,8 @@ mod tests {
         assert!(engine.is_managed_with(&config, "http://127.0.0.1:8477/v1"));
         assert!(!engine.is_managed_with(&config, "http://127.0.0.1:9999/v1"));
         assert!(!engine.is_managed_with(&config, "https://api.example.com/v1"));
+
+        engine.set_local_managed(false);
+        assert!(!engine.is_managed_with(&config, "http://127.0.0.1:8477/v1"));
     }
 }
