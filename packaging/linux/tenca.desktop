@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Tenca
+GenericName=Meeting Transcription
+Comment=Local-first meeting transcription
+Exec=tenca
+Icon=tenca
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=transcription;meeting;speech;audio;
+StartupNotify=true
+StartupWMClass=tenca

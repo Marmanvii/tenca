@@ -32,7 +32,7 @@ and keeps the transcript on disk.
 | Single instance | a second launch focuses the running window |
 | Updates | in-app check, checksum-verified download, bundle swap and restart |
 | Uninstall | removes the app and settings, optional meeting deletion |
-| Distribution | app icon, install.sh, Homebrew cask, CI release and optional notarization |
+| Distribution | app icon, install.sh, Homebrew cask, Linux tarball/AppImage, CI release and optional notarization |
 | Export | not started |
 
 ## Install
@@ -94,22 +94,45 @@ in the STT Bridge app, which reads the same config and model cache.
 The app also builds and runs on Linux. The microphone goes through `cpal`
 (ALSA), and system audio records the monitor of the default PipeWire or
 PulseAudio sink with `parec`. Install the Rust toolchain, ALSA headers
-(`alsa-lib` on Arch), PipeWire or PulseAudio, `parec`, and `python3` (`uv` is
-recommended for virtualenvs), then run:
+(`alsa-lib` on Arch), fontconfig, `libxkbcommon`/`libxcb` development headers,
+PipeWire or PulseAudio (`parec`), and `python3` (`uv` is recommended for
+virtualenvs), then run:
 
 ```bash
 cargo run
 ```
 
+Release installs support x86_64 Linux in two shapes:
+
+```sh
+# tarball + install script (installs to ~/.local by default)
+curl -fsSL https://raw.githubusercontent.com/Marmanvii/tenca/main/install.sh | sh
+# or pass --dest /usr/local with sudo, or unpack Tenca-linux-x86_64.tar.gz
+# and run ./install.sh --launch
+
+# AppImage (bundles uv; needs a desktop with FUSE or --appimage-extract-and-run)
+chmod +x Tenca-linux-x86_64.AppImage
+./Tenca-linux-x86_64.AppImage
+```
+
+The tarball installer installs `tenca` to `~/.local/bin`, the desktop entry,
+and hicolor icons, and refreshes the desktop/icon caches. The AppImage is
+built on Ubuntu 22.04 for broad glibc compatibility and self-registers its
+menu entry pointing at the AppImage file. The AppImage bundles `uv`; the
+tarball expects `uv` or `python3` on the host. Both formats still use the
+host's PipeWire/PulseAudio `parec`, ALSA, GPU/Vulkan drivers, and the shared
+engine directory. Build the artifacts with `./scripts/make-linux-release.sh`.
+
 Settings and the lock file live in `~/.config/tenca`; meetings stay in
 `~/Documents/Tenca`; the shared engine lives in `~/.local/share/STTBridge`.
 On first launch Tenca installs a `tenca.desktop` entry in
 `~/.local/share/applications` and hicolor icons under `~/.local/share/icons`
-pointing at the current binary, so it appears in application launchers and its
-title bar and taskbar show the Tenca name and icon. Permissions are not gated
-per app on Linux, so the first run screen shows both inputs as allowed.
-Self-update, `.app` packaging, `install.sh` and the Homebrew cask remain
-macOS-only.
+pointing at the current binary (or AppImage), so it appears in application
+launchers and its title bar and taskbar show the Tenca name and icon.
+Permissions are not gated per app on Linux, so the first run screen shows both
+inputs as allowed. Self-update, `.app` packaging and the Homebrew cask remain
+macOS-only; Linux packages and AppImages are updated by reinstalling or
+replacing the file.
 
 ## Why this shape
 

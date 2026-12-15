@@ -97,6 +97,17 @@ fn write_if_changed(path: &Path, bytes: &[u8]) -> bool {
 }
 
 #[cfg(target_os = "linux")]
+fn desktop_exec_target() -> PathBuf {
+    // Inside an AppImage current_exe is a temporary mount path; point the menu
+    // entry at the AppImage file itself instead.
+    std::env::var_os("APPIMAGE")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::current_exe().ok())
+        .unwrap_or_else(|| PathBuf::from("tenca"))
+}
+
+#[cfg(target_os = "linux")]
 fn desktop_exec(path: &Path) -> String {
     let mut escaped = String::from("\"");
     for ch in path.to_string_lossy().chars() {
@@ -138,7 +149,7 @@ pub fn install_desktop_entry() {
         icons_changed |= write_if_changed(&path, bytes);
     }
 
-    let exec = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("tenca"));
+    let exec = desktop_exec_target();
     let icon = icons
         .join("512x512")
         .join("apps/tenca.png");
