@@ -81,10 +81,10 @@ phases and download progress in the notice banner and Settings.
 
 The Settings model list comes from the `stt-bridge` registry with parameter
 sizes and notes; each row has its own Download and Delete button and shows
-download progress. A registry model can only be selected after it is
-downloaded; the selected model is highlighted green. A typed custom repo id or
-local path is allowed for custom models (a repo id downloads when applied, a
-local path loads directly). If the STT Bridge app is already serving on the
+download progress. Undownloaded rows are dimmed and not selectable; downloaded
+rows respond on hover and can be selected, with the selected model highlighted
+green. A typed custom repo id or local path is allowed for custom models (a repo
+id downloads when applied, a local path loads directly). If the STT Bridge app is already serving on the
 configured port, Tenca reuses it; otherwise it starts the engine itself and
 stops it on exit. Advanced engine settings (warm mode, API flavors, logs) live
 in the STT Bridge app, which reads the same config and model cache.

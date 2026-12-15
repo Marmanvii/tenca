@@ -2811,11 +2811,6 @@ impl Tenca {
             .is_some_and(|model| {
                 !self.model_cache.get(&model.id).copied().unwrap_or(false)
             });
-        let is_custom = !selected_model.is_empty()
-            && !self
-                .engine_models
-                .iter()
-                .any(|model| model.id == normalized_model);
         let apply_disabled = self.engine_applying
             || self.checking
             || self.handle.is_some()
@@ -2958,16 +2953,24 @@ impl Tenca {
                                         !cached || row_download.is_some() || in_use || busy;
                                     let row_id = id.clone();
                                     let selectable = cached;
-                                    let select_label = display.clone();
                                     let download_id = id.clone();
                                     let download_label_for_click = display.clone();
                                     let delete_id = id.clone();
                                     let delete_label_for_click = display.clone();
                                     let title_color = if selected {
                                         cx.theme().success
-                                    } else {
+                                    } else if cached {
                                         cx.theme().foreground
+                                    } else {
+                                        cx.theme().muted_foreground
                                     };
+                                    let detail_color = if cached {
+                                        cx.theme().muted_foreground
+                                    } else {
+                                        cx.theme().muted_foreground.opacity(0.65)
+                                    };
+                                    let hover_bg = cx.theme().muted;
+                                    let hover_border = cx.theme().muted_foreground.opacity(0.35);
                                     div()
                                         .id(format!("engine-model-{index}"))
                                         .h_flex()
@@ -2986,15 +2989,20 @@ impl Tenca {
                                         })
                                         .bg(if selected {
                                             cx.theme().success.opacity(0.08)
-                                        } else {
+                                        } else if cached {
                                             cx.theme().background
+                                        } else {
+                                            cx.theme().muted.opacity(0.35)
+                                        })
+                                        .hover(move |style| {
+                                            if cached && !selected {
+                                                style.bg(hover_bg).border_color(hover_border)
+                                            } else {
+                                                style
+                                            }
                                         })
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             if !selectable {
-                                                this.notice = Some(Notice::info(format!(
-                                                    "Download {select_label} before selecting it."
-                                                )));
-                                                cx.notify();
                                                 return;
                                             }
                                             let row_id = row_id.clone();
@@ -3016,9 +3024,7 @@ impl Tenca {
                                                         .font_weight(FontWeight::MEDIUM)
                                                         .text_color(title_color),
                                                 )
-                                                .child(Label::new(details).text_xs().text_color(
-                                                    cx.theme().muted_foreground,
-                                                ))
+                                                .child(Label::new(details).text_xs().text_color(detail_color))
                                                 .children(row_download.as_ref().map(|download| {
                                                     div()
                                                         .v_flex()
@@ -3047,11 +3053,7 @@ impl Tenca {
                                                 .items_center()
                                                 .gap_2()
                                                 .flex_shrink_0()
-                                                .child(
-                                                    Label::new(size).text_xs().text_color(
-                                                        cx.theme().muted_foreground,
-                                                    ),
-                                                )
+                                                .child(Label::new(size).text_xs().text_color(detail_color))
                                                 .child(
                                                     Button::new(format!(
                                                         "engine-download-{index}"
@@ -3095,45 +3097,10 @@ impl Tenca {
                             )),
                     )
                     .child(field(
-                        "Model",
+                        "Model or custom id",
                         Input::new(&self.engine_model).aria_label("Local engine model"),
                         cx,
                     ))
-                    .children(if selected_model.is_empty() {
-                        Some(
-                            Label::new("Pick a downloaded model from the list, or type a custom repo id or local path.")
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground),
-                        )
-                    } else if typed_blocked {
-                        let label = self
-                            .engine_models
-                            .iter()
-                            .find(|model| model.id == normalized_model)
-                            .map(|model| {
-                                if model.label.is_empty() {
-                                    model.id.clone()
-                                } else {
-                                    model.label.clone()
-                                }
-                            })
-                            .unwrap_or_else(|| normalized_model.clone());
-                        Some(
-                            Label::new(format!(
-                                "Download {label} first to select it, or type a custom repo id or local path."
-                            ))
-                            .text_xs()
-                            .text_color(cx.theme().danger),
-                        )
-                    } else if is_custom {
-                        Some(
-                            Label::new("Custom model. A repo id downloads when applied; a local path loads directly.")
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground),
-                        )
-                    } else {
-                        None
-                    })
                     .child(
                         div()
                             .h_flex()
@@ -3230,7 +3197,7 @@ impl Tenca {
             .child(
                 Label::new(if local_active {
                     format!(
-                        "Tenca runs the shared local engine at http://127.0.0.1:{}/v1 and starts it when a meeting begins. Download a model before selecting it.",
+                        "Tenca runs the shared local engine at http://127.0.0.1:{}/v1 and starts it when a meeting begins.",
                         engine_status.port
                     )
                 } else {
