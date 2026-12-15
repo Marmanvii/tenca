@@ -114,10 +114,11 @@ fn desktop_exec(path: &Path) -> String {
 }
 
 #[cfg(target_os = "linux")]
-fn desktop_entry(exec: &Path) -> String {
+fn desktop_entry(exec: &Path, icon: &Path) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nVersion=1.0\nName=Tenca\nGenericName=Meeting Transcription\nComment=Local-first meeting transcription\nExec={}\nIcon=tenca\nTerminal=false\nCategories=AudioVideo;Audio;\nKeywords=transcription;meeting;speech;audio;\nStartupNotify=true\nStartupWMClass=tenca\n",
-        desktop_exec(exec)
+        "[Desktop Entry]\nType=Application\nVersion=1.0\nName=Tenca\nGenericName=Meeting Transcription\nComment=Local-first meeting transcription\nExec={}\nIcon={}\nTerminal=false\nCategories=AudioVideo;Audio;\nKeywords=transcription;meeting;speech;audio;\nStartupNotify=true\nStartupWMClass=tenca\n",
+        desktop_exec(exec),
+        icon.display()
     )
 }
 
@@ -138,10 +139,13 @@ pub fn install_desktop_entry() {
     }
 
     let exec = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("tenca"));
+    let icon = icons
+        .join("512x512")
+        .join("apps/tenca.png");
     let applications = data.join("applications");
     let desktop_changed = write_if_changed(
         &applications.join("tenca.desktop"),
-        desktop_entry(&exec).as_bytes(),
+        desktop_entry(&exec, &icon).as_bytes(),
     );
 
     let quiet = |program: &str, args: &[&std::ffi::OsStr]| {
@@ -175,10 +179,11 @@ mod desktop_tests {
 
     #[test]
     fn desktop_entry_names_the_app_and_binary() {
-        let entry = desktop_entry(Path::new("/opt/Tenca/tenca"));
+        let icon = Path::new("/home/u/.local/share/icons/hicolor/512x512/apps/tenca.png");
+        let entry = desktop_entry(Path::new("/opt/Tenca/tenca"), icon);
         assert!(entry.contains("Name=Tenca\n"));
         assert!(entry.contains("Exec=\"/opt/Tenca/tenca\"\n"));
-        assert!(entry.contains("Icon=tenca\n"));
+        assert!(entry.contains(&format!("Icon={}\n", icon.display())));
         assert!(entry.contains("StartupWMClass=tenca\n"));
     }
 
