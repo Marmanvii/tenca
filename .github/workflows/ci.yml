@@ -25,6 +25,20 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Test
         run: cargo test --lib
+      - name: Create test signing certificate
+        shell: pwsh
+        run: |
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=Tenca CI Signing" -CertStoreLocation Cert:\CurrentUser\My -KeyExportPolicy Exportable -KeyUsage DigitalSignature -NotAfter (Get-Date).AddHours(2)
+          $password = "tenca-ci-signing"
+          $secure = ConvertTo-SecureString $password -AsPlainText -Force
+          $pfx = Join-Path $env:RUNNER_TEMP "tenca-ci-signing.pfx"
+          $cer = Join-Path $env:RUNNER_TEMP "tenca-ci-signing.cer"
+          Export-PfxCertificate -Cert $cert -FilePath $pfx -Password $secure | Out-Null
+          Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+          Import-Certificate -FilePath $cer -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
+          Remove-Item -Path "Cert:\CurrentUser\My\$($cert.Thumbprint)" -Force
+          "WINDOWS_CERTIFICATE_P12=$([Convert]::ToBase64String([IO.File]::ReadAllBytes($pfx)))" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "WINDOWS_CERTIFICATE_PASSWORD=$password" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: Package
         shell: bash
         run: ./scripts/make-windows-release.sh
@@ -32,7 +46,7 @@ jobs:
         shell: pwsh
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"$').Matches[0].Groups[1].Value
-          ./scripts/test-windows-installer.ps1 -Installer out/Tenca-windows-x86_64-setup.exe -Version $version
+          ./scripts/test-windows-installer.ps1 -Installer out/Tenca-windows-x86_64-setup.exe -Version $version -RequireSignature
 
   linux:
     runs-on: ubuntu-22.04
