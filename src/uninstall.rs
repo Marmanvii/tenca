@@ -29,12 +29,9 @@ pub fn bundle_path() -> Option<PathBuf> {
 /// Homebrew keeps receipts for what it installed; deleting the bundle behind its
 /// back leaves `brew list` pointing at something that no longer exists.
 pub fn installed_by_brew() -> bool {
-    [
-        "/opt/homebrew/Caskroom/tenca",
-        "/usr/local/Caskroom/tenca",
-    ]
-    .iter()
-    .any(|dir| Path::new(dir).is_dir())
+    ["/opt/homebrew/Caskroom/tenca", "/usr/local/Caskroom/tenca"]
+        .iter()
+        .any(|dir| Path::new(dir).is_dir())
 }
 
 pub fn dir_size(path: &Path) -> u64 {
@@ -73,14 +70,70 @@ pub fn human_size(bytes: u64) -> String {
     }
 }
 
+/// The Inno Setup uninstaller beside an installed Windows copy.
+#[cfg(target_os = "windows")]
+pub fn installed_uninstaller() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
+    let uninstaller = exe.parent()?.join("unins000.exe");
+    uninstaller.is_file().then_some(uninstaller)
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn installed_uninstaller() -> Option<PathBuf> {
+    None
+}
+
+/// Files that belong to a portable Windows copy. Installed copies are removed by
+/// their uninstaller instead.
+#[cfg(target_os = "windows")]
+pub fn app_files() -> Vec<PathBuf> {
+    if installed_uninstaller().is_some() {
+        return Vec::new();
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return Vec::new();
+    };
+    let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
+    let Some(dir) = exe.parent() else {
+        return Vec::new();
+    };
+    vec![exe, dir.join("uv.exe")]
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn app_files() -> Vec<PathBuf> {
+    Vec::new()
+}
+
 #[cfg(not(target_os = "windows"))]
 fn quote(path: &Path) -> String {
     format!("'{}'", path.to_string_lossy().replace('\'', r"'\''"))
 }
 
-#[cfg(target_os = "windows")]
-fn quote(path: &Path) -> String {
+#[cfg(any(target_os = "windows", test))]
+fn quote_windows(path: &Path) -> String {
     format!("\"{}\"", path.to_string_lossy().replace('"', ""))
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn windows_removal_script(paths: &[PathBuf], uninstaller: Option<&Path>) -> String {
+    let mut script = String::from("ping -n 2 127.0.0.1 >nul");
+    if let Some(uninstaller) = uninstaller {
+        script.push_str(&format!(
+            " & start \"\" /wait {} /VERYSILENT /SUPPRESSMSGBOXES /NORESTART",
+            quote_windows(uninstaller)
+        ));
+    }
+    for path in paths {
+        let target = quote_windows(path);
+        if path.is_dir() {
+            script.push_str(&format!(" & rmdir /s /q {target}"));
+        } else {
+            script.push_str(&format!(" & del /f /q {target}"));
+        }
+    }
+    script
 }
 
 pub fn spawn_removal(paths: &[PathBuf]) -> std::io::Result<()> {
@@ -103,15 +156,8 @@ pub fn spawn_removal(paths: &[PathBuf]) -> std::io::Result<()> {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
-        let mut script = String::from("ping -n 2 127.0.0.1 >nul");
-        for path in paths {
-            let target = quote(path);
-            if path.is_dir() {
-                script.push_str(&format!(" & rmdir /s /q {target}"));
-            } else {
-                script.push_str(&format!(" & del /f /q {target}"));
-            }
-        }
+        let uninstaller = installed_uninstaller();
+        let script = windows_removal_script(paths, uninstaller.as_deref());
         // cmd parses quotes itself; raw_arg keeps the script as one command line.
         std::process::Command::new("cmd")
             .raw_arg(format!("/C {script}"))
@@ -141,10 +187,35 @@ mod tests {
         assert_eq!(quote(Path::new("/tmp/it's")), "'/tmp/it'\\''s'");
     }
 
-    #[cfg(target_os = "windows")]
     #[test]
     fn windows_paths_are_double_quoted() {
-        assert_eq!(quote(Path::new(r"C:\a b\meeting")), "\"C:\\a b\\meeting\"");
+        assert_eq!(
+            quote_windows(Path::new(r"C:\a b\meeting")),
+            "\"C:\\a b\\meeting\""
+        );
+    }
+
+    #[test]
+    fn windows_removal_runs_the_installer_uninstaller_first() {
+        let paths = [PathBuf::from(r"C:\Users\A B\AppData\Roaming\Tenca")];
+        let uninstaller = Path::new(r"C:\Users\A B\AppData\Local\Programs\Tenca\unins000.exe");
+        let script = windows_removal_script(&paths, Some(uninstaller));
+        let install = script
+            .find("start \"\" /wait \"C:\\Users\\A B\\AppData\\Local\\Programs\\Tenca\\unins000.exe\" /VERYSILENT")
+            .expect("uninstaller command");
+        let settings = script
+            .find(" /f /q \"C:\\Users\\A B\\AppData\\Roaming\\Tenca\"")
+            .expect("settings removal");
+        assert!(script.starts_with("ping -n 2"));
+        assert!(install < settings);
+    }
+
+    #[test]
+    fn windows_removal_script_deletes_known_files_without_an_uninstaller() {
+        let paths = [PathBuf::from(r"C:\Tenca\tenca.exe")];
+        let script = windows_removal_script(&paths, None);
+        assert!(script.contains("del /f /q \"C:\\Tenca\\tenca.exe\""));
+        assert!(!script.contains("unins000.exe"));
     }
 
     #[test]
@@ -154,7 +225,11 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("file"), b"x").unwrap();
         spawn_removal(&[dir.clone()]).unwrap();
-        let wait = if cfg!(target_os = "windows") { 3000 } else { 1600 };
+        let wait = if cfg!(target_os = "windows") {
+            3000
+        } else {
+            1600
+        };
         std::thread::sleep(std::time::Duration::from_millis(wait));
         assert!(!dir.exists());
     }

@@ -7374,6 +7374,7 @@ dependencies = [
  "core-foundation",
  "coreaudio",
  "cpal",
+ "embed-resource",
  "gpui-kit",
  "hound",
  "image",

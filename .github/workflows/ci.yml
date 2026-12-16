@@ -25,6 +25,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Test
         run: cargo test --lib
+      - name: Package
+        shell: bash
+        run: ./scripts/make-windows-release.sh
+      - name: Test installer
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"$').Matches[0].Groups[1].Value
+          ./scripts/test-windows-installer.ps1 -Installer out/Tenca-windows-x86_64-setup.exe -Version $version
 
   linux:
     runs-on: ubuntu-22.04

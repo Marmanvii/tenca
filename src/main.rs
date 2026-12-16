@@ -1390,6 +1390,7 @@ impl Tenca {
 
     fn uninstall_now(&mut self, cx: &mut Context<Self>) {
         let mut paths = vec![uninstall::support_dir()];
+        paths.extend(uninstall::app_files());
         if let Some(bundle) = uninstall::bundle_path() {
             paths.push(bundle);
         }
