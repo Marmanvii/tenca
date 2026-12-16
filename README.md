@@ -70,6 +70,10 @@ need the Visual C++ redistributable. `uv.exe` ships beside it, so the local
 engine sets up its own Python 3.11 on first run without host tools. System audio
 is captured with WASAPI loopback and needs no permission prompt; the local
 engine installs faster-whisper on first run and defaults to Whisper large-v3.
+The Settings model list also offers Cohere Transcribe 2.0 through llama.cpp: the
+download fetches the GGUF files, and the first meeting with it downloads the
+llama.cpp CPU build next to the engine. Word timings are interpolated for that
+model because the GGUF conversion has no alignment heads.
 
 ### Linux
 
