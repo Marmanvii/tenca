@@ -12,6 +12,7 @@ use gpui_kit::component::sidebar::{
 };
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab as UiTab, TabBar};
+use gpui_kit::component::text::TextView;
 use gpui_kit::component::TitleBar;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::*;
@@ -3465,31 +3466,17 @@ impl Tenca {
                                     .into_any_element(),
                             );
                         }
-                        for (index, line) in entry.markdown.lines().enumerate() {
-                            let trimmed = line.trim();
-                            if trimmed.is_empty() {
-                                rows.push(div().h(px(6.)).into_any_element());
-                            } else if let Some(heading) = trimmed.strip_prefix('#') {
-                                rows.push(
-                                    Label::new(
-                                        heading.trim_start_matches('#').trim().to_string(),
-                                    )
-                                    .id(format!("summary-heading-{index}"))
-                                    .text_sm()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .pt(px(8.))
-                                    .into_any_element(),
-                                );
-                            } else {
-                                rows.push(
-                                    Label::new(trimmed.to_string())
-                                        .id(format!("summary-line-{index}"))
-                                        .text_base()
-                                        .line_height(rems(1.45))
-                                        .into_any_element(),
-                                );
-                            }
-                        }
+                        rows.push(
+                            TextView::markdown("summary-markdown", entry.markdown.clone())
+                                .selectable(true)
+                                .scrollable(false)
+                                .text_base()
+                                .line_height(rems(1.45))
+                                .w_full()
+                                .min_w_0()
+                                .pt(px(4.))
+                                .into_any_element(),
+                        );
                     }
                     _ => {
                         if generating {
