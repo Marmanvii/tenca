@@ -3836,7 +3836,7 @@ impl Tenca {
         let version = format!("Version {}", updates::current());
         let (status, failed, action): (String, bool, AnyElement) = if !updates::supported() {
             (
-                "Automatic updates are only available in the macOS build.".to_string(),
+                "Automatic updates are only available in the macOS and Linux builds.".to_string(),
                 false,
                 div().into_any_element(),
             )

@@ -37,7 +37,7 @@ and keeps the transcript on disk.
 | Live transcript (VAD windows) | works, one line per utterance |
 | First run | permission screen with microphone and system audio status |
 | Single instance | a second launch focuses the running window on macOS and Windows |
-| Updates | macOS: in-app check, checksum-verified download, bundle swap and restart |
+| Updates | macOS and Linux: in-app check, checksum-verified download, bundle or binary/AppImage swap and restart |
 | Uninstall | removes the app and settings, optional meeting deletion |
 | Distribution | macOS `.app`, `install.sh`, Homebrew cask; Linux tarball/`install.sh`/AppImage; Windows zip; CI release and optional notarization |
 
@@ -167,9 +167,11 @@ On first launch Tenca installs a `tenca.desktop` entry in
 pointing at the current binary (or AppImage), so it appears in application
 launchers and its title bar and taskbar show the Tenca name and icon.
 Permissions are not gated per app on Linux, so the first run screen shows both
-inputs as allowed. Self-update, `.app` packaging and the Homebrew cask remain
-macOS-only; Linux packages and AppImages are updated by reinstalling or
-replacing the file.
+inputs as allowed. The About card supports in-app updates on Linux: it downloads
+the matching release asset (tarball binary, or the AppImage when running from
+one), verifies its SHA-256, replaces the installed file and relaunches. Updates
+for system-wide installs under `/usr` need a privileged reinstall. `.app`
+packaging and the Homebrew cask remain macOS-only.
 
 ## Why this shape
 
