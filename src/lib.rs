@@ -14,6 +14,7 @@ pub mod single;
 pub mod store;
 pub mod stream;
 pub mod system;
+pub mod tray;
 pub mod summarize;
 pub mod updates;
 pub mod uninstall;

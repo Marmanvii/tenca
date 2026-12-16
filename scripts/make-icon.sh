@@ -18,4 +18,5 @@ for size in 16 32 128 256 512; do
 done
 
 iconutil -c icns "$work/AppIcon.iconset" -o assets/AppIcon.icns
-echo "wrote assets/AppIcon.icns"
+swift scripts/make-tray-icons.swift assets/icon-1024.png assets/tray
+echo "wrote assets/AppIcon.icns and assets/tray"
