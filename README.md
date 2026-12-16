@@ -16,6 +16,7 @@ and keeps the transcript on disk.
 | Engine settings | status, default model list with sizes, per-model download/delete with speed, remaining time and progress, downloaded-only selection, custom id, apply/restart |
 | Remote transcription | OpenAI, Deepgram or OpenAI-compatible endpoint with API key, model and language |
 | System audio | CoreAudio process tap on macOS; PipeWire/PulseAudio monitor via `parec` on Linux; WASAPI loopback on Windows |
+| Device changes | rebuilds system capture when the default output device or its sample rate changes mid-recording, padding the gap and keeping the audio and transcript timeline aligned |
 | Storage | one markdown file and matching WAV per session in `~/Documents/Tenca` |
 | Session list | sidebar, reads saved files |
 | Endpoint | editable in the window with remote settings, saved to config.json |

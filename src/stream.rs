@@ -17,6 +17,18 @@ const HANG_FRAMES: usize = 16;
 const PRE_FRAMES: usize = 6;
 const MAX_SECS: usize = 30;
 
+enum SystemEvent {
+    Ready { sink: system::SampleSink, rate: u32 },
+    Stopped,
+}
+
+fn gap_silence_count(mic_samples: usize, mic_rate: u32, sys_rate: u32) -> usize {
+    if mic_samples == 0 || mic_rate == 0 {
+        return 0;
+    }
+    (mic_samples as f64 * sys_rate as f64 / mic_rate as f64).round() as usize
+}
+
 pub struct Line {
     pub channel: usize,
     pub at: f64,
@@ -25,10 +37,22 @@ pub struct Line {
 
 pub struct Segment {
     channel: usize,
-    start: f64,
     at: f64,
     samples: Vec<f32>,
     rate: u32,
+}
+
+fn write_mixed(
+    writer: &mut hound::WavWriter<std::io::BufWriter<std::fs::File>>,
+    mic: &[f32],
+    sys: &[f32],
+) -> Result<()> {
+    for index in 0..mic.len().max(sys.len()) {
+        let sample =
+            mic.get(index).copied().unwrap_or(0.0) + sys.get(index).copied().unwrap_or(0.0);
+        writer.write_sample((((sample * 0.5).clamp(-1.0, 1.0)) * 32767.0) as i16)?;
+    }
+    Ok(())
 }
 
 struct Recorder {
@@ -65,6 +89,10 @@ impl Recorder {
         self.sys = Some(audio::StreamResampler::new(sys, 16_000));
     }
 
+    fn set_sys_rate(&mut self, rate: u32) {
+        self.sys = Some(audio::StreamResampler::new(rate, 16_000));
+    }
+
     fn push(&mut self, mic: &[f32], sys: &[f32]) -> Result<()> {
         let (Some(mic_rs), Some(sys_rs)) = (self.mic.as_mut(), self.sys.as_mut()) else {
             return Ok(());
@@ -72,26 +100,32 @@ impl Recorder {
         self.mic_pending.extend(mic_rs.push(mic));
         self.sys_pending.extend(sys_rs.push(sys));
         let frames = self.mic_pending.len().min(self.sys_pending.len());
-        for index in 0..frames {
-            let mixed = (self.mic_pending[index] + self.sys_pending[index]) * 0.5;
-            self.writer
-                .write_sample((mixed.clamp(-1.0, 1.0) * 32767.0) as i16)?;
-        }
+        write_mixed(
+            &mut self.writer,
+            &self.mic_pending[..frames],
+            &self.sys_pending[..frames],
+        )?;
         self.mic_pending.drain(..frames);
         self.sys_pending.drain(..frames);
         Ok(())
     }
 
-    fn finish(self) -> Result<()> {
+    fn flush_pending(&mut self) -> Result<()> {
+        let frames = self.mic_pending.len().max(self.sys_pending.len());
+        if frames == 0 {
+            return Ok(());
+        }
+        write_mixed(&mut self.writer, &self.mic_pending, &self.sys_pending)?;
+        self.mic_pending.clear();
+        self.sys_pending.clear();
+        Ok(())
+    }
+
+    fn finish(mut self) -> Result<()> {
+        self.flush_pending()?;
         self.writer.finalize()?;
         Ok(())
     }
-}
-
-fn stamp(started: &Instant, segment: &mut Segment) {
-    let now = started.elapsed().as_secs_f64();
-    let span = segment.samples.len() as f64 / segment.rate as f64;
-    segment.at = (now - span).max(0.0);
 }
 
 #[derive(Clone)]
@@ -136,6 +170,7 @@ struct Gate {
     channel: usize,
     rate: u32,
     input_rate: u32,
+    base: f64,
     pending: Vec<f32>,
     speech: Vec<f32>,
     pre: Vec<f32>,
@@ -147,7 +182,12 @@ struct Gate {
 }
 
 impl Gate {
+    #[cfg(test)]
     fn new(channel: usize, rate: u32) -> Self {
+        Self::new_at(channel, rate, 0.0)
+    }
+
+    fn new_at(channel: usize, rate: u32, base: f64) -> Self {
         use webrtc_vad::{SampleRate, Vad, VadMode};
         let (sample_rate, gate_rate) = match rate {
             8_000 => (SampleRate::Rate8kHz, 8_000),
@@ -164,6 +204,7 @@ impl Gate {
             channel,
             rate: gate_rate,
             input_rate: rate,
+            base,
             pending: Vec::new(),
             speech: Vec::new(),
             pre: Vec::new(),
@@ -216,8 +257,7 @@ impl Gate {
         let samples = std::mem::take(&mut self.speech);
         Some(Segment {
             channel: self.channel,
-            start: self.start_sample as f64 / self.rate as f64,
-            at: 0.0,
+            at: self.base + self.start_sample as f64 / self.rate as f64,
             samples,
             rate: self.rate,
         })
@@ -279,8 +319,7 @@ impl Gate {
         self.voiced = 0;
         Some(Segment {
             channel: self.channel,
-            start: self.start_sample as f64 / self.rate as f64,
-            at: 0.0,
+            at: self.base + self.start_sample as f64 / self.rate as f64,
             samples,
             rate: self.rate,
         })
@@ -303,9 +342,7 @@ pub fn start_with_audio(
     let pending = Arc::new(AtomicUsize::new(0));
     let inflight = Arc::new(AtomicUsize::new(0));
     let mic_sink: Arc<Mutex<Vec<f32>>> = Arc::new(Mutex::new(Vec::new()));
-    let sys_sink = system::SampleSink::new();
     let mic_rate = Arc::new(Mutex::new(None::<u32>));
-    let sys_rate = Arc::new(Mutex::new(None::<u32>));
     let recorder = match audio_path {
         Some(path) => Some(Recorder::create(&path)?),
         None => None,
@@ -330,20 +367,10 @@ pub fn start_with_audio(
         });
     }
 
+    let (sys_events_tx, sys_events_rx) = mpsc::channel::<SystemEvent>();
     {
-        let sink = sys_sink.clone();
         let stop = stop.clone();
-        let rate = sys_rate.clone();
-        thread::spawn(move || match system::start(sink) {
-            Ok(stream) => {
-                *rate.lock().unwrap() = Some(stream.rate);
-                while !stop.load(Ordering::SeqCst) {
-                    thread::sleep(Duration::from_millis(100));
-                }
-                stream.stop();
-            }
-            Err(err) => eprintln!("system audio: {err:#}"),
-        });
+        thread::spawn(move || run_system_capture(stop, sys_events_tx));
     }
 
     let (work_tx, work_rx) = mpsc::sync_channel::<Segment>(16);
@@ -351,68 +378,19 @@ pub fn start_with_audio(
 
     let started = Instant::now();
     {
-        let stop = stop.clone();
-        let level = level.clone();
-        let done = done.clone();
-        let pending = pending.clone();
-        thread::spawn(move || {
-            let mut gates: Option<(Gate, Gate)> = None;
-            let mut recorder = recorder;
-            loop {
-                let stopping = stop.load(Ordering::SeqCst);
-                if gates.is_none() {
-                    let mic = *mic_rate.lock().unwrap();
-                    let sys = *sys_rate.lock().unwrap();
-                    if let (Some(mic), Some(sys)) = (mic, sys) {
-                        gates = Some((Gate::new(0, mic), Gate::new(1, sys)));
-                        if let Some(recorder) = recorder.as_mut() {
-                            recorder.set_rates(mic, sys);
-                        }
-                    }
-                }
-                if let Some((mine, theirs)) = gates.as_mut() {
-                    let mic_chunk = std::mem::take(&mut *mic_sink.lock().unwrap());
-                    let peak = mic_chunk
-                        .iter()
-                        .fold(0.0f32, |peak, sample| peak.max(sample.abs()));
-                    level.store(peak.to_bits(), Ordering::Relaxed);
-                    let mut mic_segments = mine.push(&mic_chunk);
-                    let sys_chunk = sys_sink.take();
-                    let mut sys_segments = theirs.push(&sys_chunk);
-                    if stopping {
-                        if let Some(segment) = mine.flush() {
-                            mic_segments.push(segment);
-                        }
-                        if let Some(segment) = theirs.flush() {
-                            sys_segments.push(segment);
-                        }
-                    }
-                    for mut segment in mic_segments {
-                        stamp(&started, &mut segment);
-                        enqueue(&work_tx, &pending, segment);
-                    }
-                    for mut segment in sys_segments {
-                        stamp(&started, &mut segment);
-                        enqueue(&work_tx, &pending, segment);
-                    }
-                    if let Some(recorder) = recorder.as_mut() {
-                        if let Err(err) = recorder.push(&mic_chunk, &sys_chunk) {
-                            eprintln!("audio: {err:#}");
-                        }
-                    }
-                }
-                if stopping {
-                    break;
-                }
-                thread::sleep(Duration::from_millis(20));
-            }
-            if let Some(recorder) = recorder {
-                if let Err(err) = recorder.finish() {
-                    eprintln!("audio: {err:#}");
-                }
-            }
-            done.store(true, Ordering::SeqCst);
-        });
+        let ctx = CaptureLoop {
+            stop: stop.clone(),
+            level: level.clone(),
+            done: done.clone(),
+            pending: pending.clone(),
+            mic_sink: mic_sink.clone(),
+            mic_rate: mic_rate.clone(),
+            sys_events: sys_events_rx,
+            work_tx,
+            recorder,
+            started,
+        };
+        thread::spawn(move || run_capture_loop(ctx));
     }
 
     {
@@ -522,6 +500,243 @@ pub fn start_with_audio(
         },
         line_rx,
     ))
+}
+
+struct CaptureLoop {
+    stop: Arc<AtomicBool>,
+    level: Arc<AtomicU32>,
+    done: Arc<AtomicBool>,
+    pending: Arc<AtomicUsize>,
+    mic_sink: Arc<Mutex<Vec<f32>>>,
+    mic_rate: Arc<Mutex<Option<u32>>>,
+    sys_events: Receiver<SystemEvent>,
+    work_tx: mpsc::SyncSender<Segment>,
+    recorder: Option<Recorder>,
+    started: Instant,
+}
+
+fn run_capture_loop(ctx: CaptureLoop) {
+    let CaptureLoop {
+        stop,
+        level,
+        done,
+        pending,
+        mic_sink,
+        mic_rate,
+        sys_events,
+        work_tx,
+        recorder,
+        started,
+    } = ctx;
+
+    let mut initialized = false;
+    let mut mic_gate: Option<Gate> = None;
+    let mut sys_gate: Option<Gate> = None;
+    let mut sys_sink: Option<system::SampleSink> = None;
+    let mut sys_rate: Option<u32> = None;
+    let mut mic_rate_value: Option<u32> = None;
+    let mut recorder = recorder;
+    loop {
+        let stopping = stop.load(Ordering::SeqCst);
+        if mic_rate_value.is_none() {
+            mic_rate_value = *mic_rate.lock().unwrap();
+        }
+
+        while let Ok(event) = sys_events.try_recv() {
+            match event {
+                SystemEvent::Stopped => {
+                    let mut tail_segments = Vec::new();
+                    let mut tail_for_recorder = Vec::new();
+                    if let (Some(gate), Some(sink)) =
+                        (sys_gate.as_mut(), sys_sink.as_ref())
+                    {
+                        let tail = sink.take();
+                        if !tail.is_empty() {
+                            tail_segments = gate.push(&tail);
+                            tail_for_recorder = tail;
+                        }
+                    }
+                    if let Some(gate) = sys_gate.as_mut() {
+                        if let Some(segment) = gate.flush() {
+                            tail_segments.push(segment);
+                        }
+                    }
+                    for segment in tail_segments {
+                        enqueue(&work_tx, &pending, segment);
+                    }
+                    if initialized {
+                        if let Some(recorder) = recorder.as_mut() {
+                            if !tail_for_recorder.is_empty() {
+                                if let Err(err) =
+                                    recorder.push(&[], &tail_for_recorder)
+                                {
+                                    eprintln!("audio: {err:#}");
+                                }
+                            }
+                            if let Err(err) = recorder.flush_pending() {
+                                eprintln!("audio: {err:#}");
+                            }
+                        }
+                    }
+                    sys_gate = None;
+                    sys_sink = None;
+                }
+                SystemEvent::Ready { sink, rate } => {
+                    if let Some(gate) = sys_gate.as_mut() {
+                        if let Some(segment) = gate.flush() {
+                            enqueue(&work_tx, &pending, segment);
+                        }
+                    }
+                    sys_sink = Some(sink);
+                    sys_rate = Some(rate);
+                    if initialized {
+                        let base = started.elapsed().as_secs_f64();
+                        sys_gate = Some(Gate::new_at(1, rate, base));
+                        if let Some(recorder) = recorder.as_mut() {
+                            if let Err(err) = recorder.flush_pending() {
+                                eprintln!("audio: {err:#}");
+                            }
+                            recorder.set_sys_rate(rate);
+                        }
+                    } else {
+                        sys_gate = None;
+                    }
+                }
+            }
+        }
+
+        if !initialized {
+            if let (Some(mic), Some(sys)) = (mic_rate_value, sys_rate) {
+                if sys_sink.is_some() {
+                    let base = started.elapsed().as_secs_f64();
+                    mic_gate = Some(Gate::new_at(0, mic, base));
+                    sys_gate = Some(Gate::new_at(1, sys, base));
+                    if let Some(recorder) = recorder.as_mut() {
+                        recorder.set_rates(mic, sys);
+                    }
+                    initialized = true;
+                }
+            }
+        }
+
+        if initialized {
+            let mic_chunk = std::mem::take(&mut *mic_sink.lock().unwrap());
+            let peak = mic_chunk
+                .iter()
+                .fold(0.0f32, |peak, sample| peak.max(sample.abs()));
+            level.store(peak.to_bits(), Ordering::Relaxed);
+            let mine = mic_gate.as_mut().expect("mic gate");
+            let mut mic_segments = mine.push(&mic_chunk);
+            let mut sys_segments = Vec::new();
+            let mut sys_chunk = Vec::new();
+            if let (Some(gate), Some(sink)) = (sys_gate.as_mut(), sys_sink.as_ref()) {
+                sys_chunk = sink.take();
+                sys_segments = gate.push(&sys_chunk);
+            } else if let (Some(mic), Some(sys)) = (mic_rate_value, sys_rate) {
+                // Keep the recorder on the microphone clock while the
+                // system stream restarts.
+                let count = gap_silence_count(mic_chunk.len(), mic, sys);
+                sys_chunk = vec![0.0; count];
+            }
+            if stopping {
+                if let Some(segment) = mine.flush() {
+                    mic_segments.push(segment);
+                }
+                if let Some(segment) = sys_gate.as_mut().and_then(|gate| gate.flush())
+                {
+                    sys_segments.push(segment);
+                }
+            }
+            for segment in mic_segments {
+                enqueue(&work_tx, &pending, segment);
+            }
+            for segment in sys_segments {
+                enqueue(&work_tx, &pending, segment);
+            }
+            if let Some(recorder) = recorder.as_mut() {
+                if let Err(err) = recorder.push(&mic_chunk, &sys_chunk) {
+                    eprintln!("audio: {err:#}");
+                }
+            }
+        }
+        if stopping {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    if let Some(recorder) = recorder {
+        if let Err(err) = recorder.finish() {
+            eprintln!("audio: {err:#}");
+        }
+    }
+    done.store(true, Ordering::SeqCst);}
+
+fn run_system_capture(stop: Arc<AtomicBool>, events: Sender<SystemEvent>) {
+    let mut stream: Option<system::Stream> = None;
+    let mut retry_at = Instant::now();
+    let mut next_poll = Instant::now();
+    let mut last_error = String::new();
+    loop {
+        if stop.load(Ordering::SeqCst) {
+            if let Some(stream) = stream.take() {
+                stream.stop();
+            }
+            break;
+        }
+        if stream.is_none() {
+            if Instant::now() >= retry_at {
+                let sink = system::SampleSink::new();
+                match system::start(sink.clone()) {
+                    Ok(opened) => {
+                        if stop.load(Ordering::SeqCst) {
+                            opened.stop();
+                            break;
+                        }
+                        last_error.clear();
+                        let rate = opened.rate;
+                        stream = Some(opened);
+                        next_poll = Instant::now() + Duration::from_millis(250);
+                        if events.send(SystemEvent::Ready { sink, rate }).is_err() {
+                            if let Some(stream) = stream.take() {
+                                stream.stop();
+                            }
+                            break;
+                        }
+                    }
+                    Err(err) => {
+                        let message = format!("{err:#}");
+                        if message != last_error {
+                            eprintln!("system audio: {message}");
+                            last_error = message;
+                        }
+                        retry_at = Instant::now() + Duration::from_secs(1);
+                    }
+                }
+            }
+            thread::sleep(Duration::from_millis(50));
+            continue;
+        }
+        thread::sleep(Duration::from_millis(50));
+        if stop.load(Ordering::SeqCst) {
+            if let Some(stream) = stream.take() {
+                stream.stop();
+            }
+            break;
+        }
+        if Instant::now() >= next_poll {
+            next_poll = Instant::now() + Duration::from_millis(250);
+            let stale = stream.as_mut().is_some_and(|active| active.is_stale());
+            if stale {
+                if let Some(stream) = stream.take() {
+                    stream.stop();
+                }
+                retry_at = Instant::now();
+                if events.send(SystemEvent::Stopped).is_err() {
+                    break;
+                }
+            }
+        }
+    }
 }
 
 fn words(text: &str) -> Vec<String> {
@@ -658,6 +873,124 @@ mod tests {
             "Punto 1. El presupuesto del trimestre.",
             "Contratar a dos ingenieros"
         ));
+    }
+
+    #[test]
+    fn capture_loop_keeps_recording_across_system_restart() {
+        let path = std::env::temp_dir().join(format!("tenca-loop-{}.wav", std::process::id()));
+        let recorder = Recorder::create(&path).unwrap();
+        let mic_sink = Arc::new(Mutex::new(vec![0.0f32; 4800]));
+        let mic_rate = Arc::new(Mutex::new(Some(48_000)));
+        let (events_tx, events_rx) = mpsc::channel();
+        let (work_tx, work_rx) = mpsc::sync_channel::<Segment>(16);
+        let stop = Arc::new(AtomicBool::new(false));
+        let done = Arc::new(AtomicBool::new(false));
+        let level = Arc::new(AtomicU32::new(0));
+        let pending = Arc::new(AtomicUsize::new(0));
+        let first = crate::system::SampleSink::new();
+        first.extend(&vec![0.0f32; 4800]);
+        events_tx
+            .send(SystemEvent::Ready {
+                sink: first,
+                rate: 48_000,
+            })
+            .unwrap();
+        let ctx = CaptureLoop {
+            stop: stop.clone(),
+            level,
+            done: done.clone(),
+            pending,
+            mic_sink: mic_sink.clone(),
+            mic_rate: mic_rate.clone(),
+            sys_events: events_rx,
+            work_tx,
+            recorder: Some(recorder),
+            started: Instant::now(),
+        };
+        let handle = thread::spawn(move || run_capture_loop(ctx));
+        thread::sleep(Duration::from_millis(70));
+        events_tx.send(SystemEvent::Stopped).unwrap();
+        thread::sleep(Duration::from_millis(70));
+        let second = crate::system::SampleSink::new();
+        second.extend(&vec![0.0f32; 441]);
+        mic_sink.lock().unwrap().extend(vec![0.0f32; 480]);
+        events_tx
+            .send(SystemEvent::Ready {
+                sink: second,
+                rate: 44_100,
+            })
+            .unwrap();
+        thread::sleep(Duration::from_millis(70));
+        stop.store(true, Ordering::SeqCst);
+        handle.join().unwrap();
+        assert!(done.load(Ordering::SeqCst));
+        drop(work_rx);
+        let reader = hound::WavReader::open(&path).unwrap();
+        assert_eq!(reader.spec().sample_rate, 16_000);
+        let frames = reader.into_samples::<i16>().count();
+        assert!((frames as isize - 1760).abs() <= 4, "frames={frames}");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn gate_timestamps_follow_their_base() {
+        let samples = tone(15, 48_000);
+        let mut first = Gate::new_at(1, 48_000, 5.0);
+        let _ = first.push(&samples);
+        let first_segment = first.flush().expect("first segment");
+        assert!((first_segment.at - 5.0).abs() < 0.05, "at={}", first_segment.at);
+        let mut second = Gate::new_at(1, 48_000, 12.0);
+        let _ = second.push(&samples);
+        let second_segment = second.flush().expect("second segment");
+        assert!(
+            (second_segment.at - first_segment.at - 7.0).abs() < 0.01,
+            "first={} second={}",
+            first_segment.at,
+            second_segment.at
+        );
+    }
+
+    #[test]
+    fn gap_silence_matches_microphone_duration() {
+        assert_eq!(gap_silence_count(480, 48_000, 48_000), 480);
+        assert_eq!(gap_silence_count(480, 48_000, 44_100), 441);
+        assert_eq!(gap_silence_count(0, 48_000, 48_000), 0);
+    }
+
+    #[test]
+    fn recorder_stays_aligned_across_gap_and_rate_change() {
+        let path =
+            std::env::temp_dir().join(format!("tenca-record-gap-{}.wav", std::process::id()));
+        let mut recorder = Recorder::create(&path).unwrap();
+        recorder.set_rates(48_000, 48_000);
+        let mic = vec![0.5f32; 480];
+        let sys = vec![0.25f32; 480];
+        for _ in 0..10 {
+            recorder.push(&mic, &sys).unwrap();
+        }
+        let zeros = vec![0.0f32; gap_silence_count(mic.len(), 48_000, 48_000)];
+        for _ in 0..10 {
+            recorder.push(&mic, &zeros).unwrap();
+        }
+        recorder.set_sys_rate(44_100);
+        let sys_44 = vec![0.25f32; 441];
+        for _ in 0..10 {
+            recorder.push(&mic, &sys_44).unwrap();
+        }
+        recorder.finish().unwrap();
+
+        let reader = hound::WavReader::open(&path).unwrap();
+        assert_eq!(reader.spec().sample_rate, 16_000);
+        let samples: Vec<i16> = reader.into_samples::<i16>().map(|s| s.unwrap()).collect();
+        assert!(
+            (samples.len() as isize - 4800).abs() <= 2,
+            "unexpected length {}",
+            samples.len()
+        );
+        assert!((samples[0] - 12287).abs() <= 1);
+        assert!((samples[1600] - 8191).abs() <= 1);
+        assert!((samples[3200] - 12287).abs() <= 1);
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

@@ -14,11 +14,31 @@ const MONITOR: &str = "@DEFAULT_MONITOR@";
 pub struct Stream {
     child: Option<Child>,
     pub rate: u32,
+    sink: Option<String>,
 }
 
 impl Stream {
     pub fn stop(mut self) {
         self.teardown();
+    }
+
+    /// True when `parec` exited or the default output sink changed, since
+    /// `@DEFAULT_MONITOR@` was resolved when the process started.
+    pub fn is_stale(&mut self) -> bool {
+        if let Some(child) = self.child.as_mut() {
+            if let Ok(Some(_)) = child.try_wait() {
+                self.child = None;
+                return true;
+            }
+        }
+        if let Some(new) = default_sink() {
+            match self.sink.as_deref() {
+                Some(old) if old != new => return true,
+                None => self.sink = Some(new),
+                _ => {}
+            }
+        }
+        false
     }
 
     fn teardown(&mut self) {
@@ -55,7 +75,32 @@ fn parec_command() -> Command {
     command
 }
 
+fn default_sink() -> Option<String> {
+    let output = Command::new("pactl").arg("get-default-sink").output().ok()?;
+    if output.status.success() {
+        let name = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if !name.is_empty() {
+            return Some(name);
+        }
+    }
+    let output = Command::new("pactl").arg("info").output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("Default Sink:") {
+            let name = rest.trim();
+            if !name.is_empty() {
+                return Some(name.to_string());
+            }
+        }
+    }
+    None
+}
+
 fn spawn(sink: SampleSink) -> Result<Stream> {
+    let default_sink_name = default_sink();
     let mut child = parec_command()
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -90,6 +135,7 @@ fn spawn(sink: SampleSink) -> Result<Stream> {
     Ok(Stream {
         child: Some(child),
         rate: AUDIO_RATE,
+        sink: default_sink_name,
     })
 }
 

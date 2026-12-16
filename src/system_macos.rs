@@ -36,11 +36,22 @@ pub struct Stream {
     aggregate_id: AudioObjectID,
     proc: Option<IOProc>,
     pub rate: u32,
+    output_uid: String,
+    output_rate: u32,
 }
 
 impl Stream {
     pub fn stop(mut self) {
         self.teardown();
+    }
+
+    /// True when the default output device or its nominal sample rate moved
+    /// away from what this aggregate is attached to.
+    pub fn is_stale(&mut self) -> bool {
+        match current_output_signature() {
+            Ok((uid, rate)) => uid != self.output_uid || rate != self.output_rate,
+            Err(_) => true,
+        }
     }
 
     fn teardown(&mut self) {
@@ -274,14 +285,25 @@ fn mix_callback(sink: SampleSink) -> impl FnMut(&mut [AudioBuffer]) + Send + 'st
     }
 }
 
-pub fn start(sink: SampleSink) -> Result<Stream> {
+fn current_output_signature() -> Result<(String, u32)> {
     let system = AudioObject::<System>::default();
     let output = system
         .current_device(Scope::Output)
         .map_err(|err| anyhow!("no default output device: {err}"))?;
-    let output_uid: String = output
+    let uid: String = output
         .get_property(DEVICE_UID)
         .map_err(|err| anyhow!("could not read the output device UID: {err}"))?;
+    let rate = output
+        .get_property(DEVICE_NOMINAL_SAMPLE_RATE)
+        .ok()
+        .filter(|rate| rate.is_finite() && *rate > 0.0)
+        .map(|rate| rate.round() as u32)
+        .unwrap_or(AUDIO_RATE);
+    Ok((uid, rate))
+}
+
+pub fn start(sink: SampleSink) -> Result<Stream> {
+    let (output_uid, output_rate) = current_output_signature()?;
 
     let (tap_id, tap_uid) = create_tap()?;
     let aggregate_id = match create_aggregate(&tap_uid, &output_uid) {
@@ -325,6 +347,8 @@ pub fn start(sink: SampleSink) -> Result<Stream> {
         aggregate_id,
         proc: Some(proc),
         rate,
+        output_uid,
+        output_rate,
     })
 }
 
