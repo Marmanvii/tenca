@@ -26,8 +26,8 @@ if [ ! -f "$uv_dir/uv.exe" ]; then
     if command -v unzip >/dev/null 2>&1; then
         unzip -oq "$uv_dir/uv.zip" -d "$uv_dir"
     else
-        powershell -NoProfile -Command \
-            "Expand-Archive -Force -Path '$uv_dir/uv.zip' -DestinationPath '$uv_dir'"
+        # bsdtar reads zip files and understands the bash paths on the runner.
+        tar -xf "$uv_dir/uv.zip" -C "$uv_dir"
     fi
     rm -f "$uv_dir/uv.zip"
 fi
