@@ -26,8 +26,9 @@ if [ ! -f "$uv_dir/uv.exe" ]; then
     if command -v unzip >/dev/null 2>&1; then
         unzip -oq "$uv_dir/uv.zip" -d "$uv_dir"
     else
-        # bsdtar reads zip files and understands the bash paths on the runner.
-        tar -xf "$uv_dir/uv.zip" -C "$uv_dir"
+        # PowerShell needs native Windows paths, not the bash /c/... form.
+        powershell -NoProfile -Command \
+            "Expand-Archive -Force -Path '$(cygpath -w "$uv_dir/uv.zip")' -DestinationPath '$(cygpath -w "$uv_dir")'"
     fi
     rm -f "$uv_dir/uv.zip"
 fi
