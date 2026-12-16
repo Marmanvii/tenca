@@ -435,27 +435,29 @@ fn apply_windows_archive_to(
 #[cfg(target_os = "windows")]
 fn stage_windows_payload(archive: &Path, work: &Path) -> Result<PathBuf> {
     let extract = work.join("extract");
-    std::fs::create_dir_all(&extract).context("could not create update directory")?;
-    let status = Command::new("powershell.exe")
+    std::fs::create_dir_all(work).context("could not create update directory")?;
+    let output = Command::new("powershell.exe")
         .args([
             "-NoProfile",
             "-NonInteractive",
             "-ExecutionPolicy",
             "Bypass",
             "-Command",
-            "$ErrorActionPreference='Stop'; Expand-Archive -LiteralPath $env:TENCA_UPDATE_ARCHIVE -DestinationPath $env:TENCA_UPDATE_EXTRACT -Force",
+            "Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory($env:TENCA_UPDATE_ARCHIVE, $env:TENCA_UPDATE_EXTRACT)",
         ])
         .env("TENCA_UPDATE_ARCHIVE", archive)
         .env("TENCA_UPDATE_EXTRACT", &extract)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
+        .output()
         .context("PowerShell is required to unpack Windows updates")?;
-    anyhow::ensure!(
-        status.success(),
-        "could not unpack the Windows update archive"
-    );
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(anyhow!(
+            "could not unpack the Windows update archive: {}",
+            stderr.trim()
+        ));
+    }
     let binary = find_windows_update_binary(&extract)
         .ok_or_else(|| anyhow!("tenca.exe missing from the update archive"))?;
     binary
@@ -573,10 +575,12 @@ fn curl(url: &str) -> Result<Vec<u8>> {
     Ok(out.stdout)
 }
 
+#[cfg(not(target_os = "windows"))]
 fn quote(path: &Path) -> String {
     format!("'{}'", path.to_string_lossy().replace('\'', r"'\''"))
 }
 
+#[cfg(not(target_os = "windows"))]
 fn spawn(script: &str) -> Result<()> {
     Command::new("/bin/sh")
         .arg("-c")
