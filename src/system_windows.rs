@@ -9,18 +9,29 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use wasapi::{initialize_mta, DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat};
 
 pub struct Stream {
     stop: Arc<AtomicBool>,
     handle: Option<thread::JoinHandle<()>>,
     pub rate: u32,
+    stale: Arc<AtomicBool>,
 }
 
 impl Stream {
     pub fn stop(mut self) {
         self.teardown();
+    }
+
+    /// True when the capture thread exited or noticed a different default
+    /// render device or mix format rate.
+    pub fn is_stale(&mut self) -> bool {
+        self.stale.load(Ordering::SeqCst)
+            || self
+                .handle
+                .as_ref()
+                .is_some_and(|handle| handle.is_finished())
     }
 
     fn teardown(&mut self) {
@@ -87,9 +98,23 @@ fn samples_from(queue: &mut VecDeque<u8>, shape: &Shape, out: &mut Vec<f32>) {
     }
 }
 
+fn output_signature(enumerator: &DeviceEnumerator) -> Result<(String, u32)> {
+    let device = enumerator
+        .get_default_device(Direction::Render)
+        .context("no default output device")?;
+    let id = device
+        .get_id()
+        .or_else(|_| device.get_friendlyname())
+        .context("output device identifier unavailable")?;
+    let client = device.get_iaudioclient().context("output device unavailable")?;
+    let format = client.get_mixformat().context("output format unavailable")?;
+    Ok((id, format.get_samplespersec()))
+}
+
 fn open(
     sink: &SampleSink,
     stop: &Arc<AtomicBool>,
+    stale: &Arc<AtomicBool>,
     ready: &mpsc::Sender<Result<u32>>,
 ) -> Result<()> {
     initialize_mta().ok().context("COM initialisation failed")?;
@@ -97,6 +122,10 @@ fn open(
     let device = enumerator
         .get_default_device(Direction::Render)
         .context("no default output device")?;
+    let device_id = device
+        .get_id()
+        .or_else(|_| device.get_friendlyname())
+        .context("output device identifier unavailable")?;
     let mut client = device.get_iaudioclient().context("output device unavailable")?;
     let format = client.get_mixformat().context("output format unavailable")?;
     let rate = format.get_samplespersec();
@@ -116,10 +145,22 @@ fn open(
 
     let mut queue: VecDeque<u8> = VecDeque::with_capacity(1 << 15);
     let mut pending: Vec<f32> = Vec::with_capacity(4096);
+    let mut last_check = Instant::now();
     while !stop.load(Ordering::SeqCst) {
         let _ = event.wait_for_event(200);
         if stop.load(Ordering::SeqCst) {
             break;
+        }
+        if last_check.elapsed() >= Duration::from_millis(300) {
+            last_check = Instant::now();
+            let same_output = matches!(
+                output_signature(&enumerator),
+                Ok((id, current_rate)) if id == device_id && current_rate == rate
+            );
+            if !same_output {
+                stale.store(true, Ordering::SeqCst);
+                break;
+            }
         }
         if let Err(err) = capture.read_from_device_to_deque(&mut queue) {
             eprintln!("system audio: {err}");
@@ -135,8 +176,13 @@ fn open(
     Ok(())
 }
 
-fn capture_loop(sink: SampleSink, stop: Arc<AtomicBool>, ready: mpsc::Sender<Result<u32>>) {
-    if let Err(err) = open(&sink, &stop, &ready) {
+fn capture_loop(
+    sink: SampleSink,
+    stop: Arc<AtomicBool>,
+    stale: Arc<AtomicBool>,
+    ready: mpsc::Sender<Result<u32>>,
+) {
+    if let Err(err) = open(&sink, &stop, &stale, &ready) {
         eprintln!("system audio: {err:#}");
         let _ = ready.send(Err(err));
     }
@@ -144,17 +190,20 @@ fn capture_loop(sink: SampleSink, stop: Arc<AtomicBool>, ready: mpsc::Sender<Res
 
 pub fn start(sink: SampleSink) -> Result<Stream> {
     let stop = Arc::new(AtomicBool::new(false));
+    let stale = Arc::new(AtomicBool::new(false));
     let (ready_tx, ready_rx) = mpsc::channel();
     let thread_stop = stop.clone();
+    let thread_stale = stale.clone();
     let handle = thread::Builder::new()
         .name("system-audio".to_string())
-        .spawn(move || capture_loop(sink, thread_stop, ready_tx))
+        .spawn(move || capture_loop(sink, thread_stop, thread_stale, ready_tx))
         .context("could not start the capture thread")?;
     match ready_rx.recv_timeout(Duration::from_secs(5)) {
         Ok(Ok(rate)) => Ok(Stream {
             stop,
             handle: Some(handle),
             rate,
+            stale,
         }),
         Ok(Err(err)) => {
             stop.store(true, Ordering::SeqCst);
