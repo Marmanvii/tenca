@@ -199,6 +199,45 @@ impl RecordingControl {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn control_window_kind(_layer_shell: bool) -> WindowKind {
+    WindowKind::PopUp
+}
+
+#[cfg(target_os = "linux")]
+fn control_window_kind(layer_shell: bool) -> WindowKind {
+    if layer_shell {
+        let desktop = std::env::var("XDG_CURRENT_DESKTOP")
+            .unwrap_or_default()
+            .to_ascii_uppercase();
+        // KWin anchors a layer surface from the size of its initial request,
+        // while GPUI adds the 20px client shadow padding after configure. A
+        // 40px right margin keeps the grown surface flush with the screen edge.
+        let right_margin = if desktop.contains("KDE") {
+            px(40.)
+        } else {
+            px(0.)
+        };
+        WindowKind::LayerShell(gpui_kit::layer_shell::LayerShellOptions {
+            namespace: "tenca-control".to_string(),
+            layer: gpui_kit::layer_shell::Layer::Overlay,
+            anchor: gpui_kit::layer_shell::Anchor::TOP
+                | gpui_kit::layer_shell::Anchor::RIGHT,
+            exclusive_zone: Some(px(0.)),
+            exclusive_edge: None,
+            margin: Some((px(0.), right_margin, px(0.), px(0.))),
+            keyboard_interactivity: gpui_kit::layer_shell::KeyboardInteractivity::None,
+        })
+    } else {
+        WindowKind::Floating
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn control_window_kind(_layer_shell: bool) -> WindowKind {
+    WindowKind::Floating
+}
+
 impl Render for RecordingControl {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (elapsed, level) = {
@@ -286,23 +325,10 @@ impl Render for RecordingControl {
                     .on_click(cx.listener(|this, _, _, cx| this.stop(cx))),
             );
 
-        // On macOS the popup panel already has its own frame; elsewhere draw a
-        // rounded card on a transparent window so it does not look like a
-        // stray rectangle.
-        #[cfg(not(target_os = "macos"))]
-        {
-            div().size_full().child(
-                bar.rounded(px(14.))
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .overflow_hidden()
-                    .shadow_md(),
-            )
-        }
-        #[cfg(target_os = "macos")]
-        {
-            bar
-        }
+        // Root's window border supplies the rounded frame and shadow on Linux
+        // client-decorated windows; keep only the bar content here so it is
+        // not clipped or double-framed.
+        bar
     }
 }
 
@@ -364,7 +390,9 @@ struct Tenca {
     download_rates: HashMap<String, DownloadRate>,
     main_window: AnyWindowHandle,
     main_visible: bool,
+    main_active: bool,
     _visibility: Option<Subscription>,
+    _activation: Option<Subscription>,
     control_window: Option<AnyWindowHandle>,
     control_opening: bool,
 }
@@ -806,8 +834,10 @@ impl Tenca {
             audio_bar_bounds: Rc::new(Cell::new(Bounds::default())),
             download_rates: HashMap::new(),
             main_window: window.window_handle(),
-            main_visible: true,
+            main_visible: window.visibility().is_visible(),
+            main_active: window.is_window_active(),
             _visibility: None,
+            _activation: None,
             control_window: None,
             control_opening: false,
         };
@@ -1902,9 +1932,7 @@ impl Tenca {
         self.title_input = None;
         self.live = true;
         self.started = Some(Instant::now());
-        if !self.main_visible {
-            self.show_control_window(cx);
-        }
+        self.sync_control_window(cx);
         cx.notify();
         pump(lines, pump_handle, cx);
     }
@@ -2229,30 +2257,60 @@ impl Tenca {
             return;
         }
         self.main_visible = visible;
+        self.sync_control_window(cx);
+    }
+
+    fn sync_control_window(&mut self, cx: &mut Context<Self>) {
         let recording = self.handle.is_some() && self.finishing.is_none();
-        if visible {
-            self.close_control_window(cx);
-        } else if recording {
+        let show = recording && (!self.main_visible || !self.main_active);
+        if show {
             self.show_control_window(cx);
+        } else {
+            self.close_control_window(cx);
         }
     }
 
     fn show_control_window(&mut self, cx: &mut Context<Self>) {
+        self.show_control_window_kind(cx, true);
+    }
+
+    fn show_control_window_kind(&mut self, cx: &mut Context<Self>, allow_layer_shell: bool) {
         if self.control_window.is_some() || self.control_opening {
             return;
         }
         self.control_opening = true;
         let main = cx.entity();
         let main_window = self.main_window;
-        let window_size = size(px(440.), px(76.));
+        let use_layer_shell = cfg!(target_os = "linux")
+            && allow_layer_shell
+            && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|value| !value.is_empty());
+        let retry_fallback = use_layer_shell;
+        // gpui-component's Linux client-decoration frame reserves 20px on each
+        // side for its shadow. On xdg toplevels that padding is part of the
+        // requested window size; on layer-shell GPUI adds it after configure,
+        // so the initial request stays at the visible bar size.
+        let frame_inset = if cfg!(target_os = "linux") { 20. } else { 0. };
+        let window_size = if use_layer_shell {
+            size(px(440.), px(76.))
+        } else {
+            size(
+                px(440. + frame_inset * 2.),
+                px(76. + frame_inset * 2.),
+            )
+        };
+        let edge = if use_layer_shell {
+            px(0.)
+        } else {
+            px(20. - frame_inset)
+        };
         let bounds = cx
             .primary_display()
             .map(|display| {
                 let area = display.visible_bounds();
                 Bounds::new(
                     point(
-                        area.right() - window_size.width - px(20.),
-                        area.top() + px(20.),
+                        area.right() - window_size.width - edge,
+                        area.top() + edge,
                     ),
                     window_size,
                 )
@@ -2272,11 +2330,7 @@ impl Tenca {
             },
             focus: false,
             show: true,
-            kind: if cfg!(target_os = "macos") {
-                WindowKind::PopUp
-            } else {
-                WindowKind::Floating
-            },
+            kind: control_window_kind(use_layer_shell),
             is_movable: true,
             app_owns_titlebar_drag: true,
             is_resizable: false,
@@ -2291,7 +2345,7 @@ impl Tenca {
             window.set_native_titlebar_visibility(false);
             cx.new(|cx| RecordingControl::new(main, main_window, cx))
         });
-        cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
+        cx.spawn(move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let mut cx = cx.clone();
             async move {
                 let handle = match task.await {
@@ -2300,6 +2354,11 @@ impl Tenca {
                 };
                 let keep = this
                     .update(&mut cx, |this, cx| {
+                        if handle.is_none() && retry_fallback {
+                            this.control_opening = false;
+                            this.show_control_window_kind(cx, false);
+                            return false;
+                        }
                         this.control_opening = false;
                         let Some(handle) = handle else {
                             return false;
@@ -5378,6 +5437,14 @@ fn main() {
                     observer.update(cx, |this, cx| this.visibility_changed(!hidden, cx));
                 });
                 view.update(cx, |this, _| this._visibility = Some(visibility));
+                let activation = view.update(cx, |this, cx| {
+                    this.main_active = window.is_window_active();
+                    cx.observe_window_activation(window, |this, window, cx| {
+                        this.main_active = window.is_window_active();
+                        this.sync_control_window(cx);
+                    })
+                });
+                view.update(cx, |this, _| this._activation = Some(activation));
                 if std::env::var("TENCA_AUTOSTART").is_ok() {
                     view.update(cx, |this, cx| this.autostart(cx));
                 }
