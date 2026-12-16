@@ -1,5 +1,5 @@
 //! Version check and self-update against GitHub releases. Requests go through
-//! `curl`, available on macOS and Linux.
+//! `curl`, available on macOS, Linux and Windows 10+.
 
 use anyhow::{anyhow, Context, Result};
 use std::path::{Path, PathBuf};
@@ -8,6 +8,8 @@ use std::process::{Command, Stdio};
 const REPO: &str = "Marmanvii/tenca";
 #[allow(dead_code)]
 const MACOS_ASSET: &str = "Tenca-macos-arm64.zip";
+#[allow(dead_code)]
+const WINDOWS_ZIP_ASSET: &str = "Tenca-windows-x86_64.zip";
 #[cfg(target_os = "linux")]
 const LINUX_TARBALL_ASSET: &str = "Tenca-linux-x86_64.tar.gz";
 #[cfg(target_os = "linux")]
@@ -26,9 +28,14 @@ pub fn current() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
-/// Self-update supports macOS app bundles and Linux binaries or AppImages.
+/// Self-update supports macOS app bundles, Linux binaries or AppImages and
+/// Windows folders containing `tenca.exe`.
 pub fn supported() -> bool {
-    cfg!(any(target_os = "macos", target_os = "linux"))
+    cfg!(any(
+        target_os = "macos",
+        target_os = "linux",
+        target_os = "windows"
+    ))
 }
 
 fn target_asset() -> &'static str {
@@ -44,7 +51,11 @@ fn target_asset() -> &'static str {
             LINUX_TARBALL_ASSET
         }
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(target_os = "windows")]
+    {
+        WINDOWS_ZIP_ASSET
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         MACOS_ASSET
     }
@@ -59,10 +70,7 @@ fn appimage_path() -> Option<PathBuf> {
 
 /// `Some` only when the published tag is newer than the running build.
 pub fn check() -> Result<Option<Release>> {
-    anyhow::ensure!(
-        supported(),
-        "updates are only available in the macOS and Linux builds"
-    );
+    anyhow::ensure!(supported(), "updates are not available in this build");
     let json = latest_json()?;
     let Some(release) = release_from(&json, target_asset())? else {
         return Ok(None);
@@ -113,8 +121,7 @@ fn release_from(json: &serde_json::Value, asset_name: &str) -> Result<Option<Rel
         asset: asset_url(asset_name)
             .ok_or_else(|| anyhow!("{asset_name} missing from the release"))?,
         asset_name: asset_name.to_string(),
-        sums: asset_url("sha256sums.txt")
-            .ok_or_else(|| anyhow!("sha256sums.txt missing"))?,
+        sums: asset_url("sha256sums.txt").ok_or_else(|| anyhow!("sha256sums.txt missing"))?,
         page: json["html_url"].as_str().unwrap_or_default().to_string(),
         version,
     }))
@@ -130,36 +137,60 @@ fn expected_checksum(sums: &str, asset_name: &str) -> Result<String> {
 }
 
 fn sha256_file(path: &Path) -> Result<String> {
-    let candidates: &[(&str, &[&str])] = if cfg!(target_os = "macos") {
-        &[("shasum", &["-a", "256"]), ("sha256sum", &[])]
-    } else {
-        &[("sha256sum", &[]), ("shasum", &["-a", "256"])]
-    };
-    for (program, args) in candidates {
-        let Ok(output) = Command::new(program).args(*args).arg(path).output() else {
-            continue;
-        };
-        if !output.status.success() {
-            continue;
-        }
-        let hash = String::from_utf8_lossy(&output.stdout)
-            .split_whitespace()
-            .next()
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        if !hash.is_empty() {
-            return Ok(hash);
-        }
+    #[cfg(target_os = "windows")]
+    {
+        let output = Command::new("certutil")
+            .args(["-hashfile"])
+            .arg(path)
+            .arg("SHA256")
+            .output()
+            .context("certutil is required to verify updates")?;
+        anyhow::ensure!(
+            output.status.success(),
+            "certutil could not hash the update"
+        );
+        let text = String::from_utf8_lossy(&output.stdout);
+        return certutil_sha256(&text).ok_or_else(|| anyhow!("certutil returned no SHA-256 hash"));
     }
-    Err(anyhow!("sha256sum or shasum is required to verify updates"))
+    #[cfg(not(target_os = "windows"))]
+    {
+        let candidates: &[(&str, &[&str])] = if cfg!(target_os = "macos") {
+            &[("shasum", &["-a", "256"]), ("sha256sum", &[])]
+        } else {
+            &[("sha256sum", &[]), ("shasum", &["-a", "256"])]
+        };
+        for (program, args) in candidates {
+            let Ok(output) = Command::new(program).args(*args).arg(path).output() else {
+                continue;
+            };
+            if !output.status.success() {
+                continue;
+            }
+            let hash = String::from_utf8_lossy(&output.stdout)
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            if !hash.is_empty() {
+                return Ok(hash);
+            }
+        }
+        Err(anyhow!("sha256sum or shasum is required to verify updates"))
+    }
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn certutil_sha256(output: &str) -> Option<String> {
+    output.lines().find_map(|line| {
+        let compact: String = line.chars().filter(|ch| !ch.is_whitespace()).collect();
+        (compact.len() == 64 && compact.bytes().all(|byte| byte.is_ascii_hexdigit()))
+            .then(|| compact.to_ascii_lowercase())
+    })
 }
 
 /// Download the archive and check it against the release checksum list.
 pub fn download(release: &Release) -> Result<PathBuf> {
-    anyhow::ensure!(
-        supported(),
-        "updates are only available in the macOS and Linux builds"
-    );
+    anyhow::ensure!(supported(), "updates are not available in this build");
     let asset_name = checked_asset_name(&release.asset_name)?;
     let dir = std::env::temp_dir().join(format!("tenca-update-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -176,10 +207,7 @@ pub fn download(release: &Release) -> Result<PathBuf> {
 
 /// Replace the installed copy and reopen it once this process is gone.
 pub fn apply(archive: &Path) -> Result<()> {
-    anyhow::ensure!(
-        supported(),
-        "updates are only available in the macOS and Linux builds"
-    );
+    anyhow::ensure!(supported(), "updates are not available in this build");
     #[cfg(target_os = "macos")]
     {
         let bundle =
@@ -190,12 +218,14 @@ pub fn apply(archive: &Path) -> Result<()> {
     {
         apply_linux(archive)
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(target_os = "windows")]
+    {
+        apply_windows(archive)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         let _ = archive;
-        Err(anyhow!(
-            "updates are only available in the macOS and Linux builds"
-        ))
+        Err(anyhow!("updates are not available in this build"))
     }
 }
 
@@ -228,8 +258,7 @@ fn apply_linux(archive: &Path) -> Result<()> {
             .ok_or_else(|| anyhow!("cannot replace the AppImage because APPIMAGE is not set"))?;
         stage_and_replace(archive, &appimage, true)
     } else if name == LINUX_TARBALL_ASSET {
-        let exe =
-            std::env::current_exe().context("could not locate the running Tenca binary")?;
+        let exe = std::env::current_exe().context("could not locate the running Tenca binary")?;
         apply_binary_archive(archive, &exe)
     } else {
         Err(anyhow!("unexpected Linux update asset: {name}"))
@@ -310,11 +339,7 @@ fn stage_and_replace(source: &Path, target: &Path, relaunch: bool) -> Result<()>
         let _ = std::fs::remove_file(&staged);
         return Err(anyhow!("could not mark the update executable: {err}"));
     }
-    let mut script = format!(
-        "sleep 1; mv -f {} {}",
-        quote(&staged),
-        quote(&target)
-    );
+    let mut script = format!("sleep 1; mv -f {} {}", quote(&staged), quote(&target));
     if relaunch {
         script.push_str(&format!("; exec {}", quote(&target)));
     }
@@ -331,6 +356,204 @@ fn set_executable(path: &Path) -> std::io::Result<()> {
     let mut permissions = std::fs::metadata(path)?.permissions();
     permissions.set_mode(0o755);
     std::fs::set_permissions(path, permissions)
+}
+
+#[cfg(target_os = "windows")]
+fn apply_windows(archive: &Path) -> Result<()> {
+    let name = archive
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    anyhow::ensure!(
+        name == WINDOWS_ZIP_ASSET,
+        "unexpected Windows update asset: {name}"
+    );
+    let exe = std::env::current_exe().context("could not locate the running Tenca binary")?;
+    let install = exe
+        .parent()
+        .ok_or_else(|| anyhow!("{} has no parent directory", exe.display()))?;
+    let probe = install.join(format!(".tenca-update-probe-{}", std::process::id()));
+    std::fs::write(&probe, b"").map_err(|err| {
+        anyhow!(
+            "could not write to {}: {err}. Move Tenca to a folder you own or run it with permission to update.",
+            install.display()
+        )
+    })?;
+    let _ = std::fs::remove_file(&probe);
+    apply_windows_archive_to(archive, install, &exe, std::process::id(), true).map(|_| ())
+}
+
+#[cfg(target_os = "windows")]
+fn apply_windows_archive_to(
+    archive: &Path,
+    install: &Path,
+    exe: &Path,
+    wait_pid: u32,
+    relaunch: bool,
+) -> Result<PathBuf> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT_UPDATE: AtomicU64 = AtomicU64::new(0);
+    let serial = NEXT_UPDATE.fetch_add(1, Ordering::Relaxed);
+    let work = std::env::temp_dir().join(format!(
+        "tenca-update-{}-{}-windows",
+        std::process::id(),
+        serial
+    ));
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).context("could not create update directory")?;
+    let result = (|| -> Result<PathBuf> {
+        let payload = stage_windows_payload(archive, &work)?;
+        let log = crate::platform::support_dir().join("update.log");
+        let script_path = work.join("update.ps1");
+        let script = windows_update_script(&payload, install, exe, &work, wait_pid, relaunch, &log);
+        std::fs::write(&script_path, format!("\u{feff}{script}"))
+            .context("could not write update script")?;
+        Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-WindowStyle",
+                "Hidden",
+                "-File",
+            ])
+            .arg(&script_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .context("could not start the Windows update helper")?;
+        Ok(script_path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(&work);
+    }
+    result
+}
+
+#[cfg(target_os = "windows")]
+fn stage_windows_payload(archive: &Path, work: &Path) -> Result<PathBuf> {
+    let extract = work.join("extract");
+    std::fs::create_dir_all(&extract).context("could not create update directory")?;
+    let status = Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            "$ErrorActionPreference='Stop'; Expand-Archive -LiteralPath $env:TENCA_UPDATE_ARCHIVE -DestinationPath $env:TENCA_UPDATE_EXTRACT -Force",
+        ])
+        .env("TENCA_UPDATE_ARCHIVE", archive)
+        .env("TENCA_UPDATE_EXTRACT", &extract)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .context("PowerShell is required to unpack Windows updates")?;
+    anyhow::ensure!(
+        status.success(),
+        "could not unpack the Windows update archive"
+    );
+    let binary = find_windows_update_binary(&extract)
+        .ok_or_else(|| anyhow!("tenca.exe missing from the update archive"))?;
+    binary
+        .parent()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| anyhow!("update payload has no directory"))
+}
+
+#[cfg(target_os = "windows")]
+fn find_windows_update_binary(root: &Path) -> Option<PathBuf> {
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let entries = std::fs::read_dir(&dir).ok()?;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.eq_ignore_ascii_case("tenca.exe"))
+            {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn quote_powershell(path: &Path) -> String {
+    format!("'{}'", path.to_string_lossy().replace('\'', "''"))
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn windows_update_script(
+    payload: &Path,
+    install: &Path,
+    exe: &Path,
+    work: &Path,
+    wait_pid: u32,
+    relaunch: bool,
+    log: &Path,
+) -> String {
+    let relaunch = if relaunch { "$true" } else { "$false" };
+    format!(
+        r#"$ErrorActionPreference = 'Stop'
+$payload = {payload}
+$target = {target}
+$exe = {exe}
+$work = {work}
+$log = {log}
+$waitPid = {wait_pid}
+$relaunch = {relaunch}
+if ($waitPid -gt 0) {{
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((Get-Process -Id $waitPid -ErrorAction SilentlyContinue) -and ((Get-Date) -lt $deadline)) {{
+        Start-Sleep -Milliseconds 200
+    }}
+}}
+try {{
+    $deadline = (Get-Date).AddSeconds(30)
+    while ($true) {{
+        try {{
+            foreach ($item in Get-ChildItem -LiteralPath $payload -File -Force) {{
+                Copy-Item -LiteralPath $item.FullName -Destination $target -Force
+            }}
+            break
+        }} catch {{
+            if ((Get-Date) -ge $deadline) {{ throw }}
+            Start-Sleep -Milliseconds 250
+        }}
+    }}
+    if ($relaunch) {{
+        Start-Process -FilePath $exe -WorkingDirectory $target
+    }}
+}} catch {{
+    try {{
+        $dir = Split-Path -Parent $log
+        if (!(Test-Path -LiteralPath $dir)) {{ New-Item -ItemType Directory -Path $dir -Force | Out-Null }}
+        Add-Content -LiteralPath $log -Value ("Windows update failed: " + $_.Exception.Message)
+    }} catch {{}}
+    if ($relaunch) {{
+        try {{
+            if (Test-Path -LiteralPath $exe) {{
+                Start-Process -FilePath $exe -WorkingDirectory $target
+            }}
+        }} catch {{}}
+    }}
+}}
+Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+"#,
+        payload = quote_powershell(payload),
+        target = quote_powershell(install),
+        exe = quote_powershell(exe),
+        work = quote_powershell(work),
+        log = quote_powershell(log),
+    )
 }
 
 fn curl(url: &str) -> Result<Vec<u8>> {
@@ -464,6 +687,61 @@ mod tests {
     }
 
     #[test]
+    fn release_picks_the_windows_asset() {
+        let json: serde_json::Value = serde_json::from_str(
+            r#"{
+                "tag_name": "v0.8.0",
+                "html_url": "https://github.com/Marmanvii/tenca/releases/tag/v0.8.0",
+                "assets": [
+                    {"name": "sha256sums.txt", "browser_download_url": "https://example.test/sums"},
+                    {"name": "Tenca-windows-x86_64.zip", "browser_download_url": "https://example.test/win"}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let release = release_from(&json, WINDOWS_ZIP_ASSET).unwrap().unwrap();
+        assert_eq!(release.version, "0.8.0");
+        assert_eq!(release.asset, "https://example.test/win");
+        assert_eq!(release.asset_name, "Tenca-windows-x86_64.zip");
+        assert_eq!(release.sums, "https://example.test/sums");
+    }
+
+    #[test]
+    fn windows_update_script_quotes_paths_and_waits() {
+        let script = windows_update_script(
+            Path::new(r"C:\tmp\payload"),
+            Path::new(r"C:\Users\A B\Tenca's app"),
+            Path::new(r"C:\Users\A B\Tenca's app\tenca.exe"),
+            Path::new(r"C:\tmp\work"),
+            4242,
+            true,
+            Path::new(r"C:\log\update.log"),
+        );
+        assert!(script.contains("$target = 'C:\\Users\\A B\\Tenca''s app'"));
+        assert!(script.contains("$waitPid = 4242"));
+        assert!(script.contains("$relaunch = $true"));
+        assert!(script.contains("Get-Process -Id $waitPid"));
+        assert!(
+            script.contains("Copy-Item -LiteralPath $item.FullName -Destination $target -Force")
+        );
+        assert!(script.contains("Start-Process -FilePath $exe -WorkingDirectory $target"));
+    }
+
+    #[test]
+    fn certutil_output_is_parsed() {
+        let spaced = "SHA256 hash of file C:\\tmp\\update.zip:\r\n\
+            9f 86 d0 81 88 4c 7d 65 9a 2f ea a0 c5 5a d0 15 a3 bf 4f 1b 2b 0b 82 2c d1 5d 6c 15 b0 f0 0a 08\r\n\
+            CertUtil: -hashfile command completed successfully.\r\n";
+        let expected = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+        assert_eq!(certutil_sha256(spaced).as_deref(), Some(expected));
+        assert_eq!(
+            certutil_sha256(&format!("SHA256 hash of file x:\r\n{expected}\r\n")).as_deref(),
+            Some(expected)
+        );
+        assert_eq!(certutil_sha256("no hash here"), None);
+    }
+
+    #[test]
     fn asset_names_cannot_escape_the_update_directory() {
         assert!(checked_asset_name("Tenca-linux-x86_64.tar.gz").is_ok());
         assert!(checked_asset_name("../tenca").is_err());
@@ -533,6 +811,86 @@ mod tests {
             b"new appimage"
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    #[cfg(target_os = "windows")]
+    fn the_windows_zip_swap_replaces_binaries() {
+        let root = std::env::temp_dir().join(format!("tenca-win-swap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let package = root.join("package/Tenca");
+        std::fs::create_dir_all(&package).unwrap();
+        std::fs::write(package.join("tenca.exe"), b"new tenca").unwrap();
+        std::fs::write(package.join("uv.exe"), b"new uv").unwrap();
+        let archive = root.join(WINDOWS_ZIP_ASSET);
+        let status = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                "Compress-Archive -LiteralPath $env:TENCA_ZIP_SRC -DestinationPath $env:TENCA_ZIP_DST -Force",
+            ])
+            .env("TENCA_ZIP_SRC", &package)
+            .env("TENCA_ZIP_DST", &archive)
+            .status()
+            .expect("PowerShell should create the test zip");
+        assert!(status.success());
+
+        let target = root.join("Tenca's app");
+        std::fs::create_dir_all(&target).unwrap();
+        let exe = target.join("tenca.exe");
+        std::fs::write(&exe, b"old tenca").unwrap();
+        std::fs::write(target.join("uv.exe"), b"old uv").unwrap();
+        std::fs::write(target.join("keep.txt"), b"user file").unwrap();
+
+        let mut holding = Command::new("cmd")
+            .args(["/C", "ping", "-n", "3", "127.0.0.1"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("a helper process");
+        let wait_pid = holding.id();
+
+        apply_windows_archive_to(&archive, &target, &exe, wait_pid, false)
+            .expect("the update helper should start");
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        assert_eq!(
+            std::fs::read(&exe).unwrap(),
+            b"old tenca",
+            "the update should wait for the running process to exit"
+        );
+        let _ = holding.wait();
+        for _ in 0..200 {
+            if std::fs::read(&exe).ok().as_deref() == Some(b"new tenca".as_slice()) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert_eq!(std::fs::read(&exe).unwrap(), b"new tenca");
+        assert_eq!(std::fs::read(target.join("uv.exe")).unwrap(), b"new uv");
+        assert_eq!(
+            std::fs::read(target.join("keep.txt")).unwrap(),
+            b"user file"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    #[cfg(target_os = "windows")]
+    #[ignore = "talks to GitHub"]
+    fn the_published_windows_zip_downloads_and_matches_its_checksum() {
+        let json = latest_json().expect("release json");
+        let release = release_from(&json, WINDOWS_ZIP_ASSET)
+            .expect("parse")
+            .expect("a release");
+        let archive = download(&release).expect("download");
+        let head = std::fs::read(&archive).expect("read");
+        assert!(head.starts_with(b"PK"));
+        let _ = std::fs::remove_dir_all(archive.parent().unwrap());
     }
 
     #[test]

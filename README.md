@@ -39,7 +39,7 @@ and keeps the transcript on disk.
 | Live transcript (VAD windows) | works, one line per utterance |
 | First run | permission screen with microphone and system audio status |
 | Single instance | a second launch focuses the running window on macOS and Windows |
-| Updates | macOS and Linux: in-app check, checksum-verified download, bundle or binary/AppImage swap and restart |
+| Updates | macOS, Linux and Windows: in-app check, checksum-verified download, bundle, binary/AppImage or zip swap and restart |
 | Uninstall | removes the app and settings, optional meeting deletion |
 | Distribution | macOS `.app`, `install.sh`, Homebrew cask; Linux tarball/`install.sh`/AppImage; Windows zip; CI release and optional notarization |
 
@@ -77,7 +77,11 @@ download fetches the GGUF files, and the first meeting with it downloads the
 llama.cpp build next to the engine: CUDA 13.5 with driver 580 or newer, CUDA
 12.4 with 551 or newer, otherwise the CPU build. `TENCA_LLAMA_VARIANT=cpu` or
 `cuda-13.5` forces one. Word timings are interpolated for that model because the
-GGUF conversion has no alignment heads.
+GGUF conversion has no alignment heads. The About card supports in-app updates
+on Windows: it downloads the release zip, verifies its SHA-256 from
+`sha256sums.txt`, replaces the files next to the running `tenca.exe` after exit
+and relaunches. Keep Tenca in a writable folder; a Program Files install needs
+elevated permissions to update in place.
 
 ### Linux
 
