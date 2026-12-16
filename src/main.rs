@@ -186,6 +186,7 @@ impl RecordingControl {
     }
 
     fn open_main(&mut self, cx: &mut Context<Self>) {
+        platform::restore_minimized();
         let main = self.main.clone();
         let _ = self.main_window.update(cx, |_, window, cx| {
             let _ = main.update(cx, |tenca, cx| {
@@ -209,7 +210,7 @@ impl Render for RecordingControl {
                 main.level,
             )
         };
-        div()
+        let bar = div()
             .size_full()
             .h_flex()
             .items_center()
@@ -283,7 +284,25 @@ impl Render for RecordingControl {
                     .label("Stop")
                     .tooltip("Stop recording")
                     .on_click(cx.listener(|this, _, _, cx| this.stop(cx))),
+            );
+
+        // On macOS the popup panel already has its own frame; elsewhere draw a
+        // rounded card on a transparent window so it does not look like a
+        // stray rectangle.
+        #[cfg(not(target_os = "macos"))]
+        {
+            div().size_full().child(
+                bar.rounded(px(14.))
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .overflow_hidden()
+                    .shadow_md(),
             )
+        }
+        #[cfg(target_os = "macos")]
+        {
+            bar
+        }
     }
 }
 
@@ -344,6 +363,8 @@ struct Tenca {
     audio_bar_bounds: Rc<Cell<Bounds<Pixels>>>,
     download_rates: HashMap<String, DownloadRate>,
     main_window: AnyWindowHandle,
+    main_visible: bool,
+    _visibility: Option<Subscription>,
     control_window: Option<AnyWindowHandle>,
     control_opening: bool,
 }
@@ -785,6 +806,8 @@ impl Tenca {
             audio_bar_bounds: Rc::new(Cell::new(Bounds::default())),
             download_rates: HashMap::new(),
             main_window: window.window_handle(),
+            main_visible: true,
+            _visibility: None,
             control_window: None,
             control_opening: false,
         };
@@ -1879,7 +1902,9 @@ impl Tenca {
         self.title_input = None;
         self.live = true;
         self.started = Some(Instant::now());
-        self.show_control_window(cx);
+        if !self.main_visible {
+            self.show_control_window(cx);
+        }
         cx.notify();
         pump(lines, pump_handle, cx);
     }
@@ -2199,6 +2224,19 @@ impl Tenca {
         .detach();
     }
 
+    fn visibility_changed(&mut self, visible: bool, cx: &mut Context<Self>) {
+        if self.main_visible == visible {
+            return;
+        }
+        self.main_visible = visible;
+        let recording = self.handle.is_some() && self.finishing.is_none();
+        if visible {
+            self.close_control_window(cx);
+        } else if recording {
+            self.show_control_window(cx);
+        }
+    }
+
     fn show_control_window(&mut self, cx: &mut Context<Self>) {
         if self.control_window.is_some() || self.control_opening {
             return;
@@ -2227,6 +2265,11 @@ impl Tenca {
                 appears_transparent: true,
                 traffic_light_position: None,
             }),
+            window_background: if cfg!(target_os = "macos") {
+                WindowBackgroundAppearance::Opaque
+            } else {
+                WindowBackgroundAppearance::Transparent
+            },
             focus: false,
             show: true,
             kind: if cfg!(target_os = "macos") {
@@ -5324,6 +5367,17 @@ fn main() {
             };
             gpui_kit::open_window(options, cx, |window, cx| {
                 let view = cx.new(|cx| Tenca::new(window, cx));
+                let observer = view.clone();
+                let visibility = window.observe_window_visibility(move |visibility, _window, cx| {
+                    let mut hidden = !visibility.is_visible();
+                    // macOS also reports a covered window as hidden; only a
+                    // minimized window counts there.
+                    if cfg!(target_os = "macos") {
+                        hidden = hidden && platform::minimized();
+                    }
+                    observer.update(cx, |this, cx| this.visibility_changed(!hidden, cx));
+                });
+                view.update(cx, |this, _| this._visibility = Some(visibility));
                 if std::env::var("TENCA_AUTOSTART").is_ok() {
                     view.update(cx, |this, cx| this.autostart(cx));
                 }
