@@ -1525,6 +1525,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn llama_models_only_exist_on_windows() {
+        let cohere = "ggml-org/cohere-transcribe-2.0-GGUF";
+        if cfg!(target_os = "windows") {
+            assert!(is_llama_model(cohere));
+            assert_eq!(llama_files(cohere).unwrap().len(), 2);
+        } else {
+            assert!(!is_llama_model(cohere));
+        }
+    }
+
+    #[test]
     fn loopback_ports_are_detected() {
         assert_eq!(local_endpoint_port("http://127.0.0.1:8477/v1"), Some(8477));
         assert_eq!(local_endpoint_port("http://localhost:8477/v1"), Some(8477));
