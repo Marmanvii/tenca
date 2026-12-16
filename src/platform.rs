@@ -38,6 +38,73 @@ pub fn support_dir() -> PathBuf {
     }
 }
 
+/// Brings minimized windows back (macOS). Other platforms restore through
+/// their window manager when the window is activated.
+#[cfg(target_os = "macos")]
+pub fn restore_minimized() {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        if app.is_null() {
+            return;
+        }
+        let windows: *mut AnyObject = msg_send![app, windows];
+        if windows.is_null() {
+            return;
+        }
+        let count: usize = msg_send![windows, count];
+        for index in 0..count {
+            let window: *mut AnyObject = msg_send![windows, objectAtIndex: index];
+            if window.is_null() {
+                continue;
+            }
+            let minimized: bool = msg_send![window, isMiniaturized];
+            if minimized {
+                let _: () = msg_send![window, deminiaturize: std::ptr::null_mut::<AnyObject>()];
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn restore_minimized() {}
+
+/// Whether any of the app's windows is minimized. macOS reports a fully
+/// covered window as hidden too, so the control window keys off this instead.
+#[cfg(target_os = "macos")]
+pub fn minimized() -> bool {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        if app.is_null() {
+            return false;
+        }
+        let windows: *mut AnyObject = msg_send![app, windows];
+        if windows.is_null() {
+            return false;
+        }
+        let count: usize = msg_send![windows, count];
+        for index in 0..count {
+            let window: *mut AnyObject = msg_send![windows, objectAtIndex: index];
+            if window.is_null() {
+                continue;
+            }
+            let iconified: bool = msg_send![window, isMiniaturized];
+            if iconified {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn minimized() -> bool {
+    false
+}
+
 pub fn documents_dir() -> PathBuf {
     home().join("Documents/Tenca")
 }
