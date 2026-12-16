@@ -31,7 +31,7 @@ and keeps the transcript on disk.
 | Live notes | notes pane during recording, stamped with the elapsed time |
 | Transcript filter | All, You and Them on the saved transcript, with counts |
 | Background recording | banner and Live dot while recording on another view |
-| Recording control | compact always-on-top floating bar while recording with timer, microphone meter, Open and Stop |
+| Recording control | compact floating bar with timer, microphone meter, Open and Stop; appears only while the main window is minimized |
 | Summaries | OpenAI-compatible chat model, OpenRouter and Ollama presets, auto or on demand, includes transcript and notes (including notes-only meetings) |
 | Shortcuts | Cmd on macOS, Ctrl on Linux and Windows: N new, . stop or cancel finishing, 1 Meetings, 2 Live, , Settings, B sidebar |
 | Live transcript (VAD windows) | works, one line per utterance |
