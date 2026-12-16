@@ -162,12 +162,17 @@ struct RecordingControl {
     main: Entity<Tenca>,
     main_window: AnyWindowHandle,
     _observe: Subscription,
+    overlay: bool,
+    bar_pos: Point<Pixels>,
+    drag: Option<(Point<Pixels>, Point<Pixels>)>,
 }
 
 impl RecordingControl {
     fn new(
         main: Entity<Tenca>,
         main_window: AnyWindowHandle,
+        overlay: bool,
+        bar_pos: Point<Pixels>,
         cx: &mut Context<Self>,
     ) -> Self {
         let observe = cx.observe(&main, |_, _, cx| cx.notify());
@@ -175,7 +180,62 @@ impl RecordingControl {
             main,
             main_window,
             _observe: observe,
+            overlay,
+            bar_pos,
+            drag: None,
         }
+    }
+
+    fn clamp_bar_position(pos: Point<Pixels>, area: gpui_kit::Size<Pixels>) -> Point<Pixels> {
+        let max_x = (area.width - px(440.)).max(px(0.));
+        let max_y = (area.height - px(76.)).max(px(0.));
+        point(
+            pos.x.max(px(0.)).min(max_x),
+            pos.y.max(px(0.)).min(max_y),
+        )
+    }
+
+    fn start_drag(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.overlay {
+            window.start_window_move();
+            return;
+        }
+        self.drag = Some((event.position, self.bar_pos));
+        // Accept pointer motion anywhere on the transparent overlay while dragging.
+        window.set_input_region(None);
+        cx.notify();
+    }
+
+    fn drag_move(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((origin, start_pos)) = self.drag else {
+            return;
+        };
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.finish_drag(window, cx);
+            return;
+        }
+        let desired = point(
+            start_pos.x + (event.position.x - origin.x),
+            start_pos.y + (event.position.y - origin.y),
+        );
+        let pos = Self::clamp_bar_position(desired, window.viewport_size());
+        if pos != self.bar_pos {
+            self.bar_pos = pos;
+            cx.notify();
+        }
+    }
+
+    fn finish_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.drag.take().is_none() {
+            return;
+        }
+        if self.overlay {
+            let rect = Bounds::new(self.bar_pos, size(px(440.), px(76.)));
+            window.set_input_region(Some(&[rect]));
+            let pos = self.bar_pos;
+            self.main.update(cx, |tenca, _| tenca.control_pos = Some(pos));
+        }
+        cx.notify();
     }
 
     fn stop(&mut self, cx: &mut Context<Self>) {
@@ -207,25 +267,13 @@ fn control_window_kind(_layer_shell: bool) -> WindowKind {
 #[cfg(target_os = "linux")]
 fn control_window_kind(layer_shell: bool) -> WindowKind {
     if layer_shell {
-        let desktop = std::env::var("XDG_CURRENT_DESKTOP")
-            .unwrap_or_default()
-            .to_ascii_uppercase();
-        // KWin anchors a layer surface from the size of its initial request,
-        // while GPUI adds the 20px client shadow padding after configure. A
-        // 40px right margin keeps the grown surface flush with the screen edge.
-        let right_margin = if desktop.contains("KDE") {
-            px(40.)
-        } else {
-            px(0.)
-        };
         WindowKind::LayerShell(gpui_kit::layer_shell::LayerShellOptions {
             namespace: "tenca-control".to_string(),
             layer: gpui_kit::layer_shell::Layer::Overlay,
-            anchor: gpui_kit::layer_shell::Anchor::TOP
-                | gpui_kit::layer_shell::Anchor::RIGHT,
+            anchor: gpui_kit::layer_shell::Anchor::TOP | gpui_kit::layer_shell::Anchor::LEFT,
             exclusive_zone: Some(px(0.)),
             exclusive_edge: None,
-            margin: Some((px(0.), right_margin, px(0.), px(0.))),
+            margin: Some((px(0.), px(0.), px(0.), px(0.))),
             keyboard_interactivity: gpui_kit::layer_shell::KeyboardInteractivity::None,
         })
     } else {
@@ -261,9 +309,12 @@ impl Render for RecordingControl {
                     .id("control-drag")
                     .flex_shrink_0()
                     .cursor_move()
-                    .on_mouse_down(MouseButton::Left, |_, window, _| {
-                        window.start_window_move();
-                    })
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                            this.start_drag(event, window, cx)
+                        }),
+                    )
                     .child(
                         Icon::new(IconName::GripVertical)
                             .text_color(cx.theme().muted_foreground),
@@ -326,9 +377,40 @@ impl Render for RecordingControl {
             );
 
         // Root's window border supplies the rounded frame and shadow on Linux
-        // client-decorated windows; keep only the bar content here so it is
-        // not clipped or double-framed.
-        bar
+        // client-decorated windows; the Wayland layer-shell overlay is rootless,
+        // so it draws its own movable card instead so it is not clipped or
+        // double-framed.
+        if self.overlay {
+            let pos = Self::clamp_bar_position(self.bar_pos, window.viewport_size());
+            div()
+                .id("control-overlay")
+                .relative()
+                .size_full()
+                .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                    this.drag_move(event, window, cx)
+                }))
+                .capture_any_mouse_up(cx.listener(|this, _: &MouseUpEvent, window, cx| {
+                    this.finish_drag(window, cx)
+                }))
+                .child(
+                    div()
+                        .absolute()
+                        .left(pos.x)
+                        .top(pos.y)
+                        .w(px(440.))
+                        .h(px(76.))
+                        .child(
+                            bar.rounded(px(14.))
+                                .border_1()
+                                .border_color(cx.theme().border)
+                                .overflow_hidden()
+                                .shadow_md(),
+                        ),
+                )
+                .into_any_element()
+        } else {
+            bar.into_any_element()
+        }
     }
 }
 
@@ -395,6 +477,7 @@ struct Tenca {
     _activation: Option<Subscription>,
     control_window: Option<AnyWindowHandle>,
     control_opening: bool,
+    control_pos: Option<Point<Pixels>>,
 }
 
 fn clock(seconds: f64) -> String {
@@ -840,6 +923,7 @@ impl Tenca {
             _activation: None,
             control_window: None,
             control_opening: false,
+            control_pos: None,
         };
         if !this.config.onboarded {
             this.route = Route::Welcome;
@@ -2285,44 +2369,65 @@ impl Tenca {
             && allow_layer_shell
             && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|value| !value.is_empty());
         let retry_fallback = use_layer_shell;
+        let display = cx
+            .primary_display()
+            .or_else(|| cx.displays().into_iter().next());
+        let screen_size = display
+            .as_ref()
+            .map(|display| display.bounds().size)
+            .unwrap_or_else(|| size(px(1280.), px(800.)));
+        let initial_pos = RecordingControl::clamp_bar_position(
+            self.control_pos.unwrap_or_else(|| {
+                point(
+                    (screen_size.width - px(440.) - px(20.)).max(px(0.)),
+                    px(20.),
+                )
+            }),
+            screen_size,
+        );
         // gpui-component's Linux client-decoration frame reserves 20px on each
-        // side for its shadow. On xdg toplevels that padding is part of the
-        // requested window size; on layer-shell GPUI adds it after configure,
-        // so the initial request stays at the visible bar size.
+        // side for its shadow. Non-layer floating windows still use the Root
+        // wrapper, so include that padding in their outer size. The Wayland
+        // layer-shell overlay is rootless, fills the output, and positions the
+        // bar itself so it can be dragged inside the transparent surface.
         let frame_inset = if cfg!(target_os = "linux") { 20. } else { 0. };
         let window_size = if use_layer_shell {
-            size(px(440.), px(76.))
+            screen_size
         } else {
             size(
                 px(440. + frame_inset * 2.),
                 px(76. + frame_inset * 2.),
             )
         };
-        let edge = if use_layer_shell {
-            px(0.)
+        let bounds = if use_layer_shell {
+            Bounds::new(point(px(0.), px(0.)), screen_size)
         } else {
-            px(20. - frame_inset)
+            let edge = px(20. - frame_inset);
+            display
+                .as_ref()
+                .map(|display| {
+                    let area = display.visible_bounds();
+                    Bounds::new(
+                        point(
+                            area.right() - window_size.width - edge,
+                            area.top() + edge,
+                        ),
+                        window_size,
+                    )
+                })
+                .unwrap_or_else(|| Bounds::centered(None, window_size, cx))
         };
-        let bounds = cx
-            .primary_display()
-            .map(|display| {
-                let area = display.visible_bounds();
-                Bounds::new(
-                    point(
-                        area.right() - window_size.width - edge,
-                        area.top() + edge,
-                    ),
-                    window_size,
-                )
-            })
-            .unwrap_or_else(|| Bounds::centered(None, window_size, cx));
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitlebarOptions {
-                title: Some("Tenca recording".into()),
-                appears_transparent: true,
-                traffic_light_position: None,
-            }),
+            titlebar: if use_layer_shell {
+                None
+            } else {
+                Some(TitlebarOptions {
+                    title: Some("Tenca recording".into()),
+                    appears_transparent: true,
+                    traffic_light_position: None,
+                })
+            },
             window_background: if cfg!(target_os = "macos") {
                 WindowBackgroundAppearance::Opaque
             } else {
@@ -2331,8 +2436,8 @@ impl Tenca {
             focus: false,
             show: true,
             kind: control_window_kind(use_layer_shell),
-            is_movable: true,
-            app_owns_titlebar_drag: true,
+            is_movable: !use_layer_shell,
+            app_owns_titlebar_drag: !use_layer_shell,
             is_resizable: false,
             is_minimizable: false,
             window_min_size: Some(window_size),
@@ -2340,18 +2445,48 @@ impl Tenca {
             window_decorations: Some(WindowDecorations::Client),
             ..Default::default()
         };
-        let task = gpui_kit::open_window(options, cx, move |window, cx| {
-            #[cfg(target_os = "macos")]
-            window.set_native_titlebar_visibility(false);
-            cx.new(|cx| RecordingControl::new(main, main_window, cx))
-        });
+        let handle_task: Task<Option<AnyWindowHandle>> = if use_layer_shell {
+            let open = cx.open_window(options, move |window, cx| {
+                let entity = cx.new(|cx| {
+                    RecordingControl::new(main, main_window, true, initial_pos, cx)
+                });
+                let bar_rect = Bounds::new(initial_pos, size(px(440.), px(76.)));
+                window.set_input_region(Some(&[bar_rect]));
+                entity
+            });
+            cx.spawn(move |_this: WeakEntity<Self>, _cx: &mut AsyncApp| async move {
+                match open.await {
+                    Ok(handle) => Some(handle.into()),
+                    Err(_) => None,
+                }
+            })
+        } else {
+            let open = gpui_kit::open_window(options, cx, move |window, cx| {
+                #[cfg(target_os = "macos")]
+                window.set_native_titlebar_visibility(false);
+                #[cfg(not(target_os = "macos"))]
+                let _ = window;
+                cx.new(|cx| {
+                    RecordingControl::new(
+                        main,
+                        main_window,
+                        false,
+                        point(px(0.), px(0.)),
+                        cx,
+                    )
+                })
+            });
+            cx.spawn(move |_this: WeakEntity<Self>, _cx: &mut AsyncApp| async move {
+                match open.await {
+                    Ok((handle, _)) => Some(handle),
+                    Err(_) => None,
+                }
+            })
+        };
         cx.spawn(move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let mut cx = cx.clone();
             async move {
-                let handle = match task.await {
-                    Ok((handle, _)) => Some(handle),
-                    _ => None,
-                };
+                let handle = handle_task.await;
                 let keep = this
                     .update(&mut cx, |this, cx| {
                         if handle.is_none() && retry_fallback {
