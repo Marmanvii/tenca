@@ -68,23 +68,78 @@ fn no_window(command: &mut Command) -> &mut Command {
     command
 }
 
-/// Downloads and unpacks llama-server when it is not there yet.
-fn ensure_llama_server() -> Result<PathBuf> {
-    let root = llama_root();
-    let server = root.join("llama-server.exe");
-    if server.is_file() {
-        return Ok(server);
+#[derive(Clone, Copy)]
+struct LlamaVariant {
+    name: &'static str,
+    asset: &'static str,
+    cudart: Option<&'static str>,
+    gpu: bool,
+}
+
+fn cpu_variant() -> LlamaVariant {
+    LlamaVariant {
+        name: "cpu",
+        asset: "llama-{build}-bin-win-cpu-x64.zip",
+        cudart: None,
+        gpu: false,
     }
-    std::fs::create_dir_all(&root).context("could not create the llama.cpp folder")?;
-    let archive = root.join("llama-server.zip");
-    let url = format!(
-        "https://github.com/ggml-org/llama.cpp/releases/download/{build}/llama-{build}-bin-win-cpu-x64.zip",
-        build = LLAMA_BUILD
-    );
+}
+
+fn cuda_135_variant() -> LlamaVariant {
+    LlamaVariant {
+        name: "cuda-13.5",
+        asset: "llama-{build}-bin-win-cuda-13.5-x64.zip",
+        cudart: Some("cudart-llama-bin-win-cuda-13.5-x64.zip"),
+        gpu: true,
+    }
+}
+
+fn cuda_124_variant() -> LlamaVariant {
+    LlamaVariant {
+        name: "cuda-12.4",
+        asset: "llama-{build}-bin-win-cuda-12.4-x64.zip",
+        cudart: Some("cudart-llama-bin-win-cuda-12.4-x64.zip"),
+        gpu: true,
+    }
+}
+
+/// NVIDIA driver major version from `nvidia-smi`, when an NVIDIA GPU exists.
+fn nvidia_driver() -> Option<u32> {
+    let mut command = Command::new("nvidia-smi");
+    command.args([
+        "--query-gpu=driver_version",
+        "--format=csv,noheader",
+    ]);
+    let output = no_window(&mut command).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let version = text.lines().next()?.trim();
+    version.split('.').next()?.parse().ok()
+}
+
+/// CUDA 13 builds need driver 580 or newer; CUDA 12.4 needs 551 or newer.
+fn llama_variant() -> LlamaVariant {
+    match std::env::var("TENCA_LLAMA_VARIANT").ok().as_deref() {
+        Some("cpu") => return cpu_variant(),
+        Some("cuda-13.5") => return cuda_135_variant(),
+        Some("cuda-12.4") => return cuda_124_variant(),
+        _ => {}
+    }
+    match nvidia_driver() {
+        Some(major) if major >= 580 => cuda_135_variant(),
+        Some(major) if major >= 551 => cuda_124_variant(),
+        _ => cpu_variant(),
+    }
+}
+
+fn unpack_archive(url: &str, dest: &Path, name: &str) -> Result<()> {
+    let archive = dest.join(name);
     let response = download_agent()
-        .get(&url)
+        .get(url)
         .call()
-        .context("could not download llama.cpp")?;
+        .with_context(|| format!("could not download {url}"))?;
     let mut reader = response.into_body().into_reader();
     let mut file = File::create(&archive).context("could not save the llama.cpp archive")?;
     std::io::copy(&mut reader, &mut file).context("could not save the llama.cpp archive")?;
@@ -92,7 +147,7 @@ fn ensure_llama_server() -> Result<PathBuf> {
     let script = format!(
         "Expand-Archive -Force -Path '{}' -DestinationPath '{}'",
         archive.display(),
-        root.display()
+        dest.display()
     );
     let mut command = Command::new("powershell");
     command.args(["-NoProfile", "-Command", &script]);
@@ -101,6 +156,63 @@ fn ensure_llama_server() -> Result<PathBuf> {
         .context("could not unpack llama.cpp")?;
     let _ = std::fs::remove_file(&archive);
     anyhow::ensure!(status.success(), "could not unpack llama.cpp");
+    Ok(())
+}
+
+fn spawn_llama(
+    server: &Path,
+    main: &Path,
+    mmproj: Option<&Path>,
+    port: u16,
+    model: &str,
+    gpu: bool,
+) -> Result<Child> {
+    let log = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(llama_log())
+        .context("could not open the llama.cpp log")?;
+    let mut command = Command::new(server);
+    command.arg("-m").arg(main);
+    if let Some(mmproj) = mmproj {
+        command.arg("--mmproj").arg(mmproj);
+    }
+    command.args(["--host", "127.0.0.1", "--port"]);
+    command.arg(port.to_string());
+    command.args(["--alias", model]);
+    if gpu {
+        command.args(["-ngl", "99"]);
+    }
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(log.try_clone()?))
+        .stderr(Stdio::from(log));
+    no_window(&mut command)
+        .spawn()
+        .context("could not start llama-server")
+}
+
+/// Downloads and unpacks llama-server for one variant when it is not there yet.
+fn ensure_llama_server(variant: LlamaVariant) -> Result<PathBuf> {
+    let dir = llama_root().join(format!("bin-{}", variant.name));
+    let server = dir.join("llama-server.exe");
+    if server.is_file() {
+        return Ok(server);
+    }
+    std::fs::create_dir_all(&dir).context("could not create the llama.cpp folder")?;
+    let base = format!(
+        "https://github.com/ggml-org/llama.cpp/releases/download/{build}/",
+        build = LLAMA_BUILD
+    );
+    unpack_archive(
+        &format!("{base}{}", variant.asset.replace("{build}", LLAMA_BUILD)),
+        &dir,
+        "llama.zip",
+    )?;
+    if let Some(cudart) = variant.cudart {
+        unpack_archive(&format!("{base}{cudart}"), &dir, "cudart.zip")
+            .context("llama.cpp needs the CUDA runtime files")?;
+    }
     anyhow::ensure!(
         server.is_file(),
         "llama-server.exe is missing from the llama.cpp archive"
@@ -919,7 +1031,6 @@ impl Engine {
         let model = config.model.clone();
         let files = llama_files(&model)
             .ok_or_else(|| anyhow!("{model} has no llama.cpp files in the registry"))?;
-        let server = ensure_llama_server()?;
         let dir = llama_model_dir(&model);
         let main = dir.join(&files[0]);
         anyhow::ensure!(
@@ -928,27 +1039,25 @@ impl Engine {
         );
         let mmproj = files.get(1).map(|file| dir.join(file));
 
-        let log = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(llama_log())
-            .context("could not open the llama.cpp log")?;
-        let mut command = Command::new(&server);
-        command.arg("-m").arg(&main);
-        if let Some(mmproj) = &mmproj {
-            command.arg("--mmproj").arg(mmproj);
+        let variant = llama_variant();
+        let server = ensure_llama_server(variant)?;
+        let mut child = spawn_llama(&server, &main, mmproj.as_deref(), config.port, &model, variant.gpu)?;
+
+        if variant.gpu {
+            // A CUDA build can fail right away when the driver or the runtime
+            // DLLs are missing; give it a moment and retry on the CPU build.
+            std::thread::sleep(Duration::from_millis(2500));
+            if let Ok(Some(status)) = child.try_wait() {
+                eprintln!(
+                    "llama.cpp {} exited early ({status}); falling back to cpu",
+                    variant.name
+                );
+                let cpu = cpu_variant();
+                let server = ensure_llama_server(cpu)?;
+                child = spawn_llama(&server, &main, mmproj.as_deref(), config.port, &model, false)?;
+            }
         }
-        command
-            .args(["--host", "127.0.0.1", "--port"])
-            .arg(config.port.to_string())
-            .args(["--alias", &model]);
-        command
-            .stdin(Stdio::null())
-            .stdout(Stdio::from(log.try_clone()?))
-            .stderr(Stdio::from(log));
-        let child = no_window(&mut command)
-            .spawn()
-            .context("could not start llama-server")?;
+
         if let Ok(mut shared) = self.inner.lock() {
             shared.error = None;
             shared.custom_phase = None;
