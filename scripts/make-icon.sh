@@ -19,4 +19,5 @@ done
 
 iconutil -c icns "$work/AppIcon.iconset" -o assets/AppIcon.icns
 swift scripts/make-tray-icons.swift assets/icon-1024.png assets/tray
-echo "wrote assets/AppIcon.icns and assets/tray"
+python3 scripts/make-windows-icon.py
+echo "wrote assets/AppIcon.icns, assets/AppIcon.ico and assets/tray"

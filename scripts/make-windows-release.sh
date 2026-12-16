@@ -34,6 +34,8 @@ if [ ! -f "$uv_dir/uv.exe" ]; then
 fi
 cp "$uv_dir/uv.exe" dist/windows/Tenca/uv.exe
 
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/make-windows-installer.ps1 -Version "$VERSION"
+
 if command -v zip >/dev/null 2>&1; then
     (cd dist/windows && zip -qr ../../out/Tenca-windows-x86_64.zip Tenca)
 else
@@ -41,4 +43,4 @@ else
         "Compress-Archive -Force -Path 'dist/windows/Tenca' -DestinationPath 'out/Tenca-windows-x86_64.zip'"
 fi
 
-echo "wrote out/Tenca-windows-x86_64.zip"
+echo "wrote out/Tenca-windows-x86_64.zip and out/Tenca-windows-x86_64-setup.exe"

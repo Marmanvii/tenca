@@ -40,13 +40,13 @@ and keeps the transcript on disk.
 | First run | permission screen with microphone and system audio status |
 | Single instance | a second launch focuses the running window on macOS and Windows |
 | Updates | macOS, Linux and Windows: in-app check, checksum-verified download, bundle, binary/AppImage or zip swap and restart |
-| Uninstall | removes the app and settings, optional meeting deletion |
-| Distribution | macOS `.app`, `install.sh`, Homebrew cask; Linux tarball/`install.sh`/AppImage; Windows zip; CI release and optional notarization |
+| Uninstall | removes the app, shortcuts and settings, optional meeting deletion |
+| Distribution | macOS `.app`, `install.sh`, Homebrew cask; Linux tarball/`install.sh`/AppImage; Windows setup installer and portable zip; CI release and optional notarization or Authenticode signing |
 
 ## Install
 
 Prebuilt releases live on [GitHub Releases](https://github.com/Marmanvii/tenca/releases/latest):
-macOS (Apple silicon), Linux x86_64 (tarball with `install.sh` and AppImage) and Windows x86_64 (zip).
+macOS (Apple silicon), Linux x86_64 (tarball with `install.sh` and AppImage) and Windows x86_64 (setup installer and portable zip).
 Every release includes `sha256sums.txt`.
 
 ### macOS
@@ -66,22 +66,34 @@ brew install --cask marmanvii/tap/tenca
 
 ### Windows
 
-Download `Tenca-windows-x86_64.zip` from the latest release, extract it and run
-`Tenca\tenca.exe`. The executable links the C runtime statically, so it does not
-need the Visual C++ redistributable. `uv.exe` ships beside it, so the local
-engine sets up its own Python 3.11 on first run without host tools. System audio
-is captured with WASAPI loopback and needs no permission prompt; the local
-engine installs faster-whisper on first run and defaults to Whisper large-v3.
-The Settings model list also offers Cohere Transcribe 2.0 through llama.cpp: the
-download fetches the GGUF files, and the first meeting with it downloads the
-llama.cpp build next to the engine: CUDA 13.5 with driver 580 or newer, CUDA
-12.4 with 551 or newer, otherwise the CPU build. `TENCA_LLAMA_VARIANT=cpu` or
-`cuda-13.5` forces one. Word timings are interpolated for that model because the
-GGUF conversion has no alignment heads. The About card supports in-app updates
-on Windows: it downloads the release zip, verifies its SHA-256 from
-`sha256sums.txt`, replaces the files next to the running `tenca.exe` after exit
-and relaunches. Keep Tenca in a writable folder; a Program Files install needs
-elevated permissions to update in place.
+Download `Tenca-windows-x86_64-setup.exe` from the latest release and run it.
+It installs for the current user under `%LOCALAPPDATA%\Programs\Tenca` with
+Start Menu and desktop shortcuts and an entry in Installed apps, without
+administrator rights. `Tenca-windows-x86_64.zip` remains available as a
+portable copy: extract it and run `Tenca\tenca.exe`.
+
+The executable links the C runtime statically, so it does not need the Visual
+C++ redistributable. `uv.exe` ships beside it, so the local engine sets up its
+own Python 3.11 on first run without host tools. System audio is captured with
+WASAPI loopback and needs no permission prompt; the local engine installs
+faster-whisper on first run and defaults to Whisper large-v3. The Settings
+model list also offers Cohere Transcribe 2.0 through llama.cpp: the download
+fetches the GGUF files, and the first meeting with it downloads the llama.cpp
+build next to the engine: CUDA 13.5 with driver 580 or newer, CUDA 12.4 with
+551 or newer, otherwise the CPU build. `TENCA_LLAMA_VARIANT=cpu` or
+`cuda-13.5` forces one. Word timings are interpolated for that model because
+the GGUF conversion has no alignment heads. The About card supports in-app
+updates on Windows: it downloads the release zip, verifies its SHA-256 from
+`sha256sums.txt`, replaces the files next to the running `tenca.exe` after
+exit and relaunches. Keep Tenca in a writable folder; a Program Files install
+needs elevated permissions to update in place.
+
+Uninstall from Installed apps removes the app, shortcuts and registry entry
+while keeping settings and meetings. The Uninstall action in Tenca's Settings
+also removes settings and can delete meetings; for a portable copy it removes
+the app files too. Release builds are Authenticode-signed when
+`WINDOWS_CERTIFICATE_P12` and `WINDOWS_CERTIFICATE_PASSWORD` are configured as
+repository secrets; otherwise the workflow produces an unsigned installer.
 
 ### Linux
 

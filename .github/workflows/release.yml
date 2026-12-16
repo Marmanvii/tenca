@@ -94,6 +94,10 @@ jobs:
 
   windows:
     runs-on: windows-latest
+    env:
+      WINDOWS_CERTIFICATE_P12: ${{ secrets.WINDOWS_CERTIFICATE_P12 }}
+      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+      WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -108,6 +112,21 @@ jobs:
       - name: Package
         shell: bash
         run: ./scripts/make-windows-release.sh
+      - name: Verify signature
+        if: env.WINDOWS_CERTIFICATE_P12 != ''
+        shell: pwsh
+        run: |
+          $setup = Get-AuthenticodeSignature -LiteralPath "out/Tenca-windows-x86_64-setup.exe"
+          if ($setup.Status -ne "Valid") { throw "installer signature is $($setup.Status)" }
+          $temp = Join-Path $env:RUNNER_TEMP "tenca-signature-check"
+          Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+          Expand-Archive -LiteralPath "out/Tenca-windows-x86_64.zip" -DestinationPath $temp
+          $exe = Get-ChildItem -LiteralPath $temp -Recurse -Filter "tenca.exe" | Select-Object -First 1
+          if (!$exe) { throw "tenca.exe missing from the zip" }
+          $app = Get-AuthenticodeSignature -LiteralPath $exe.FullName
+          if ($app.Status -ne "Valid") { throw "tenca.exe signature is $($app.Status)" }
+          Write-Host "Verified Authenticode signatures: $($setup.SignerCertificate.Subject)"
+          Remove-Item -LiteralPath $temp -Recurse -Force
       - uses: actions/upload-artifact@v4
         with:
           name: tenca-windows
@@ -136,7 +155,7 @@ jobs:
         run: |
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
           tag="v$version"
-          (cd out && sha256sum Tenca-macos-arm64.zip Tenca-linux-x86_64.tar.gz Tenca-linux-x86_64.AppImage Tenca-windows-x86_64.zip > sha256sums.txt)
+          (cd out && sha256sum Tenca-macos-arm64.zip Tenca-linux-x86_64.tar.gz Tenca-linux-x86_64.AppImage Tenca-windows-x86_64.zip Tenca-windows-x86_64-setup.exe > sha256sums.txt)
           cat out/sha256sums.txt
           notes_file="release-notes/$tag.md"
           if [ -f "$notes_file" ]; then
