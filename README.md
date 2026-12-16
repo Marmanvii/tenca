@@ -202,10 +202,19 @@ free to point at OpenAI, Deepgram or another compatible endpoint instead.
 11. **M11**: remote transcription adapters for OpenAI, Deepgram and OpenAI-compatible endpoints with API key, model and language options, endpoint checks and masked key storage (done).
 12. **M12**: meeting audio recording and playback with delete-audio option, plus plain-text copy and Save .txt for transcripts and summaries (done).
 13. **M13**: always-on-top floating recording control with timer, microphone meter, Open and Stop (done).
+14. **M14**: Windows x86_64 port with WASAPI loopback capture, platform layer, single-instance focus, uninstall, bundled `uv` launcher setup, zip packaging and CI/release job (done).
+15. **M15**: Windows local engine and Cohere Transcribe 2.0 through llama.cpp GGUF with driver-based CUDA selection and CPU fallback (done).
+16. **M16**: device changes mid-recording: rebuild the CoreAudio tap, Linux monitor or Windows loopback when the output device or its sample rate changes, keeping the stream and transcript timestamps aligned.
+17. **M17**: native menu-bar/tray recording control with a status item on macOS and platform equivalents, complementing or replacing the floating bar.
+18. **M18**: Windows in-app self-update with checksum-verified zip replacement and restart.
+19. **M19**: Windows installer and code signing to replace the unsigned zip and avoid SmartScreen warnings.
 
 ## Next
 
-- Device changes: rebuild the tap when the output device or its sample rate changes mid-recording.
+- **M16**: device changes mid-recording.
+- **M17**: native menu-bar/tray recording control.
+- **M18**: Windows in-app self-update.
+- **M19**: Windows installer and code signing.
 
 Known gap: GPUI has no tray/menu-bar support (zed PR #44047 is closed, unmerged), so
-Tenca uses a floating always-on-top recording bar instead of a menu-bar item.
+M17 needs native platform integration beside the floating recording bar.
