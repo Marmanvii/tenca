@@ -33,6 +33,7 @@ and keeps the transcript on disk.
 | Transcript filter | All, You and Them on the saved transcript, with counts |
 | Background recording | banner and Live dot while recording on another view |
 | Recording control | draggable always-on-top floating bar with timer, microphone meter, Open and Stop; appears while the main window is minimized or unfocused |
+| Tray control | native menu bar or tray item on macOS, Windows and Linux with Open Tenca, Start meeting or Stop recording with the recording timer, Quit, and a red recording indicator |
 | Summaries | OpenAI-compatible chat model, OpenRouter and Ollama presets, auto or on demand, includes transcript and notes (including notes-only meetings), rendered as Markdown with headings, lists, emphasis, links and code |
 | Shortcuts | Cmd on macOS, Ctrl on Linux and Windows: N new, . stop or cancel finishing, 1 Meetings, 2 Live, , Settings, B sidebar |
 | Live transcript (VAD windows) | works, one line per utterance |
@@ -173,8 +174,9 @@ On first launch Tenca installs a `tenca.desktop` entry in
 `~/.local/share/applications` and hicolor icons under `~/.local/share/icons`
 pointing at the current binary (or AppImage), so it appears in application
 launchers and its title bar and taskbar show the Tenca name and icon.
-Permissions are not gated per app on Linux, so the first run screen shows both
-inputs as allowed. The About card supports in-app updates on Linux: it downloads
+The tray icon uses StatusNotifierItem, so panels that hide status notifiers need
+an AppIndicator extension. Permissions are not gated per app on Linux, so the
+first run screen shows both inputs as allowed. The About card supports in-app updates on Linux: it downloads
 the matching release asset (tarball binary, or the AppImage when running from
 one), verifies its SHA-256, replaces the installed file and relaunches. Updates
 for system-wide installs under `/usr` need a privileged reinstall. `.app`

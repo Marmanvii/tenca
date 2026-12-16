@@ -28,6 +28,7 @@ use tenca::session::{self, Session};
 use tenca::summarize;
 use tenca::stream::{self, Handle, Line};
 use tenca::system::{self, Permission};
+use tenca::tray;
 use tenca::uninstall;
 use tenca::updates;
 use std::cell::Cell;
@@ -479,6 +480,7 @@ struct Tenca {
     control_window: Option<AnyWindowHandle>,
     control_opening: bool,
     control_pos: Option<Point<Pixels>>,
+    tray: Option<tray::Tray>,
 }
 
 fn clock(seconds: f64) -> String {
@@ -925,6 +927,7 @@ impl Tenca {
             control_window: None,
             control_opening: false,
             control_pos: None,
+            tray: None,
         };
         if !this.config.onboarded {
             this.route = Route::Welcome;
@@ -932,6 +935,7 @@ impl Tenca {
         let engine = this.engine.clone();
         let quit = cx.on_app_quit(move |this, _cx| {
             this.stop_playback();
+            this.tray.take();
             if let Some(handle) = this.handle.take() {
                 handle.cancel();
                 handle.stop();
@@ -958,6 +962,14 @@ impl Tenca {
             .unwrap_or(true)
         });
         this.watch_engine(cx);
+        match tray::Tray::new() {
+            Ok((tray, actions)) => {
+                this.tray = Some(tray);
+                this.watch_tray(actions, cx);
+            }
+            Err(err) => eprintln!("tray: {err:#}"),
+        }
+        this.sync_tray();
         window.focus(&this.focus_handle, cx);
         match std::env::var("TENCA_VIEW").as_deref() {
             Ok("settings") => this.route = Route::Settings,
@@ -1845,6 +1857,7 @@ impl Tenca {
         self.notice = Some(Notice::info(
             "Checking the endpoint, permissions and input…",
         ));
+        self.sync_tray();
         cx.notify();
 
         let engine = self.engine.clone();
@@ -1901,6 +1914,7 @@ impl Tenca {
                                         cx.notify();
                                     }
                                 }
+                                this.sync_tray();
                             })
                             .ok();
                             break;
@@ -1948,6 +1962,7 @@ impl Tenca {
                                     "The local engine setup stopped unexpectedly.",
                                     None,
                                 ));
+                                this.sync_tray();
                                 cx.notify();
                             })
                             .ok();
@@ -2018,6 +2033,7 @@ impl Tenca {
         self.live = true;
         self.started = Some(Instant::now());
         self.sync_control_window(cx);
+        self.sync_tray();
         cx.notify();
         pump(lines, pump_handle, cx);
     }
@@ -2047,6 +2063,7 @@ impl Tenca {
             self.handle = Some(handle);
             self.finishing = Some(Finishing { path });
             self.live = true;
+            self.sync_tray();
             cx.notify();
         } else {
             self.finish_meeting(path, cx);
@@ -2063,6 +2080,7 @@ impl Tenca {
         self.started = None;
         self.level = 0.0;
         self.live = false;
+        self.sync_tray();
         self.lines.clear();
         self.summary_error = None;
         self.speaker = SpeakerFilter::All;
@@ -2355,6 +2373,83 @@ impl Tenca {
         }
     }
 
+    fn sync_tray(&mut self) {
+        let Some(tray) = self.tray.as_mut() else {
+            return;
+        };
+        let status = if self.finishing.is_some() {
+            tray::TrayStatus::Finishing
+        } else if self.handle.is_some() {
+            tray::TrayStatus::Recording {
+                elapsed: self
+                    .started
+                    .map(|started| started.elapsed().as_secs())
+                    .unwrap_or(0),
+            }
+        } else if self.checking {
+            tray::TrayStatus::Starting
+        } else {
+            tray::TrayStatus::Idle
+        };
+        tray.set_status(status);
+    }
+
+    fn watch_tray(&mut self, actions: Receiver<tray::TrayAction>, cx: &mut Context<Self>) {
+        cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let mut cx = cx.clone();
+            async move {
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(60))
+                        .await;
+                    for action in actions.try_iter() {
+                        match action {
+                            tray::TrayAction::Open => {
+                                let window = match this.update(&mut cx, |this, _| this.main_window)
+                                {
+                                    Ok(window) => window,
+                                    Err(_) => return,
+                                };
+                                platform::restore_minimized();
+                                let _ = window.update(&mut cx, |_, window, cx| {
+                                    cx.activate(true);
+                                    window.activate_window();
+                                });
+                            }
+                            tray::TrayAction::Toggle => {
+                                let window = match this.update(&mut cx, |this, cx| {
+                                    if this.finishing.is_some() || this.checking {
+                                        return None;
+                                    }
+                                    if this.handle.is_some() {
+                                        return Some(this.main_window);
+                                    }
+                                    this.start(cx);
+                                    None
+                                }) {
+                                    Ok(window) => window,
+                                    Err(_) => return,
+                                };
+                                if let Some(window) = window {
+                                    let weak = this.clone();
+                                    let _ = window.update(&mut cx, |_, window, cx| {
+                                        let _ = weak
+                                            .update(cx, |this, cx| this.stop(window, cx));
+                                    });
+                                }
+                            }
+                            tray::TrayAction::Quit => {
+                                let _ = this.update(&mut cx, |_, cx| cx.quit());
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+        })
+        .detach();
+    }
+
     fn show_control_window(&mut self, cx: &mut Context<Self>) {
         self.show_control_window_kind(cx, true);
     }
@@ -2563,6 +2658,7 @@ impl Tenca {
                             let alpha = 1.0 - (-dt / tau).exp();
                             smoothed += (raw - smoothed) * alpha;
                             this.level = smoothed;
+                            this.sync_tray();
                             cx.notify();
                             false
                         })

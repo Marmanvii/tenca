@@ -17,6 +17,7 @@ ureq = { version = "3", features = ["json"] }
 gpui-kit = "1.0.0"
 webrtc-vad = "0.4"
 time = { version = "0.3", features = ["local-offset"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
 stt-bridge = { git = "https://github.com/Marmanvii/stt-bridge", rev = "379d85b", default-features = false }
 
 [profile.release]
@@ -24,12 +25,14 @@ strip = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
 wasapi = "0.28"
+tray-icon = { version = "0.28.0", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-image = { version = "0.25", default-features = false, features = ["png"] }
+tray-icon = { version = "0.28.0", default-features = false, features = ["ksni"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 coreaudio = { version = "0.6.2", features = ["process-tap"] }
+tray-icon = { version = "0.28.0", default-features = false }
 core-foundation = "0.10.1"
 objc2 = "0.6"
 objc2-core-audio = "0.3.2"
