@@ -10,8 +10,9 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::hash::{Hash, Hasher};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -22,6 +23,138 @@ pub use stt_bridge::config::ModelEntry as ModelInfo;
 
 pub fn normalize_model(input: &str) -> String {
     config::normalize_model(input)
+}
+
+/// A registry entry whose backend is llama.cpp rather than the bridge.
+fn llama_entry(model: &str) -> Option<ModelInfo> {
+    Engine::registry()
+        .into_iter()
+        .find(|entry| entry.id == model && entry.backend == "llama.cpp")
+}
+
+pub fn is_llama_model(model: &str) -> bool {
+    llama_entry(model).is_some()
+}
+
+fn llama_files(model: &str) -> Option<Vec<String>> {
+    llama_entry(model).map(|entry| entry.files).filter(|files| !files.is_empty())
+}
+
+fn llama_root() -> PathBuf {
+    config::data_dir().join("llama")
+}
+
+fn llama_model_dir(model: &str) -> PathBuf {
+    llama_root().join("models").join(model.replace('/', "__"))
+}
+
+fn llama_log() -> PathBuf {
+    config::data_dir().join("llama.log")
+}
+
+fn download_agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(None)
+        .build()
+        .into()
+}
+
+fn no_window(command: &mut Command) -> &mut Command {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    command
+}
+
+/// Downloads and unpacks llama-server when it is not there yet.
+fn ensure_llama_server() -> Result<PathBuf> {
+    let root = llama_root();
+    let server = root.join("llama-server.exe");
+    if server.is_file() {
+        return Ok(server);
+    }
+    std::fs::create_dir_all(&root).context("could not create the llama.cpp folder")?;
+    let archive = root.join("llama-server.zip");
+    let url = format!(
+        "https://github.com/ggml-org/llama.cpp/releases/download/{build}/llama-{build}-bin-win-cpu-x64.zip",
+        build = LLAMA_BUILD
+    );
+    let response = download_agent()
+        .get(&url)
+        .call()
+        .context("could not download llama.cpp")?;
+    let mut reader = response.into_body().into_reader();
+    let mut file = File::create(&archive).context("could not save the llama.cpp archive")?;
+    std::io::copy(&mut reader, &mut file).context("could not save the llama.cpp archive")?;
+    drop(file);
+    let script = format!(
+        "Expand-Archive -Force -Path '{}' -DestinationPath '{}'",
+        archive.display(),
+        root.display()
+    );
+    let mut command = Command::new("powershell");
+    command.args(["-NoProfile", "-Command", &script]);
+    let status = no_window(&mut command)
+        .status()
+        .context("could not unpack llama.cpp")?;
+    let _ = std::fs::remove_file(&archive);
+    anyhow::ensure!(status.success(), "could not unpack llama.cpp");
+    anyhow::ensure!(
+        server.is_file(),
+        "llama-server.exe is missing from the llama.cpp archive"
+    );
+    Ok(server)
+}
+
+fn download_llama_files(engine: &Engine, model: &str, files: &[String]) -> Result<()> {
+    let dir = llama_model_dir(model);
+    std::fs::create_dir_all(&dir).context("could not create the model folder")?;
+    for file in files {
+        let dest = dir.join(file);
+        if dest.metadata().map(|meta| meta.len() > 1_000_000).unwrap_or(false) {
+            continue;
+        }
+        let url = format!("https://huggingface.co/{model}/resolve/main/{file}");
+        let response = download_agent()
+            .get(&url)
+            .call()
+            .with_context(|| format!("could not download {file}"))?;
+        let total = response
+            .headers()
+            .get("content-length")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<u64>().ok())
+            .unwrap_or(0);
+        let mut reader = response.into_body().into_reader();
+        let partial = dest.with_extension("part");
+        let mut out = File::create(&partial).context("could not write the model file")?;
+        let mut buffer = vec![0u8; 64 * 1024];
+        let mut downloaded = 0u64;
+        loop {
+            let read = reader.read(&mut buffer)?;
+            if read == 0 {
+                break;
+            }
+            out.write_all(&buffer[..read])?;
+            downloaded += read as u64;
+            if let Ok(mut shared) = engine.inner.lock() {
+                shared.downloads.insert(
+                    model.to_string(),
+                    DownloadState {
+                        downloaded,
+                        total,
+                        file: file.clone(),
+                    },
+                );
+            }
+        }
+        out.flush()?;
+        drop(out);
+        std::fs::rename(&partial, &dest)?;
+    }
+    Ok(())
 }
 
 const HEALTH_CONNECT: Duration = Duration::from_millis(400);
@@ -142,9 +275,19 @@ struct Health {
     loaded: bool,
 }
 
+/// llama.cpp release used for GGUF models. It must include the Cohere
+/// Transcribe 2.0 support merged in pull request 34034.
+const LLAMA_BUILD: &str = "b13358";
+
+struct LlamaProcess {
+    child: Child,
+    model: String,
+}
+
 #[derive(Default)]
 struct Shared {
     supervisor: Option<Supervisor>,
+    llama: Option<LlamaProcess>,
     lock: Option<File>,
     config: Option<EngineConfig>,
     owned_model: Option<String>,
@@ -233,7 +376,7 @@ impl Engine {
     fn owns_engine(&self) -> bool {
         self.inner
             .lock()
-            .map(|shared| shared.supervisor.is_some())
+            .map(|shared| shared.supervisor.is_some() || shared.llama.is_some())
             .unwrap_or(false)
     }
 
@@ -273,6 +416,30 @@ impl Engine {
                 format!("STT Bridge uses port {}", config.port)
             } else {
                 "Remote endpoint".to_string()
+            };
+            return out;
+        }
+
+        if let Some(llama) = &shared.llama {
+            let health = shared.last_health.clone();
+            out.owned = true;
+            out.running = health.is_some();
+            out.loaded = out.running;
+            out.model = llama.model.clone();
+            out.phase = if out.running {
+                "Running: model in memory".to_string()
+            } else {
+                shared
+                    .custom_phase
+                    .clone()
+                    .unwrap_or_else(|| "Starting llama.cpp…".to_string())
+            };
+            out.state = if out.error.is_some() {
+                EngineState::Error
+            } else if out.running {
+                EngineState::Running
+            } else {
+                EngineState::Starting
             };
             return out;
         }
@@ -495,6 +662,44 @@ impl Engine {
     /// the engine runs.
     pub fn start_model_download(&self, input: &str) -> Result<()> {
         let model = config::normalize_model(input);
+        if let Some(files) = llama_files(&model) {
+            if model_is_cached(&model) {
+                return Err(anyhow!("{model} is already downloaded"));
+            }
+            {
+                let shared = self
+                    .inner
+                    .lock()
+                    .map_err(|_| anyhow!("engine state unavailable"))?;
+                if shared.downloads.contains_key(&model) {
+                    return Err(anyhow!("{model} is already downloading"));
+                }
+            }
+            if let Ok(mut shared) = self.inner.lock() {
+                shared.error = None;
+                shared.download_results.remove(&model);
+                shared
+                    .downloads
+                    .insert(model.clone(), DownloadState::default());
+            }
+            let engine = self.clone();
+            let worker_model = model.clone();
+            std::thread::spawn(move || {
+                let result = download_llama_files(&engine, &worker_model, &files);
+                if result.is_ok() {
+                    let data = config::data_dir();
+                    append_line(&data.join("models-ready.txt"), &worker_model);
+                    append_line(&data.join("models-used.txt"), &worker_model);
+                }
+                if let Ok(mut shared) = engine.inner.lock() {
+                    shared.downloads.remove(&worker_model);
+                    shared
+                        .download_results
+                        .insert(worker_model, result.map_err(|err| format!("{err:#}")));
+                }
+            });
+            return Ok(());
+        }
         if stt_bridge::uninstall::model_dir(&model).is_none() {
             return Err(anyhow!(
                 "{model:?} is not a Hugging Face repo id that can be downloaded"
@@ -561,6 +766,43 @@ impl Engine {
     /// cached repos. Refuses while that model is loaded or downloading.
     pub fn delete_model(&self, input: &str) -> Result<u64> {
         let model = config::normalize_model(input);
+        if llama_files(&model).is_some() {
+            {
+                let shared = self
+                    .inner
+                    .lock()
+                    .map_err(|_| anyhow!("engine state unavailable"))?;
+                if shared.downloads.contains_key(&model) {
+                    return Err(anyhow!(
+                        "Wait for the download to finish before deleting {model}."
+                    ));
+                }
+                if let Some(llama) = &shared.llama {
+                    if llama.model == model {
+                        return Err(anyhow!(
+                            "Stop the local engine before deleting the model it is using."
+                        ));
+                    }
+                }
+            }
+            let dir = llama_model_dir(&model);
+            let mut freed = 0u64;
+            if let Ok(entries) = std::fs::read_dir(&dir) {
+                for entry in entries.flatten() {
+                    if let Ok(meta) = entry.metadata() {
+                        freed += meta.len();
+                    }
+                }
+            }
+            if dir.exists() {
+                std::fs::remove_dir_all(&dir)
+                    .with_context(|| format!("could not delete {}", dir.display()))?;
+            }
+            let data = config::data_dir();
+            remove_line(&data.join("models-ready.txt"), &model);
+            remove_line(&data.join("models-used.txt"), &model);
+            return Ok(freed);
+        }
         if stt_bridge::uninstall::model_dir(&model).is_none() {
             return Err(anyhow!(
                 "{model:?} is not a cached Hugging Face repo id"
@@ -673,7 +915,54 @@ impl Engine {
         }
     }
 
+    fn start_llama(&self, config: EngineConfig) -> Result<()> {
+        let model = config.model.clone();
+        let files = llama_files(&model)
+            .ok_or_else(|| anyhow!("{model} has no llama.cpp files in the registry"))?;
+        let server = ensure_llama_server()?;
+        let dir = llama_model_dir(&model);
+        let main = dir.join(&files[0]);
+        anyhow::ensure!(
+            main.is_file(),
+            "{model} is not downloaded yet. Use Download in Settings first."
+        );
+        let mmproj = files.get(1).map(|file| dir.join(file));
+
+        let log = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(llama_log())
+            .context("could not open the llama.cpp log")?;
+        let mut command = Command::new(&server);
+        command.arg("-m").arg(&main);
+        if let Some(mmproj) = &mmproj {
+            command.arg("--mmproj").arg(mmproj);
+        }
+        command
+            .args(["--host", "127.0.0.1", "--port"])
+            .arg(config.port.to_string())
+            .args(["--alias", &model]);
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(log.try_clone()?))
+            .stderr(Stdio::from(log));
+        let child = no_window(&mut command)
+            .spawn()
+            .context("could not start llama-server")?;
+        if let Ok(mut shared) = self.inner.lock() {
+            shared.error = None;
+            shared.custom_phase = None;
+            shared.owned_model = Some(model.clone());
+            shared.last_health = None;
+            shared.llama = Some(LlamaProcess { child, model });
+        }
+        Ok(())
+    }
+
     fn start_owned(&self, config: EngineConfig) -> Result<()> {
+        if is_llama_model(&config.model) {
+            return self.start_llama(config);
+        }
         if let Ok(mut shared) = self.inner.lock() {
             shared.error = None;
             shared.custom_phase = None;
@@ -690,6 +979,21 @@ impl Engine {
     }
 
     fn stop_owned(&self) {
+        let llama = self
+            .inner
+            .lock()
+            .ok()
+            .and_then(|mut shared| shared.llama.take());
+        if let Some(mut process) = llama {
+            let _ = process.child.kill();
+            let _ = process.child.wait();
+            if let Ok(mut shared) = self.inner.lock() {
+                shared.owned_model = None;
+                shared.last_health = None;
+                shared.custom_phase = None;
+                shared.lock = None;
+            }
+        }
         let supervisor = match self.inner.lock() {
             Ok(shared) => shared.supervisor.as_ref().map(|_| ()),
             Err(_) => None,
@@ -751,6 +1055,19 @@ impl Engine {
                     return self.fail_owned(message);
                 }
             }
+            let llama_exit = self.inner.lock().ok().and_then(|mut shared| {
+                shared
+                    .llama
+                    .as_mut()
+                    .and_then(|llama| llama.child.try_wait().ok().flatten())
+            });
+            if let Some(status) = llama_exit {
+                let message = format!(
+                    "llama.cpp exited ({status}). See {}.",
+                    llama_log().display()
+                );
+                return self.fail_owned(message);
+            }
             if let Some(health) = probe_health(port) {
                 if let Ok(mut shared) = self.inner.lock() {
                     shared.last_health = Some(health.clone());
@@ -758,10 +1075,18 @@ impl Engine {
                 return Ok(health);
             }
             if started.elapsed() > START_TIMEOUT {
-                let message = format!(
-                    "Timed out waiting for the local engine. See {}.",
-                    config::data_dir().join("bridge.log").display()
-                );
+                let log = if self
+                    .inner
+                    .lock()
+                    .map(|shared| shared.llama.is_some())
+                    .unwrap_or(false)
+                {
+                    llama_log()
+                } else {
+                    config::data_dir().join("bridge.log")
+                };
+                let message =
+                    format!("Timed out waiting for the local engine. See {}.", log.display());
                 return self.fail_owned(message);
             }
             std::thread::sleep(Duration::from_millis(200));
@@ -769,6 +1094,16 @@ impl Engine {
     }
 
     fn prime_if_needed(&self, base: &str, port: u16, health: Health) -> Result<()> {
+        if is_llama_model(&self.shared_config().model) {
+            // llama-server loads the model before it answers /health.
+            if let Ok(mut shared) = self.inner.lock() {
+                shared.last_health = Some(Health {
+                    model: self.shared_config().model,
+                    loaded: true,
+                });
+            }
+            return Ok(());
+        }
         if health.loaded {
             return Ok(());
         }
@@ -1103,6 +1438,15 @@ pub fn cached_model_ids(models: &[String]) -> HashMap<String, bool> {
 }
 
 pub fn model_is_cached(model: &str) -> bool {
+    if let Some(files) = llama_files(model) {
+        let dir = llama_model_dir(model);
+        return files.iter().all(|file| {
+            dir.join(file)
+                .metadata()
+                .map(|meta| meta.len() > 1_000_000)
+                .unwrap_or(false)
+        });
+    }
     let Some(dir) = stt_bridge::uninstall::model_dir(model) else {
         return false;
     };

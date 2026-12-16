@@ -17,7 +17,7 @@ ureq = { version = "3", features = ["json"] }
 gpui-kit = "1.0.0"
 webrtc-vad = "0.4"
 time = { version = "0.3", features = ["local-offset"] }
-stt-bridge = { git = "https://github.com/Marmanvii/stt-bridge", rev = "f10fae1", default-features = false }
+stt-bridge = { git = "https://github.com/Marmanvii/stt-bridge", rev = "379d85b", default-features = false }
 
 [profile.release]
 strip = true
