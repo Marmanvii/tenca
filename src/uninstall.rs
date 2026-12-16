@@ -98,7 +98,8 @@ pub fn app_files() -> Vec<PathBuf> {
     let Some(dir) = exe.parent() else {
         return Vec::new();
     };
-    vec![exe, dir.join("uv.exe")]
+    let uv = dir.join("uv.exe");
+    vec![exe, uv]
 }
 
 #[cfg(not(target_os = "windows"))]
