@@ -2443,6 +2443,11 @@ impl Tenca {
             window_min_size: Some(window_size),
             app_id: Some("tenca".into()),
             window_decorations: Some(WindowDecorations::Client),
+            // The overlay is never an OS-focused window, so GPUI would otherwise
+            // throttle its redraws to the inactive frame interval while dragging.
+            inactive_frame_interval: None,
+            low_power_frame_interval: None,
+            thermal_frame_interval: None,
             ..Default::default()
         };
         let handle_task: Task<Option<AnyWindowHandle>> = if use_layer_shell {
