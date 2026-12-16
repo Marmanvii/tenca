@@ -189,32 +189,4 @@ free to point at OpenAI, Deepgram or another compatible endpoint instead.
 
 ## Roadmap
 
-1. **M1**: capture button that records and shows the transcript in the window (mic only).
-2. **M2**: system audio via a CoreAudio process tap (done), mic and system in one pass.
-3. **M3**: VAD-gated rolling windows for a live transcript (done).
-4. **M4**: titles, search, reveal and copy (done). No SQLite; files are the store.
-5. **M5**: `.app` packaging (done). Single instance and the updater landed in M9.
-6. **M6**: sectioned meeting files, live notes and summaries (done).
-7. **M7**: follow-scroll, background recording banner, speaker filter, delete with confirmation, shortcuts and Library group header (done).
-8. **M8**: CoreAudio process tap replaces ScreenCaptureKit, minimum macOS 14.2 (done).
-9. **M9**: app icon, About, first-run permissions, updater, uninstaller, installer, cask and CI release (done).
-10. **M10**: Linux port with PipeWire/PulseAudio capture and shared local engine management, model manager UI with source selection and downloaded-only models, desktop integration, tarball/`install.sh` and AppImage packaging (done).
-11. **M11**: remote transcription adapters for OpenAI, Deepgram and OpenAI-compatible endpoints with API key, model and language options, endpoint checks and masked key storage (done).
-12. **M12**: meeting audio recording and playback with delete-audio option, plus plain-text copy and Save .txt for transcripts and summaries (done).
-13. **M13**: always-on-top floating recording control with timer, microphone meter, Open and Stop (done).
-14. **M14**: Windows x86_64 port with WASAPI loopback capture, platform layer, single-instance focus, uninstall, bundled `uv` launcher setup, zip packaging and CI/release job (done).
-15. **M15**: Windows local engine and Cohere Transcribe 2.0 through llama.cpp GGUF with driver-based CUDA selection and CPU fallback (done).
-16. **M16**: device changes mid-recording: rebuild the CoreAudio tap, Linux monitor or Windows loopback when the output device or its sample rate changes, keeping the stream and transcript timestamps aligned.
-17. **M17**: native menu-bar/tray recording control with a status item on macOS and platform equivalents, complementing or replacing the floating bar.
-18. **M18**: Windows in-app self-update with checksum-verified zip replacement and restart.
-19. **M19**: Windows installer and code signing to replace the unsigned zip and avoid SmartScreen warnings.
-
-## Next
-
-- **M16**: device changes mid-recording.
-- **M17**: native menu-bar/tray recording control.
-- **M18**: Windows in-app self-update.
-- **M19**: Windows installer and code signing.
-
-Known gap: GPUI has no tray/menu-bar support (zed PR #44047 is closed, unmerged), so
-M17 needs native platform integration beside the floating recording bar.
+Milestones, status and target dates live in the [Tenca Roadmap](https://github.com/users/Marmanvii/projects/1) project. Completed phases are closed and upcoming phases are open there.
