@@ -7123,7 +7123,7 @@ dependencies = [
 [[package]]
 name = "stt-bridge"
 version = "0.1.11"
-source = "git+https://github.com/Marmanvii/stt-bridge?rev=487c25a#487c25aad6629fc562b515d5a7cd458081a33359"
+source = "git+https://github.com/Marmanvii/stt-bridge?rev=f10fae1#f10fae1a7f98a2918689ce8b24bca4c7f551ae56"
 dependencies = [
  "anyhow",
  "serde",
@@ -7294,7 +7294,7 @@ dependencies = [
 
 [[package]]
 name = "tenca"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "anyhow",
  "core-foundation",

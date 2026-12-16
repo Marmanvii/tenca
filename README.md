@@ -66,9 +66,10 @@ brew install --cask marmanvii/tap/tenca
 
 Download `Tenca-windows-x86_64.zip` from the latest release, extract it and run
 `Tenca\tenca.exe`. The executable links the C runtime statically, so it does not
-need the Visual C++ redistributable. System audio is captured with WASAPI
-loopback and needs no permission prompt; the local engine installs
-faster-whisper on first run and defaults to Whisper large-v3.
+need the Visual C++ redistributable. `uv.exe` ships beside it, so the local
+engine sets up its own Python 3.11 on first run without host tools. System audio
+is captured with WASAPI loopback and needs no permission prompt; the local
+engine installs faster-whisper on first run and defaults to Whisper large-v3.
 
 ### Linux
 

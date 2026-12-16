@@ -15,6 +15,24 @@ rm -rf out dist/windows
 mkdir -p out dist/windows/Tenca
 cp target/release/tenca.exe dist/windows/Tenca/tenca.exe
 
+# Bundle uv so the local engine can set up Python 3.11 without host uv.
+UV_VERSION="${UV_VERSION:-0.13.5}"
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/tenca"
+uv_dir="$CACHE/uv-$UV_VERSION-windows-x86_64"
+if [ ! -f "$uv_dir/uv.exe" ]; then
+    rm -rf "$uv_dir"
+    mkdir -p "$uv_dir"
+    curl -fsSL "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-x86_64-pc-windows-msvc.zip" -o "$uv_dir/uv.zip"
+    if command -v unzip >/dev/null 2>&1; then
+        unzip -oq "$uv_dir/uv.zip" -d "$uv_dir"
+    else
+        powershell -NoProfile -Command \
+            "Expand-Archive -Force -Path '$uv_dir/uv.zip' -DestinationPath '$uv_dir'"
+    fi
+    rm -f "$uv_dir/uv.zip"
+fi
+cp "$uv_dir/uv.exe" dist/windows/Tenca/uv.exe
+
 if command -v zip >/dev/null 2>&1; then
     (cd dist/windows && zip -qr ../../out/Tenca-windows-x86_64.zip Tenca)
 else

@@ -899,15 +899,11 @@ fn ensure_download_python(dir: &Path) -> Result<PathBuf> {
             None => false,
         };
         if !created {
-            let python3 = find_executable(
-                "python3",
-                &["/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"],
-            )
-            .ok_or_else(|| {
+            let (python3, prefix) = python_launcher().ok_or_else(|| {
                 anyhow!("uv or python3 is required to set up the local engine environment")
             })?;
-            let mut command = Command::new(python3);
-            command.arg("-m").arg("venv").arg(&venv);
+            let mut command = Command::new(&python3);
+            command.args(&prefix).arg("-m").arg("venv").arg(&venv);
             run_setup_command(command, "python3 -m venv")
                 .context("could not create the local engine environment")?;
         }
@@ -946,7 +942,62 @@ fn ensure_download_python(dir: &Path) -> Result<PathBuf> {
     Ok(python)
 }
 
+/// Programs shipped beside the app: `uv.exe` in the Windows zip, `uv` in the
+/// Linux tarball and AppImage.
+fn bundled_program(name: &str) -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    let file = if cfg!(target_os = "windows") {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    };
+    for folder in [dir.to_path_buf(), dir.join("tools"), dir.join("bin")] {
+        let candidate = folder.join(&file);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn runs(program: &Path, prefix: &[&str]) -> bool {
+    Command::new(program)
+        .args(prefix)
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
+}
+
+/// A Python 3 launcher and its leading arguments. Windows often has `py` or
+/// `python` rather than `python3`.
+fn python_launcher() -> Option<(PathBuf, Vec<&'static str>)> {
+    let candidates: &[(&str, &[&str])] = if cfg!(target_os = "windows") {
+        &[("python3", &[]), ("python", &[]), ("py", &["-3"])]
+    } else {
+        &[("python3", &[]), ("python", &[])]
+    };
+    for (name, prefix) in candidates {
+        if runs(Path::new(name), prefix) {
+            return Some((PathBuf::from(name), prefix.to_vec()));
+        }
+    }
+    for extra in ["/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"] {
+        if Path::new(extra).is_file() {
+            return Some((PathBuf::from(extra), Vec::new()));
+        }
+    }
+    None
+}
+
 fn find_executable(name: &str, extra: &[&str]) -> Option<PathBuf> {
+    if let Some(found) = bundled_program(name) {
+        return Some(found);
+    }
     let found = Command::new(name)
         .arg("--version")
         .stdin(Stdio::null())
