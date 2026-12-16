@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Installer,
-    [Parameter(Mandatory = $true)][string]$Version
+    [Parameter(Mandatory = $true)][string]$Version,
+    [switch]$RequireSignature
 )
 
 $ErrorActionPreference = "Stop"
@@ -33,6 +34,11 @@ function Find-TencaUninstallKey {
 try {
     New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
 
+    if ($RequireSignature) {
+        $signature = Get-AuthenticodeSignature -LiteralPath $installer
+        if ($signature.Status -ne "Valid") { throw "installer signature is $($signature.Status)" }
+    }
+
     $install = Start-Process -FilePath $installer -Wait -PassThru -ArgumentList (
         '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR="' + $installDir + '"'
     )
@@ -43,6 +49,13 @@ try {
     $uninstaller = Join-Path $installDir "unins000.exe"
     foreach ($path in @($exe, $uv, $uninstaller)) {
         if (!(Test-Path -LiteralPath $path)) { throw "installer did not create $path" }
+    }
+
+    if ($RequireSignature) {
+        foreach ($path in @($exe, $uninstaller)) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $path
+            if ($signature.Status -ne "Valid") { throw "$path signature is $($signature.Status)" }
+        }
     }
 
     $info = (Get-Item -LiteralPath $exe).VersionInfo
