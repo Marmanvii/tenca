@@ -1,53 +1,38 @@
-# Tenca
+<p align="center">
+  <img src="assets/icons/tenca-256.png" width="112" height="112" alt="Tenca app icon">
+</p>
 
-Local-first meeting transcription. A GPUI desktop app that records the
-microphone and system audio, runs a local STT engine shared with `stt-bridge`,
-and keeps the transcript on disk.
+<h1 align="center">Tenca</h1>
 
-## State
+<p align="center">Local-first meeting transcription for macOS, Windows and Linux.</p>
 
-| Piece | Status |
-| --- | --- |
-| Mic capture (48 kHz → 16 kHz mono WAV) | works, `mic_spike` transcribes 10 s end to end |
-| GPUI Kit window with a record button | works |
-| Engine | local STT Bridge library, OpenAI, Deepgram or any OpenAI-compatible endpoint |
-| Local engine | shared config, venv, bridge.py and models with STT Bridge; starts on demand, stops on exit |
-| Engine source | explicit Local engine (Tenca runs it) or remote provider (Tenca only sends HTTP) |
-| Engine settings | status, default model list with sizes, per-model download/delete with speed, remaining time and progress, downloaded-only selection, custom id, apply/restart |
-| Remote transcription | OpenAI, Deepgram or OpenAI-compatible endpoint with API key, model and language |
-| System audio | CoreAudio process tap on macOS; PipeWire/PulseAudio monitor via `parec` on Linux; WASAPI loopback on Windows |
-| Device changes | rebuilds system capture when the default output device or its sample rate changes mid-recording, padding the gap and keeping the audio and transcript timeline aligned |
-| Storage | one markdown file and matching WAV per session in `~/Documents/Tenca` |
-| Session list | sidebar, reads saved files |
-| Endpoint | editable in the window with remote settings, saved to config.json |
-| Pre-flight | endpoint, system audio and microphone checked before listening |
-| Meeting start | Starting meeting screen shows setup phase and progress, explains first-run setup and Allow prompts, and retries on failure |
-| Finishing transcription | Stop flushes the last utterance and finishes pending audio transcription; the screen streams arriving lines and can be canceled while keeping saved lines |
-| Titles and search | front matter per file, sidebar search over title and body |
-| Navigation | collapsible icon sidebar, Meetings, Meeting detail, Settings |
-| Meeting detail | Transcript, Notes and Summary tabs; notes jump to their line, edit and delete |
-| Meeting audio | 16 kHz mono WAV beside the markdown; play, pause, click the progress bar to seek and delete audio while transcript, notes and summary stay |
-| Playback highlight | the transcript line matching the playback position is highlighted while playing or paused, including after seeking |
-| Export | plain-text transcript and summary copy actions; Save .txt opens a native save dialog with the meeting folder and `.txt` name suggested |
-| Live notes | notes pane during recording, stamped with the elapsed time |
-| Transcript filter | All, You and Them on the saved transcript, with counts |
-| Background recording | banner and Live dot while recording on another view |
-| Recording control | draggable always-on-top floating bar with timer, microphone meter, Open and Stop; appears while the main window is minimized or unfocused |
-| Tray control | native menu bar or tray item on macOS, Windows and Linux with Open Tenca, Start meeting or Stop recording with the recording timer, Quit, and a red recording indicator |
-| Summaries | OpenAI-compatible chat model, OpenRouter and Ollama presets, auto or on demand, includes transcript and notes (including notes-only meetings), rendered as Markdown with headings, lists, emphasis, links and code |
-| Shortcuts | Cmd on macOS, Ctrl on Linux and Windows: N new, . stop or cancel finishing, 1 Meetings, 2 Live, , Settings, B sidebar |
-| Live transcript (VAD windows) | works, one line per utterance |
-| First run | permission screen with microphone and system audio status |
-| Single instance | a second launch focuses the running window on macOS and Windows |
-| Updates | macOS, Linux and Windows: in-app check, checksum-verified download, bundle, binary/AppImage or zip swap and restart |
-| Uninstall | removes the app, shortcuts and settings, optional meeting deletion |
-| Distribution | macOS `.app`, `install.sh`, Homebrew cask; Linux tarball/`install.sh`/AppImage; Windows setup installer and portable zip; CI release and optional notarization or Authenticode signing |
+Tenca records your microphone and system audio, turns conversations into searchable Markdown notes and keeps the audio and transcript on disk.
+
+![Tenca meeting transcript](assets/screenshots/meeting.png)
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="assets/screenshots/summary.png" alt="Meeting summary rendered as Markdown">
+    </td>
+    <td width="50%">
+      <img src="assets/screenshots/settings.png" alt="Transcription settings and local model list">
+    </td>
+  </tr>
+</table>
+
+## Features
+
+- Microphone and system audio capture: CoreAudio process tap on macOS, WASAPI loopback on Windows, and PipeWire or PulseAudio monitor on Linux.
+- Local transcription through a shared [stt-bridge](https://github.com/Marmanvii/stt-bridge) engine, or OpenAI, Deepgram and any OpenAI-compatible endpoint.
+- Live notes while recording, timestamped transcript, speaker filter, searchable meeting library and playback highlight.
+- Markdown summaries from any OpenAI-compatible chat model, with OpenRouter and Ollama presets and an optional auto-summarize toggle.
+- Native menu bar or tray control, floating recording bar, in-app updates and uninstall.
+- Each meeting is one Markdown file and its WAV recording in `~/Documents/Tenca`.
 
 ## Install
 
-Prebuilt releases live on [GitHub Releases](https://github.com/Marmanvii/tenca/releases/latest):
-macOS (Apple silicon), Linux x86_64 (tarball with `install.sh` and AppImage) and Windows x86_64 (setup installer and portable zip).
-Every release includes `sha256sums.txt`.
+Download the latest release from [GitHub Releases](https://github.com/Marmanvii/tenca/releases/latest). Every release includes `sha256sums.txt`.
 
 ### macOS
 
@@ -57,7 +42,7 @@ Requires macOS 14.2 or later on Apple silicon.
 curl -fsSL https://raw.githubusercontent.com/Marmanvii/tenca/main/install.sh | sh
 ```
 
-Or with Homebrew:
+With Homebrew:
 
 ```bash
 brew trust marmanvii/tap
@@ -66,146 +51,30 @@ brew install --cask marmanvii/tap/tenca
 
 ### Windows
 
-Download `Tenca-windows-x86_64-setup.exe` from the latest release and run it.
-It installs for the current user under `%LOCALAPPDATA%\Programs\Tenca` with
-Start Menu and desktop shortcuts and an entry in Installed apps, without
-administrator rights. `Tenca-windows-x86_64.zip` remains available as a
-portable copy: extract it and run `Tenca\tenca.exe`.
-
-The executable links the C runtime statically, so it does not need the Visual
-C++ redistributable. `uv.exe` ships beside it, so the local engine sets up its
-own Python 3.11 on first run without host tools. System audio is captured with
-WASAPI loopback and needs no permission prompt; the local engine installs
-faster-whisper on first run and defaults to Whisper large-v3. The Settings
-model list also offers Cohere Transcribe 2.0 through llama.cpp: the download
-fetches the GGUF files, and the first meeting with it downloads the llama.cpp
-build next to the engine: CUDA 13.5 with driver 580 or newer, CUDA 12.4 with
-551 or newer, otherwise the CPU build. `TENCA_LLAMA_VARIANT=cpu` or
-`cuda-13.5` forces one. Word timings are interpolated for that model because
-the GGUF conversion has no alignment heads. The About card supports in-app
-updates on Windows: it downloads the release zip, verifies its SHA-256 from
-`sha256sums.txt`, replaces the files next to the running `tenca.exe` after
-exit and relaunches. Keep Tenca in a writable folder; a Program Files install
-needs elevated permissions to update in place.
-
-Uninstall from Installed apps removes the app, shortcuts and registry entry
-while keeping settings and meetings. The Uninstall action in Tenca's Settings
-also removes settings and can delete meetings; for a portable copy it removes
-the app files too. Release builds are Authenticode-signed when
-`WINDOWS_CERTIFICATE_P12` and `WINDOWS_CERTIFICATE_PASSWORD` are configured as
-repository secrets; otherwise the workflow produces an unsigned installer.
+Run `Tenca-windows-x86_64-setup.exe`. It installs under `%LOCALAPPDATA%\Programs\Tenca` for the current user without admin rights. The portable `Tenca-windows-x86_64.zip` is also available.
 
 ### Linux
 
-The same install script detects Linux, verifies the checksum, and installs to
-`~/.local` (`~/.local/bin/tenca`, menu entry and hicolor icons). Pass
-`--dest /usr/local` with `sudo`, or `--system`, for a system install.
-
-```sh
+```bash
 curl -fsSL https://raw.githubusercontent.com/Marmanvii/tenca/main/install.sh | sh
 ```
 
-Or download an asset directly from the latest release:
+Or download the AppImage or tar.gz from the latest release. The local engine uses CUDA when available.
 
-```sh
-# tarball + installer
-curl -fsSLO https://github.com/Marmanvii/tenca/releases/latest/download/Tenca-linux-x86_64.tar.gz
-tar -xzf Tenca-linux-x86_64.tar.gz
-./Tenca-linux-x86_64/install.sh --launch
+To remove Tenca and its settings, use **Uninstall** in Settings. On Windows, the Installed apps entry also removes the app and shortcuts.
 
-# AppImage (bundles uv; uses FUSE, or --appimage-extract-and-run)
-curl -fsSLO https://github.com/Marmanvii/tenca/releases/latest/download/Tenca-linux-x86_64.AppImage
-chmod +x Tenca-linux-x86_64.AppImage
-./Tenca-linux-x86_64.AppImage
-```
+## How it works
 
-## Run
+Meetings stay in `~/Documents/Tenca`. Tenca manages a shared local engine through the headless `stt-bridge` library: models load when a meeting starts and release after idle, and Settings can point Tenca at an external endpoint instead.
 
-The app needs System Audio Recording permission, under Privacy & Security >
-Screen & System Audio Recording, in the System Audio Recording Only list. No
-screen recording grant is involved. Run `./scripts/make-app.sh` and open
-`dist/Tenca.app` so the permission attaches to Tenca instead of the terminal.
-Data from the old Meetlog directories moves on first launch. The bundle is
-signed ad hoc, so macOS may ask for the grant again after a rebuild. A trusted
-local certificate keeps the grants across rebuilds, but trusting it needs a
-keychain prompt. Requires macOS 14.2 or later.
-
-```bash
-# optional standalone engine app (same config, venv and models)
-open "/Applications/STT-Bridge.app"
-
-# headless audio spike: record 10 s, print the transcript
-cargo run --bin mic_spike
-
-# the app; starts the shared local engine when needed
-cargo run
-
-# debug builds can be driven from stdin or a socket through GPUI Kit's driver
-GPUI_KIT_DRIVER=stdin cargo run --features driver
-```
-
-Tenca manages the local engine itself through the headless `stt-bridge`
-library. Settings has an explicit **Source** choice: **Local engine** lets Tenca
-run and own the shared engine, while **External endpoint** sends recordings to
-any compatible server and never starts a local engine. In Local mode the first
-start creates the shared Python venv and installs `mlx-audio`, showing setup
-phases and download progress in the notice banner and Settings.
-
-The Settings model list comes from the `stt-bridge` registry with parameter
-sizes and notes; each row has its own Download and Delete button and shows
-download progress. Undownloaded rows are dimmed and not selectable; downloaded
-rows respond on hover and can be selected, with the selected model highlighted
-green. A typed custom repo id or local path is allowed for custom models (a repo
-id downloads when applied, a local path loads directly). If the STT Bridge app is already serving on the
-configured port, Tenca reuses it; otherwise it starts the engine itself and
-stops it on exit. Advanced engine settings (warm mode, API flavors, logs) live
-in the STT Bridge app, which reads the same config and model cache.
-
-### Linux
-
-The app also builds and runs on Linux. The microphone goes through `cpal`
-(ALSA), and system audio records the monitor of the default PipeWire or
-PulseAudio sink with `parec`. Install the Rust toolchain, ALSA and fontconfig
-headers (`alsa-lib`, `fontconfig` on Arch), `libxkbcommon`/`libxcb`
-development headers, PipeWire or PulseAudio (`parec`), and `python3` (`uv` is
-recommended for virtualenvs), then run:
+## Build
 
 ```bash
 cargo run
 ```
 
-The tarball installer installs `tenca` to `~/.local/bin` (or the chosen
-prefix), the desktop entry, and hicolor icons, and refreshes the desktop/icon
-caches. The AppImage is built on Ubuntu 22.04 for broad glibc compatibility
-and self-registers its menu entry pointing at the AppImage file. The AppImage
-bundles `uv`; the tarball expects `uv` or `python3` on the host. Both formats
-still use the host's PipeWire/PulseAudio `parec`, ALSA, GPU/Vulkan drivers, and
-the shared engine directory. Build the artifacts locally with
-`./scripts/make-linux-release.sh` (needs `curl`, `file`,
-`desktop-file-utils`, and the build headers above).
+On macOS, run `./scripts/make-app.sh` to create `dist/Tenca.app` so the system audio permission attaches to Tenca. Packaging scripts for Linux and Windows live in `scripts/`.
 
-Settings and the lock file live in `~/.config/tenca`; meetings stay in
-`~/Documents/Tenca`; the shared engine lives in `~/.local/share/STTBridge`.
-On first launch Tenca installs a `tenca.desktop` entry in
-`~/.local/share/applications` and hicolor icons under `~/.local/share/icons`
-pointing at the current binary (or AppImage), so it appears in application
-launchers and its title bar and taskbar show the Tenca name and icon.
-The tray icon uses StatusNotifierItem, so panels that hide status notifiers need
-an AppIndicator extension. Permissions are not gated per app on Linux, so the
-first run screen shows both inputs as allowed. The About card supports in-app updates on Linux: it downloads
-the matching release asset (tarball binary, or the AppImage when running from
-one), verifies its SHA-256, replaces the installed file and relaunches. Updates
-for system-wide installs under `/usr` need a privileged reinstall. `.app`
-packaging and the Homebrew cask remain macOS-only.
+---
 
-## Why this shape
-
-The model is the expensive part, so it lives outside the app. Tenca links the
-headless `stt-bridge` library to manage the same Python sidecar, config and
-checkpoints as the standalone app, then talks to it over loopback. The engine
-still loads checkpoints lazily and releases them after idle, and Tenca remains
-free to point at OpenAI, Deepgram or another compatible endpoint instead.
-
-## Roadmap
-
-Milestones, status and target dates live in the [Tenca Roadmap](https://github.com/users/Marmanvii/projects/1) project. Completed phases are closed and upcoming phases are open there.
+Named after the tenca, the Chilean mockingbird that imitates other birds. Roadmap and milestones live in the [Tenca Roadmap](https://github.com/users/Marmanvii/projects/1).
