@@ -7,7 +7,19 @@ use std::path::Path;
 pub struct Line {
     pub at: f64,
     pub channel: usize,
+    /// Remote speaker number (1-based) for system audio; `None` means `Them`.
+    pub speaker: Option<usize>,
     pub text: String,
+}
+
+pub fn speaker_name(channel: usize, speaker: Option<usize>) -> String {
+    if channel == 0 {
+        "You".to_string()
+    } else if let Some(number) = speaker {
+        format!("Them {number}")
+    } else {
+        "Them".to_string()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -46,17 +58,21 @@ fn parse_clock(text: &str) -> Option<f64> {
     }
 }
 
-/// `**You** `00:12` · 14:03 · text`, with the wall clock optional.
+/// `**You** `00:12` · 14:03 · text`, with `**Them 1**` or `**Them**` for the
+/// system channel and the wall clock optional.
 fn parse_line(text: &str) -> Option<Line> {
-    let channel = if text.starts_with("**You**") {
-        0
-    } else if text.starts_with("**Them**") {
-        1
+    let rest = text.strip_prefix("**")?;
+    let (who, rest) = rest.split_once("**")?;
+    let (channel, speaker) = if who == "You" {
+        (0, None)
+    } else if who == "Them" {
+        (1, None)
+    } else if let Some(number) = who.strip_prefix("Them ").and_then(|value| value.parse::<usize>().ok()).filter(|number| *number > 0) {
+        (1, Some(number))
     } else {
         return None;
     };
-    let rest = text.splitn(2, '`').nth(1)?;
-    let (stamp, rest) = rest.split_once('`')?;
+    let (stamp, rest) = rest.split_once('`')?.1.split_once('`')?;
     let at = parse_clock(stamp)?;
     let rest = rest.trim_start_matches([' ', '·']);
     let body = match rest.split_once(" · ") {
@@ -66,6 +82,7 @@ fn parse_line(text: &str) -> Option<Line> {
     Some(Line {
         at,
         channel,
+        speaker,
         text: body.trim().to_string(),
     })
 }
@@ -202,7 +219,7 @@ pub fn note_line(note: &Note) -> String {
 }
 
 pub fn transcript_line(line: &Line) -> String {
-    let who = if line.channel == 0 { "You" } else { "Them" };
+    let who = speaker_name(line.channel, line.speaker);
     format!("**{who}** `{}` · {}", clock(line.at), line.text)
 }
 
@@ -417,10 +434,25 @@ mod tests {
     }
 
     #[test]
+    fn speaker_labels_round_trip_and_keep_plain_them() {
+        let plain = parse_line("**Them** `00:04` · hello").unwrap();
+        assert_eq!(plain.channel, 1);
+        assert_eq!(plain.speaker, None);
+        assert_eq!(speaker_name(plain.channel, plain.speaker), "Them");
+        let numbered = parse_line("**Them 2** `00:06` · hola").unwrap();
+        assert_eq!(numbered.channel, 1);
+        assert_eq!(numbered.speaker, Some(2));
+        assert_eq!(transcript_line(&numbered), "**Them 2** `00:06` · hola");
+        assert_eq!(speaker_name(0, None), "You");
+        assert_eq!(speaker_name(1, Some(1)), "Them 1");
+    }
+
+    #[test]
     fn writes_lines_back_in_the_same_shape() {
         let line = Line {
             at: 62.0,
             channel: 0,
+            speaker: None,
             text: "hello".to_string(),
         };
         assert_eq!(transcript_line(&line), "**You** `01:02` · hello");
@@ -439,16 +471,19 @@ mod tests {
             Line {
                 at: 1.0,
                 channel: 0,
+            speaker: None,
                 text: "one".to_string(),
             },
             Line {
                 at: 3.0,
                 channel: 1,
+            speaker: None,
                 text: "two".to_string(),
             },
             Line {
                 at: 5.0,
                 channel: 0,
+            speaker: None,
                 text: "three".to_string(),
             },
         ];
@@ -466,11 +501,13 @@ mod tests {
             Line {
                 at: 4.0,
                 channel: 1,
+            speaker: None,
                 text: "later".to_string(),
             },
             Line {
                 at: 2.0,
                 channel: 0,
+            speaker: None,
                 text: "earlier".to_string(),
             },
         ];

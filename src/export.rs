@@ -40,7 +40,7 @@ pub fn transcript_text(meeting: &Meeting) -> String {
         out.push_str("\n\n");
     }
     for line in &meeting.lines {
-        let who = if line.channel == 0 { "You" } else { "Them" };
+        let who = crate::meeting::speaker_name(line.channel, line.speaker);
         out.push_str(&format!(
             "{who} [{}] {}\n",
             clock(line.at),
@@ -118,11 +118,13 @@ mod tests {
                 Line {
                     at: 2.0,
                     channel: 0,
+                speaker: None,
                     text: "Hola a todos.".to_string(),
                 },
                 Line {
                     at: 65.0,
                     channel: 1,
+                speaker: None,
                     text: "We should freeze hiring.".to_string(),
                 },
             ],
@@ -141,6 +143,20 @@ mod tests {
             text,
             "Budget review\n\nYou [00:02] Hola a todos.\nThem [01:05] We should freeze hiring.\n"
         );
+    }
+
+    #[test]
+    fn transcript_keeps_remote_speaker_numbers() {
+        let mut meeting = sample();
+        meeting.lines.push(Line {
+            at: 70.0,
+            channel: 1,
+            speaker: Some(2),
+            text: "Segundo.".to_string(),
+        });
+        let text = transcript_text(&meeting);
+        assert!(text.contains("Them 2 [01:10] Segundo."), "{text}");
+        assert!(text.contains("Them [01:05] We should freeze hiring."), "{text}");
     }
 
     #[test]

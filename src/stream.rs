@@ -2,6 +2,7 @@
 //! finished utterance is transcribed and reported on the returned channel.
 
 use crate::config::RemoteConfig;
+use std::collections::HashMap;
 use crate::{audio, bridge, remote, system};
 use cpal::traits::StreamTrait;
 use anyhow::{Context, Result};
@@ -29,9 +30,137 @@ fn gap_silence_count(mic_samples: usize, mic_rate: u32, sys_rate: u32) -> usize 
     (mic_samples as f64 * sys_rate as f64 / mic_rate as f64).round() as usize
 }
 
+const ECHO_RATE: u32 = 1_000;
+const ECHO_MAX_LAG_MS: usize = 1_000;
+const ECHO_HISTORY_MS: usize = 45_000;
+
+/// Recent system audio at 1 kHz, used to recognize loudspeaker echo in the
+/// microphone channel even when speech recognition returns different text.
+struct EchoHistory {
+    samples: Vec<f32>,
+    base: i64,
+}
+
+impl EchoHistory {
+    fn new() -> Self {
+        Self {
+            samples: Vec::new(),
+            base: 0,
+        }
+    }
+
+    fn append(&mut self, at: f64, chunk: &[f32], rate: u32) {
+        if chunk.is_empty() {
+            return;
+        }
+        let mono = audio::resample_linear(chunk, rate, ECHO_RATE);
+        let start = (at * ECHO_RATE as f64).round() as i64;
+        if self.samples.is_empty() {
+            self.base = start;
+        } else {
+            let end = self.base + self.samples.len() as i64;
+            if start > end {
+                let gap = (start - end).min(ECHO_HISTORY_MS as i64) as usize;
+                self.samples.resize(self.samples.len() + gap, 0.0);
+            } else if start < end {
+                let offset = (start - self.base).max(0) as usize;
+                if offset < self.samples.len() {
+                    self.samples.truncate(offset);
+                } else {
+                    self.base = start;
+                    self.samples.clear();
+                }
+            }
+        }
+        self.samples.extend_from_slice(&mono);
+        if self.samples.len() > ECHO_HISTORY_MS {
+            let cut = self.samples.len() - ECHO_HISTORY_MS;
+            self.samples.drain(..cut);
+            self.base += cut as i64;
+        }
+    }
+
+    fn slice(&self, start_secs: f64, len: usize) -> Vec<f32> {
+        let start = (start_secs * ECHO_RATE as f64).round() as i64;
+        let relative = start - self.base;
+        let mut out = vec![0.0; len];
+        for (index, value) in out.iter_mut().enumerate() {
+            let source = relative + index as i64;
+            if source >= 0 {
+                if let Some(sample) = self.samples.get(source as usize) {
+                    *value = *sample;
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Correlates a microphone utterance with recent system audio at speaker
+/// latencies. A strong match means the microphone is hearing the speakers.
+fn echo_score(segment: &Segment, history: &EchoHistory) -> f64 {
+    if history.samples.is_empty() || segment.samples.len() < segment.rate as usize / 4 {
+        return 0.0;
+    }
+    let mic = audio::resample_linear(&segment.samples, segment.rate, ECHO_RATE);
+    let frames = mic.len();
+    if frames < 250 {
+        return 0.0;
+    }
+    let sys = history.slice(
+        segment.at - ECHO_MAX_LAG_MS as f64 / ECHO_RATE as f64,
+        frames + ECHO_MAX_LAG_MS,
+    );
+    let mic_energy: f64 = mic.iter().map(|sample| (*sample as f64).powi(2)).sum();
+    if (mic_energy / frames as f64).sqrt() < 0.002 {
+        return 0.0;
+    }
+
+    let correlate = |delay: usize| -> f64 {
+        let offset = ECHO_MAX_LAG_MS - delay;
+        let mut dot = 0.0f64;
+        let mut mic_sum = 0.0f64;
+        let mut sys_sum = 0.0f64;
+        for (index, sample) in mic.iter().enumerate() {
+            let own = *sample as f64;
+            let other = sys[index + offset] as f64;
+            dot += own * other;
+            mic_sum += own * own;
+            sys_sum += other * other;
+        }
+        if sys_sum <= 0.0 || mic_sum <= 0.0 {
+            0.0
+        } else {
+            dot / (mic_sum * sys_sum).sqrt()
+        }
+    };
+
+    let mut best = 0.0f64;
+    let mut best_delay = 0usize;
+    for delay in (0..=ECHO_MAX_LAG_MS).step_by(4) {
+        let score = correlate(delay);
+        if score > best {
+            best = score;
+            best_delay = delay;
+        }
+    }
+    let low = best_delay.saturating_sub(4);
+    let high = (best_delay + 4).min(ECHO_MAX_LAG_MS);
+    for delay in low..=high {
+        best = best.max(correlate(delay));
+    }
+    best
+}
+
+fn looks_like_echo(segment: &Segment, history: &EchoHistory) -> bool {
+    echo_score(segment, history) >= 0.30
+}
+
+#[derive(Debug)]
 pub struct Line {
     pub channel: usize,
     pub at: f64,
+    pub speaker: Option<usize>,
     pub text: String,
 }
 
@@ -42,15 +171,16 @@ pub struct Segment {
     rate: u32,
 }
 
-fn write_mixed(
+fn write_frames(
     writer: &mut hound::WavWriter<std::io::BufWriter<std::fs::File>>,
     mic: &[f32],
     sys: &[f32],
 ) -> Result<()> {
     for index in 0..mic.len().max(sys.len()) {
-        let sample =
-            mic.get(index).copied().unwrap_or(0.0) + sys.get(index).copied().unwrap_or(0.0);
-        writer.write_sample((((sample * 0.5).clamp(-1.0, 1.0)) * 32767.0) as i16)?;
+        let left = mic.get(index).copied().unwrap_or(0.0).clamp(-1.0, 1.0);
+        let right = sys.get(index).copied().unwrap_or(0.0).clamp(-1.0, 1.0);
+        writer.write_sample((left * 32767.0) as i16)?;
+        writer.write_sample((right * 32767.0) as i16)?;
     }
     Ok(())
 }
@@ -68,7 +198,7 @@ impl Recorder {
         let writer = hound::WavWriter::create(
             path,
             hound::WavSpec {
-                channels: 1,
+                channels: 2,
                 sample_rate: 16_000,
                 bits_per_sample: 16,
                 sample_format: hound::SampleFormat::Int,
@@ -100,7 +230,7 @@ impl Recorder {
         self.mic_pending.extend(mic_rs.push(mic));
         self.sys_pending.extend(sys_rs.push(sys));
         let frames = self.mic_pending.len().min(self.sys_pending.len());
-        write_mixed(
+        write_frames(
             &mut self.writer,
             &self.mic_pending[..frames],
             &self.sys_pending[..frames],
@@ -115,7 +245,7 @@ impl Recorder {
         if frames == 0 {
             return Ok(());
         }
-        write_mixed(&mut self.writer, &self.mic_pending, &self.sys_pending)?;
+        write_frames(&mut self.writer, &self.mic_pending, &self.sys_pending)?;
         self.mic_pending.clear();
         self.sys_pending.clear();
         Ok(())
@@ -136,6 +266,8 @@ pub struct Handle {
     done: Arc<AtomicBool>,
     pending: Arc<AtomicUsize>,
     inflight: Arc<AtomicUsize>,
+    echo_ranges: Arc<Mutex<Vec<(f64, f64)>>>,
+    error: Arc<Mutex<Option<String>>>,
 }
 
 impl Handle {
@@ -162,6 +294,24 @@ impl Handle {
     /// Peak of the last microphone chunk, 0.0 to 1.0.
     pub fn level(&self) -> f32 {
         f32::from_bits(self.level.load(Ordering::Relaxed))
+    }
+
+    /// Time ranges where the microphone picked up speaker echo.
+    pub fn echo_ranges(&self) -> Vec<(f64, f64)> {
+        self.echo_ranges
+            .lock()
+            .map(|ranges| ranges.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn set_error(&self, message: String) {
+        if let Ok(mut error) = self.error.lock() {
+            *error = Some(message);
+        }
+    }
+
+    pub fn error(&self) -> Option<String> {
+        self.error.lock().ok().and_then(|error| error.clone())
     }
 }
 
@@ -327,14 +477,17 @@ impl Gate {
 }
 
 pub fn start(base: String) -> Result<(Handle, Receiver<Line>)> {
-    start_with_audio(base, None, None)
+    start_with_audio(base, None, None, String::new(), true)
 }
 
 pub fn start_with_audio(
     base: String,
     remote_config: Option<RemoteConfig>,
     audio_path: Option<PathBuf>,
+    session_id: String,
+    streaming: bool,
 ) -> Result<(Handle, Receiver<Line>)> {
+    let echo_ranges = Arc::new(Mutex::new(Vec::<(f64, f64)>::new()));
     let stop = Arc::new(AtomicBool::new(false));
     let cancel = Arc::new(AtomicBool::new(false));
     let level = Arc::new(AtomicU32::new(0));
@@ -389,27 +542,26 @@ pub fn start_with_audio(
             work_tx,
             recorder,
             started,
+            streaming,
+            echo_ranges: echo_ranges.clone(),
         };
         thread::spawn(move || run_capture_loop(ctx));
     }
 
-    {
+    if streaming {
         let cancel = cancel.clone();
         let pending = pending.clone();
         let inflight = inflight.clone();
         thread::spawn(move || {
-            let transcribe = |wav: &[u8]| -> Result<String> {
-                match &remote_config {
-                    Some(settings) => remote::transcribe(wav, &base, settings),
-                    None => bridge::transcribe(wav, &base),
-                }
-            };
             let mut held: Option<(Line, Instant)> = None;
             let mut emitted: Vec<(usize, f64, String)> = Vec::new();
+            let mut speaker_ids: HashMap<usize, usize> = HashMap::new();
+            let mut next_speaker = 1usize;
             loop {
                 if cancel.load(Ordering::SeqCst) {
                     if let Some((line, _)) = held.take() {
-                        emit(line, &mut emitted, &line_tx, &pending, &inflight);
+                        send_line(line, &mut emitted, &line_tx, &inflight);
+                        pending.fetch_sub(1, Ordering::SeqCst);
                     }
                     break;
                 }
@@ -435,28 +587,95 @@ pub fn start_with_audio(
                             pending.fetch_sub(1, Ordering::SeqCst);
                             continue;
                         };
-                        let result = transcribe(&wav);
+                        let result: Result<Vec<(Option<usize>, f64, String)>> =
+                            if segment.channel == 1 && remote_config.is_none() {
+                                bridge::transcribe_rich(
+                                    &wav,
+                                    &base,
+                                    Duration::from_secs(300),
+                                    Some(session_id.as_str()),
+                                    true,
+                                )
+                                .map(|transcript| {
+                                    if transcript.pieces.iter().any(|piece| piece.speaker.is_some()) {
+                                        transcript
+                                            .pieces
+                                            .into_iter()
+                                            .filter_map(|piece| {
+                                                let text = piece.text.trim().to_string();
+                                                if text.is_empty() {
+                                                    return None;
+                                                }
+                                                let start = if piece.start.is_finite() {
+                                                    piece.start.max(0.0)
+                                                } else {
+                                                    0.0
+                                                };
+                                                Some((piece.speaker, segment.at + start, text))
+                                            })
+                                            .collect()
+                                    } else if transcript.text.trim().is_empty() {
+                                        Vec::new()
+                                    } else {
+                                        vec![(None, segment.at, transcript.text.trim().to_string())]
+                                    }
+                                })
+                            } else {
+                                let text = match &remote_config {
+                                    Some(settings) => remote::transcribe(&wav, &base, settings),
+                                    None => bridge::transcribe(&wav, &base),
+                                };
+                                text.map(|text| {
+                                    if text.trim().is_empty() {
+                                        Vec::new()
+                                    } else {
+                                        vec![(None, segment.at, text.trim().to_string())]
+                                    }
+                                })
+                            };
                         if cancel.load(Ordering::SeqCst) {
                             pending.fetch_sub(1, Ordering::SeqCst);
                             if let Some((line, _)) = held.take() {
-                                emit(line, &mut emitted, &line_tx, &pending, &inflight);
+                                send_line(line, &mut emitted, &line_tx, &inflight);
+                                pending.fetch_sub(1, Ordering::SeqCst);
                             }
                             break;
                         }
                         match result {
-                            Ok(text) if !text.trim().is_empty() => {
-                                let line = Line {
-                                    channel: segment.channel,
-                                    at: segment.at,
-                                    text: text.trim().to_string(),
-                                };
-                                if line.channel == 1 {
-                                    emit(line, &mut emitted, &line_tx, &pending, &inflight);
-                                } else {
-                                    if let Some((old, _)) = held.take() {
-                                        emit(old, &mut emitted, &line_tx, &pending, &inflight);
+                            Ok(pieces) if !pieces.is_empty() => {
+                                if segment.channel == 1 {
+                                    for (raw_speaker, at, text) in pieces {
+                                        let speaker = raw_speaker.map(|raw| {
+                                            *speaker_ids.entry(raw).or_insert_with(|| {
+                                                let assigned = next_speaker;
+                                                next_speaker += 1;
+                                                assigned
+                                            })
+                                        });
+                                        let line = Line {
+                                            channel: 1,
+                                            at,
+                                            speaker,
+                                            text,
+                                        };
+                                        send_line(line, &mut emitted, &line_tx, &inflight);
                                     }
-                                    held = Some((line, Instant::now()));
+                                    pending.fetch_sub(1, Ordering::SeqCst);
+                                } else {
+                                    let (_, _, text) = pieces.into_iter().next().unwrap();
+                                    if let Some((old, _)) = held.take() {
+                                        send_line(old, &mut emitted, &line_tx, &inflight);
+                                        pending.fetch_sub(1, Ordering::SeqCst);
+                                    }
+                                    held = Some((
+                                        Line {
+                                            channel: 0,
+                                            at: segment.at,
+                                            speaker: None,
+                                            text,
+                                        },
+                                        Instant::now(),
+                                    ));
                                 }
                             }
                             Ok(_) => {
@@ -471,7 +690,8 @@ pub fn start_with_audio(
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                     Err(mpsc::RecvTimeoutError::Disconnected) => {
                         if let Some((line, _)) = held.take() {
-                            emit(line, &mut emitted, &line_tx, &pending, &inflight);
+                            send_line(line, &mut emitted, &line_tx, &inflight);
+                            pending.fetch_sub(1, Ordering::SeqCst);
                         }
                         break;
                     }
@@ -483,10 +703,14 @@ pub fn start_with_audio(
                     .unwrap_or(false);
                 if held_due {
                     let (line, _) = held.take().unwrap();
-                    emit(line, &mut emitted, &line_tx, &pending, &inflight);
+                    send_line(line, &mut emitted, &line_tx, &inflight);
+                    pending.fetch_sub(1, Ordering::SeqCst);
                 }
             }
         });
+    } else {
+        drop(work_rx);
+        drop(line_tx);
     }
 
     Ok((
@@ -497,9 +721,160 @@ pub fn start_with_audio(
             done,
             pending,
             inflight,
+            echo_ranges,
+            error: Arc::new(Mutex::new(None)),
         },
         line_rx,
     ))
+}
+
+/// Transcribes a finished stereo recording after the meeting has stopped.
+pub fn start_batch(
+    base: String,
+    remote_config: Option<RemoteConfig>,
+    audio_path: PathBuf,
+    session_id: String,
+    echo_ranges: Vec<(f64, f64)>,
+) -> Result<(Handle, Receiver<Line>)> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    let (line_tx, line_rx) = mpsc::channel::<Line>();
+    let handle = Handle {
+        stop: Arc::new(AtomicBool::new(true)),
+        cancel: cancel.clone(),
+        level: Arc::new(AtomicU32::new(0)),
+        done: Arc::new(AtomicBool::new(true)),
+        pending: Arc::new(AtomicUsize::new(0)),
+        inflight: Arc::new(AtomicUsize::new(0)),
+        echo_ranges: Arc::new(Mutex::new(Vec::new())),
+        error: Arc::new(Mutex::new(None)),
+    };
+    let inflight = handle.inflight.clone();
+    let error = handle.error.clone();
+    thread::spawn(move || {
+        match batch_lines(
+            &audio_path,
+            &base,
+            remote_config.as_ref(),
+            &session_id,
+            &echo_ranges,
+        ) {
+            Ok(lines) => {
+                for line in lines {
+                    if cancel.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    inflight.fetch_add(1, Ordering::SeqCst);
+                    if line_tx.send(line).is_err() {
+                        inflight.fetch_sub(1, Ordering::SeqCst);
+                        break;
+                    }
+                }
+            }
+            Err(err) => {
+                let message = format!("{err:#}");
+                eprintln!("batch: {message}");
+                if let Ok(mut error) = error.lock() {
+                    *error = Some(message);
+                }
+            }
+        }
+    });
+    Ok((handle, line_rx))
+}
+
+fn batch_lines(
+    audio_path: &Path,
+    base: &str,
+    remote_config: Option<&RemoteConfig>,
+    session_id: &str,
+    echo_ranges: &[(f64, f64)],
+) -> Result<Vec<Line>> {
+    let (mic, sys) = audio::read_stereo(audio_path)?;
+    let mut lines = Vec::new();
+    let mut speaker_ids: HashMap<usize, usize> = HashMap::new();
+    let mut next_speaker = 1usize;
+    for (channel, recording) in [(0usize, mic), (1usize, sys)] {
+        if recording.samples.is_empty() {
+            continue;
+        }
+        let wav = audio::wav_16k(&recording)?;
+        let transcript = match remote_config {
+            Some(settings) => remote::transcribe_rich(&wav, base, settings, channel == 1)?,
+            None => bridge::transcribe_rich(
+                &wav,
+                base,
+                Duration::from_secs(45 * 60),
+                Some(session_id),
+                channel == 1,
+            )?,
+        };
+        let mut pieces = transcript.pieces;
+        if pieces.is_empty() && !transcript.text.trim().is_empty() {
+            pieces.push(bridge::Piece {
+                start: 0.0,
+                end: 0.0,
+                speaker: None,
+                text: transcript.text.trim().to_string(),
+            });
+        }
+        for piece in pieces {
+            let text = piece.text.trim();
+            if text.is_empty() {
+                continue;
+            }
+            let at = if piece.start.is_finite() {
+                piece.start.max(0.0)
+            } else {
+                0.0
+            };
+            let end = if piece.end.is_finite() {
+                piece.end.max(at)
+            } else {
+                at
+            };
+            if channel == 0
+                && echo_ranges
+                    .iter()
+                    .any(|(start, stop)| at < stop + 0.25 && end > start - 0.25)
+            {
+                continue;
+            }
+            let speaker = if channel == 1 {
+                piece.speaker.map(|raw| {
+                    *speaker_ids.entry(raw).or_insert_with(|| {
+                        let assigned = next_speaker;
+                        next_speaker += 1;
+                        assigned
+                    })
+                })
+            } else {
+                None
+            };
+            lines.push(Line {
+                channel,
+                at,
+                speaker,
+                text: text.to_string(),
+            });
+        }
+    }
+    let system: Vec<(f64, String)> = lines
+        .iter()
+        .filter(|line| line.channel == 1)
+        .map(|line| (line.at, line.text.clone()))
+        .collect();
+    lines.retain(|line| {
+        !(line.channel == 0
+            && system
+                .iter()
+                .any(|(at, text)| (at - line.at).abs() < 4.0 && same_speech(text, &line.text)))
+    });
+    lines.sort_by(|left, right| {
+        left.at
+            .total_cmp(&right.at)
+            .then(left.channel.cmp(&right.channel))
+    });
+    Ok(lines)
 }
 
 struct CaptureLoop {
@@ -513,6 +888,8 @@ struct CaptureLoop {
     work_tx: mpsc::SyncSender<Segment>,
     recorder: Option<Recorder>,
     started: Instant,
+    streaming: bool,
+    echo_ranges: Arc<Mutex<Vec<(f64, f64)>>>,
 }
 
 fn run_capture_loop(ctx: CaptureLoop) {
@@ -527,6 +904,8 @@ fn run_capture_loop(ctx: CaptureLoop) {
         work_tx,
         recorder,
         started,
+        streaming,
+        echo_ranges,
     } = ctx;
 
     let mut initialized = false;
@@ -536,6 +915,7 @@ fn run_capture_loop(ctx: CaptureLoop) {
     let mut sys_rate: Option<u32> = None;
     let mut mic_rate_value: Option<u32> = None;
     let mut recorder = recorder;
+    let mut echo_history = EchoHistory::new();
     loop {
         let stopping = stop.load(Ordering::SeqCst);
         if mic_rate_value.is_none() {
@@ -561,8 +941,10 @@ fn run_capture_loop(ctx: CaptureLoop) {
                             tail_segments.push(segment);
                         }
                     }
-                    for segment in tail_segments {
-                        enqueue(&work_tx, &pending, segment);
+                    if streaming {
+                        for segment in tail_segments {
+                            enqueue(&work_tx, &pending, segment);
+                        }
                     }
                     if initialized {
                         if let Some(recorder) = recorder.as_mut() {
@@ -584,7 +966,9 @@ fn run_capture_loop(ctx: CaptureLoop) {
                 SystemEvent::Ready { sink, rate } => {
                     if let Some(gate) = sys_gate.as_mut() {
                         if let Some(segment) = gate.flush() {
-                            enqueue(&work_tx, &pending, segment);
+                            if streaming {
+                                enqueue(&work_tx, &pending, segment);
+                            }
                         }
                     }
                     sys_sink = Some(sink);
@@ -631,7 +1015,11 @@ fn run_capture_loop(ctx: CaptureLoop) {
             let mut sys_chunk = Vec::new();
             if let (Some(gate), Some(sink)) = (sys_gate.as_mut(), sys_sink.as_ref()) {
                 sys_chunk = sink.take();
+                let chunk_start = gate.base + gate.seen as f64 / gate.rate as f64;
                 sys_segments = gate.push(&sys_chunk);
+                if let Some(rate) = sys_rate {
+                    echo_history.append(chunk_start, &sys_chunk, rate);
+                }
             } else if let (Some(mic), Some(sys)) = (mic_rate_value, sys_rate) {
                 // Keep the recorder on the microphone clock while the
                 // system stream restarts.
@@ -648,10 +1036,22 @@ fn run_capture_loop(ctx: CaptureLoop) {
                 }
             }
             for segment in mic_segments {
-                enqueue(&work_tx, &pending, segment);
+                if looks_like_echo(&segment, &echo_history) {
+                    let end = segment.at
+                        + segment.samples.len() as f64 / segment.rate as f64;
+                    if let Ok(mut ranges) = echo_ranges.lock() {
+                        ranges.push((segment.at, end));
+                    }
+                    continue;
+                }
+                if streaming {
+                    enqueue(&work_tx, &pending, segment);
+                }
             }
-            for segment in sys_segments {
-                enqueue(&work_tx, &pending, segment);
+            if streaming {
+                for segment in sys_segments {
+                    enqueue(&work_tx, &pending, segment);
+                }
             }
             if let Some(recorder) = recorder.as_mut() {
                 if let Err(err) = recorder.push(&mic_chunk, &sys_chunk) {
@@ -769,11 +1169,10 @@ fn enqueue(work_tx: &mpsc::SyncSender<Segment>, pending: &AtomicUsize, segment: 
     }
 }
 
-fn emit(
+fn send_line(
     line: Line,
     emitted: &mut Vec<(usize, f64, String)>,
     tx: &Sender<Line>,
-    pending: &AtomicUsize,
     inflight: &AtomicUsize,
 ) {
     let echo = emitted.iter().any(|(channel, at, text)| {
@@ -789,7 +1188,6 @@ fn emit(
             inflight.fetch_sub(1, Ordering::SeqCst);
         }
     }
-    pending.fetch_sub(1, Ordering::SeqCst);
 }
 
 #[cfg(test)]
@@ -835,6 +1233,8 @@ mod tests {
             done: Arc::new(AtomicBool::new(false)),
             pending: Arc::new(AtomicUsize::new(0)),
             inflight: Arc::new(AtomicUsize::new(0)),
+            echo_ranges: Arc::new(Mutex::new(Vec::new())),
+            error: Arc::new(Mutex::new(None)),
         };
         assert!(!handle.has_work());
         handle.pending.fetch_add(1, Ordering::SeqCst);
@@ -906,6 +1306,8 @@ mod tests {
             work_tx,
             recorder: Some(recorder),
             started: Instant::now(),
+            streaming: true,
+            echo_ranges: Arc::new(Mutex::new(Vec::new())),
         };
         let handle = thread::spawn(move || run_capture_loop(ctx));
         thread::sleep(Duration::from_millis(70));
@@ -927,7 +1329,8 @@ mod tests {
         drop(work_rx);
         let reader = hound::WavReader::open(&path).unwrap();
         assert_eq!(reader.spec().sample_rate, 16_000);
-        let frames = reader.into_samples::<i16>().count();
+        assert_eq!(reader.spec().channels, 2);
+        let frames = reader.into_samples::<i16>().count() / 2;
         assert!((frames as isize - 1760).abs() <= 4, "frames={frames}");
         let _ = std::fs::remove_file(&path);
     }
@@ -981,20 +1384,179 @@ mod tests {
 
         let reader = hound::WavReader::open(&path).unwrap();
         assert_eq!(reader.spec().sample_rate, 16_000);
+        assert_eq!(reader.spec().channels, 2);
         let samples: Vec<i16> = reader.into_samples::<i16>().map(|s| s.unwrap()).collect();
+        let frames = samples.len() / 2;
         assert!(
-            (samples.len() as isize - 4800).abs() <= 2,
-            "unexpected length {}",
-            samples.len()
+            (frames as isize - 4800).abs() <= 2,
+            "unexpected frames {frames}"
         );
-        assert!((samples[0] - 12287).abs() <= 1);
-        assert!((samples[1600] - 8191).abs() <= 1);
-        assert!((samples[3200] - 12287).abs() <= 1);
+        assert!((samples[0] - 16383).abs() <= 1);
+        assert!((samples[1] - 8191).abs() <= 1);
+        assert!((samples[3200] - 16383).abs() <= 1);
+        assert!((samples[3201] - 0).abs() <= 1);
+        assert!((samples[6400] - 16383).abs() <= 1);
+        assert!((samples[6401] - 8191).abs() <= 1);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    fn speech_like(seconds: f64, rate: u32, offset: f32) -> Vec<f32> {
+        let count = (seconds * rate as f64) as usize;
+        (0..count)
+            .map(|index| {
+                let t = (index as f32 / rate as f32) + offset;
+                let carrier = (2.0 * std::f32::consts::PI * 173.0 * t).sin()
+                    + 0.55 * (2.0 * std::f32::consts::PI * 311.0 * t + 0.7).sin()
+                    + 0.3 * (2.0 * std::f32::consts::PI * 523.0 * t + 1.1).sin();
+                let envelope = 0.35 + 0.65 * (2.0 * std::f32::consts::PI * 2.3 * t).sin().abs();
+                (carrier * envelope * 0.22) as f32
+            })
+            .collect()
+    }
+
+    #[test]
+    fn speaker_echo_is_recognized_in_the_microphone_channel() {
+        let rate = 48_000;
+        let system = speech_like(9.0, rate, 0.0);
+        let mut history = EchoHistory::new();
+        history.append(0.0, &system, rate);
+
+        let at = 5.0f64;
+        let delay = 0.18f64;
+        let seconds = 2.5;
+        let start = ((at - delay).max(0.0) * rate as f64) as usize;
+        let count = (seconds * rate as f64) as usize;
+        let mic: Vec<f32> = system[start..start + count]
+            .iter()
+            .map(|sample| sample * 0.35 + 0.002)
+            .collect();
+        let echo = Segment {
+            channel: 0,
+            at,
+            samples: mic,
+            rate,
+        };
+        assert!(looks_like_echo(&echo, &history));
+
+        let user: Vec<f32> = {
+            let mut state = 0x1234_5678u32;
+            let mut smooth = 0.0f32;
+            (0..segment_samples(seconds, rate))
+                .map(|index| {
+                    state ^= state << 13;
+                    state ^= state >> 17;
+                    state ^= state << 5;
+                    let noise = (state as f32 / u32::MAX as f32) - 0.5;
+                    smooth = 0.9 * smooth + 0.1 * noise;
+                    let envelope = 0.35
+                        + 0.65
+                            * (2.0 * std::f32::consts::PI * 1.7 * index as f32 / rate as f32)
+                                .sin()
+                                .abs();
+                    smooth * envelope * 0.6
+                })
+                .collect()
+        };
+        let spoken = Segment {
+            channel: 0,
+            at,
+            samples: user,
+            rate,
+        };
+        assert!(!looks_like_echo(&spoken, &history));
+    }
+
+    fn segment_samples(seconds: f64, rate: u32) -> usize {
+        (seconds * rate as f64) as usize
+    }
+
+    #[test]
+    fn batch_lines_split_channels_filter_echo_and_map_speakers() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let path = std::env::temp_dir().join(format!("tenca-batch-{}.wav", std::process::id()));
+        let mut writer = hound::WavWriter::create(
+            &path,
+            hound::WavSpec {
+                channels: 2,
+                sample_rate: 16_000,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )
+        .unwrap();
+        for _ in 0..16_000 {
+            writer.write_sample(0i16).unwrap();
+            writer.write_sample(0i16).unwrap();
+        }
+        writer.finalize().unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mic = r#"{"text":"user speaks remote echo We should ship","segments":[
+            {"start":0.2,"end":1.0,"text":"user speaks"},
+            {"start":2.0,"end":3.0,"text":"remote echo"},
+            {"start":4.0,"end":5.0,"text":"We should ship"}
+        ]}"#;
+        let system = r#"{"text":"remote echo We should ship","segments":[
+            {"start":1.0,"end":3.0,"text":"remote echo","speaker":2},
+            {"start":4.0,"end":5.0,"text":"We should ship","speaker":0}
+        ]}"#;
+        let server = std::thread::spawn(move || {
+            let mut bodies = Vec::new();
+            for response in [mic, system] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = Vec::new();
+                let mut buffer = [0u8; 4096];
+                loop {
+                    let n = stream.read(&mut buffer).unwrap();
+                    if n == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&buffer[..n]);
+                    if let Some(end) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let headers = String::from_utf8_lossy(&request[..end]).to_lowercase();
+                        let length: usize = headers
+                            .lines()
+                            .find_map(|line| line.strip_prefix("content-length:"))
+                            .and_then(|value| value.trim().parse().ok())
+                            .unwrap_or(0);
+                        if request.len() >= end + 4 + length {
+                            break;
+                        }
+                    }
+                }
+                bodies.push(request.clone());
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    response.len(),
+                    response
+                )
+                .unwrap();
+            }
+            bodies
+        });
+        let base = format!("http://{addr}/v1");
+        let lines = batch_lines(&path, &base, None, "meeting-1", &[(1.8, 3.1)]).unwrap();
+        let bodies = server.join().unwrap();
+        assert!(String::from_utf8_lossy(&bodies[0]).contains("name=\"diarize\"\r\n\r\n0"));
+        assert!(String::from_utf8_lossy(&bodies[1]).contains("name=\"diarize\"\r\n\r\n1"));
+        assert!(String::from_utf8_lossy(&bodies[1]).contains("name=\"session\"\r\n\r\nmeeting-1"));
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert_eq!(lines[0].channel, 0);
+        assert_eq!(lines[0].text, "user speaks");
+        assert_eq!(lines[1].channel, 1);
+        assert_eq!(lines[1].text, "remote echo");
+        assert_eq!(lines[1].speaker, Some(1));
+        assert_eq!(lines[2].speaker, Some(2));
+        assert_eq!(lines[2].text, "We should ship");
         let _ = std::fs::remove_file(&path);
     }
 
     #[test]
-    fn recorder_mixes_and_writes_a_16k_wav() {
+    fn recorder_writes_stereo_16k_wav() {
         let path = std::env::temp_dir().join(format!("tenca-record-{}.wav", std::process::id()));
         let mut recorder = Recorder::create(&path).unwrap();
         recorder.set_rates(48_000, 48_000);
@@ -1006,13 +1568,16 @@ mod tests {
         recorder.finish().unwrap();
         let reader = hound::WavReader::open(&path).unwrap();
         let spec = reader.spec();
-        assert_eq!(spec.channels, 1);
+        assert_eq!(spec.channels, 2);
         assert_eq!(spec.sample_rate, 16_000);
         assert_eq!(spec.bits_per_sample, 16);
         assert_eq!(reader.duration(), 3200);
         let samples: Vec<i16> = reader.into_samples::<i16>().map(|s| s.unwrap()).collect();
-        assert_eq!(samples.len(), 3200);
-        assert!(samples.iter().all(|sample| (*sample - 12287).abs() <= 1));
+        assert_eq!(samples.len(), 6400);
+        for frame in samples.chunks(2) {
+            assert!((frame[0] - 16383).abs() <= 1);
+            assert!((frame[1] - 8191).abs() <= 1);
+        }
         let _ = std::fs::remove_file(&path);
     }
 }

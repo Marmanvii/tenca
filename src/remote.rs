@@ -1,5 +1,6 @@
 //! Remote transcription adapters: OpenAI compatible, OpenAI and Deepgram.
 
+use crate::bridge::{Piece, Transcript};
 use crate::config::{RemoteConfig, RemoteProvider};
 use anyhow::{anyhow, Context, Result};
 use std::time::Duration;
@@ -135,6 +136,16 @@ pub fn check(base: &str, remote: &RemoteConfig) -> Result<()> {
 
 /// Sends one 16 kHz mono WAV clip and returns the transcript.
 pub fn transcribe(wav: &[u8], base: &str, remote: &RemoteConfig) -> Result<String> {
+    Ok(transcribe_rich(wav, base, remote, false)?.text)
+}
+
+/// Transcribes one clip, optionally asking a provider for speaker labels.
+pub fn transcribe_rich(
+    wav: &[u8],
+    base: &str,
+    remote: &RemoteConfig,
+    diarize: bool,
+) -> Result<Transcript> {
     validate(base, remote)?;
     let provider = remote.provider;
     let url = endpoint(base, provider);
@@ -168,12 +179,15 @@ pub fn transcribe(wav: &[u8], base: &str, remote: &RemoteConfig) -> Result<Strin
             }
             let json: serde_json::Value =
                 serde_json::from_str(&text).context("transcription response is not JSON")?;
-            Ok(json["text"].as_str().unwrap_or_default().to_string())
+            Ok(parse_openai_transcript(&json))
         }
         RemoteProvider::Deepgram => {
             let mut query = vec![format!("model={}", percent_encode(model))];
             if let Some(language) = language {
                 query.push(format!("language={}", percent_encode(language)));
+            }
+            if diarize {
+                query.push("diarize=true".to_string());
             }
             let request_url = format!("{url}?{}", query.join("&"));
             let mut request = agent(Duration::from_secs(90))
@@ -192,12 +206,122 @@ pub fn transcribe(wav: &[u8], base: &str, remote: &RemoteConfig) -> Result<Strin
             }
             let json: serde_json::Value =
                 serde_json::from_str(&text).context("transcription response is not JSON")?;
-            let transcript = json["results"]["channels"][0]["alternatives"][0]["transcript"]
-                .as_str()
-                .ok_or_else(|| anyhow!("Deepgram response has no transcript"))?;
-            Ok(transcript.to_string())
+            parse_deepgram_transcript(&json, diarize)
         }
     }
+}
+
+fn parse_openai_transcript(json: &serde_json::Value) -> Transcript {
+    let mut pieces = Vec::new();
+    if let Some(segments) = json["segments"].as_array() {
+        for segment in segments {
+            let text = segment["text"].as_str().unwrap_or_default().trim();
+            if text.is_empty() {
+                continue;
+            }
+            pieces.push(Piece {
+                start: segment["start"].as_f64().unwrap_or(0.0),
+                end: segment["end"].as_f64().unwrap_or(0.0),
+                speaker: segment["speaker"]
+                    .as_u64()
+                    .and_then(|value| usize::try_from(value).ok()),
+                text: text.to_string(),
+            });
+        }
+    }
+    let mut text = json["text"].as_str().unwrap_or_default().trim().to_string();
+    if text.is_empty() && !pieces.is_empty() {
+        text = pieces
+            .iter()
+            .map(|piece| piece.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+    }
+    if pieces.is_empty() && !text.is_empty() {
+        pieces.push(Piece {
+            start: 0.0,
+            end: 0.0,
+            speaker: None,
+            text: text.clone(),
+        });
+    }
+    Transcript { text, pieces }
+}
+
+fn parse_deepgram_transcript(json: &serde_json::Value, diarize: bool) -> Result<Transcript> {
+    let alternative = &json["results"]["channels"][0]["alternatives"][0];
+    let text = alternative["transcript"]
+        .as_str()
+        .ok_or_else(|| anyhow!("Deepgram response has no transcript"))?
+        .trim()
+        .to_string();
+    let mut pieces = Vec::new();
+    if diarize {
+        if let Some(words) = alternative["words"].as_array() {
+            let mut group: Vec<&serde_json::Value> = Vec::new();
+            let mut speaker: Option<usize> = None;
+            let mut flush = |group: &mut Vec<&serde_json::Value>, speaker: Option<usize>| {
+                if group.is_empty() {
+                    return;
+                }
+                let text = deepgram_words_text(group);
+                if !text.is_empty() {
+                    let start = group[0]["start"].as_f64().unwrap_or(0.0);
+                    let end = group[group.len() - 1]["end"].as_f64().unwrap_or(start);
+                    pieces.push(Piece {
+                        start,
+                        end,
+                        speaker,
+                        text,
+                    });
+                }
+                group.clear();
+            };
+            for word in words {
+                let next_speaker = word["speaker"]
+                    .as_u64()
+                    .and_then(|value| usize::try_from(value).ok());
+                if !group.is_empty() && next_speaker != speaker {
+                    flush(&mut group, speaker);
+                }
+                speaker = next_speaker;
+                group.push(word);
+            }
+            flush(&mut group, speaker);
+        }
+    }
+    if pieces.is_empty() && !text.is_empty() {
+        pieces.push(Piece {
+            start: 0.0,
+            end: 0.0,
+            speaker: None,
+            text: text.clone(),
+        });
+    }
+    Ok(Transcript { text, pieces })
+}
+
+fn deepgram_words_text(words: &[&serde_json::Value]) -> String {
+    let mut out = String::new();
+    for word in words {
+        let value = word["punctuated_word"]
+            .as_str()
+            .or_else(|| word["word"].as_str())
+            .unwrap_or_default()
+            .trim();
+        if value.is_empty() {
+            continue;
+        }
+        if out.is_empty() {
+            out.push_str(value);
+        } else if value.starts_with([',', '.', '!', '?', ';', ':']) {
+            out.push_str(value);
+        } else {
+            out.push(' ');
+            out.push_str(value);
+        }
+    }
+    out
 }
 
 fn multipart_wav(wav: &[u8], fields: &[(&str, &str)]) -> Vec<u8> {
@@ -384,6 +508,36 @@ mod tests {
         let headers_lower = headers.to_lowercase();
         assert!(headers_lower.starts_with("get /v1/models "), "{headers}");
         assert!(headers_lower.contains("authorization: token dg-key"), "{headers}");
+    }
+
+    #[test]
+    fn deepgram_diarization_round_trips_speaker_turns() {
+        let (base, handle) = mock_server(
+            200,
+            r#"{"results":{"channels":[{"alternatives":[{"transcript":"hello there. general kenobi.","words":[
+                {"word":"hello","punctuated_word":"Hello","start":0.1,"end":0.5,"speaker":0},
+                {"word":"there","punctuated_word":"there.","start":0.5,"end":0.9,"speaker":0},
+                {"word":"general","punctuated_word":"General","start":1.2,"end":1.5,"speaker":1},
+                {"word":"kenobi","punctuated_word":"Kenobi.","start":1.5,"end":2.0,"speaker":1}
+            ]}]}]}}"#,
+        );
+        let remote = RemoteConfig {
+            provider: RemoteProvider::Deepgram,
+            api_key: "dg-key".to_string(),
+            model: "nova-3".to_string(),
+            language: "en".to_string(),
+        };
+        let transcript = transcribe_rich(b"RIFFwav", &base, &remote, true).unwrap();
+        assert_eq!(transcript.pieces.len(), 2);
+        assert_eq!(transcript.pieces[0].speaker, Some(0));
+        assert_eq!(transcript.pieces[0].text, "Hello there.");
+        assert_eq!(transcript.pieces[1].speaker, Some(1));
+        assert_eq!(transcript.pieces[1].start, 1.2);
+        let (headers, _) = handle.join().unwrap();
+        assert!(
+            headers.to_lowercase().starts_with("post /v1/listen?model=nova-3&language=en&diarize=true "),
+            "{headers}"
+        );
     }
 
     #[test]

@@ -12,6 +12,7 @@ use gpui_kit::component::sidebar::{
     Sidebar, SidebarCollapsible, SidebarFooter, SidebarGroup, SidebarItem, SidebarMenu,
     SidebarMenuItem, SidebarToggleButton,
 };
+use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab as UiTab, TabBar};
 use gpui_kit::component::text::TextView;
@@ -19,7 +20,7 @@ use gpui_kit::component::TitleBar;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::*;
 use gpui_kit::*;
-use tenca::config::{Config, EngineMode, RemoteProvider};
+use tenca::config::{Config, EngineMode, RemoteProvider, TranscriptionMode};
 use tenca::engine::{DownloadState, Engine, EngineState, EngineStatus, ModelInfo};
 use tenca::export::{self, ExportKind};
 use tenca::meeting::{self, Meeting, Note};
@@ -75,7 +76,16 @@ actions!(
 enum SpeakerFilter {
     All,
     You,
-    Them,
+    Them(Option<usize>),
+}
+
+fn speaker_matches(filter: SpeakerFilter, channel: usize, speaker: Option<usize>) -> bool {
+    match filter {
+        SpeakerFilter::All => true,
+        SpeakerFilter::You => channel == 0,
+        SpeakerFilter::Them(_) if channel == 0 => false,
+        SpeakerFilter::Them(label) => speaker == label,
+    }
 }
 
 #[derive(Clone)]
@@ -1431,6 +1441,17 @@ impl Tenca {
         }
     }
 
+    fn set_transcription_mode(&mut self, mode: TranscriptionMode, cx: &mut Context<Self>) {
+        if self.handle.is_some() || self.checking || self.engine_applying || self.finishing.is_some() {
+            return;
+        }
+        if self.config.transcription_mode != mode {
+            self.config.transcription_mode = mode;
+            self.config.save();
+            cx.notify();
+        }
+    }
+
     fn set_engine_mode(&mut self, mode: EngineMode, cx: &mut Context<Self>) {
         if self.checking || self.engine_applying || self.handle.is_some() {
             return;
@@ -1997,10 +2018,13 @@ impl Tenca {
         } else {
             Some(self.config.remote.clone())
         };
+        let streaming = self.config.transcription_mode == TranscriptionMode::Streaming;
         let started = stream::start_with_audio(
             self.effective_base(),
             remote_config,
             Some(audio_path),
+            session.file_name(),
+            streaming,
         );
         let (handle, lines) = match started {
             Ok(pair) => pair,
@@ -2038,7 +2062,9 @@ impl Tenca {
         self.sync_control_window(cx);
         self.sync_tray();
         cx.notify();
-        pump(lines, pump_handle, cx);
+        if streaming {
+            pump(lines, pump_handle, cx);
+        }
     }
 
     fn stop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2062,6 +2088,43 @@ impl Tenca {
             meeting.title.clone()
         };
         self.attach_title(&path, title, window, cx);
+        if self.config.transcription_mode == TranscriptionMode::Batch {
+            let echo_ranges = handle.echo_ranges();
+            let base = self.effective_base();
+            let remote_config = if self.local_mode() {
+                None
+            } else {
+                Some(self.config.remote.clone())
+            };
+            let session_id = path
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().to_string())
+                .unwrap_or_default();
+            match stream::start_batch(
+                base,
+                remote_config,
+                path.clone(),
+                session_id,
+                echo_ranges,
+            ) {
+                Ok((batch_handle, lines)) => {
+                    self.handle = Some(batch_handle.clone());
+                    self.finishing = Some(Finishing { path });
+                    self.live = true;
+                    self.sync_tray();
+                    cx.notify();
+                    pump(lines, batch_handle, cx);
+                }
+                Err(err) => {
+                    self.notice = Some(Notice::error(
+                        format!("Could not start batch transcription: {err:#}"),
+                        None,
+                    ));
+                    self.finish_meeting(path, cx);
+                }
+            }
+            return;
+        }
         if handle.has_work() {
             self.handle = Some(handle);
             self.finishing = Some(Finishing { path });
@@ -2938,18 +3001,24 @@ impl Tenca {
             .icon(IconName::X)
             .label("Cancel")
             .on_click(cx.listener(|this, _, _, cx| this.cancel_finishing(cx)));
+        let batch = self.config.transcription_mode == TranscriptionMode::Batch;
         let mut transcript_rows = div().v_flex().gap_0();
         if self.lines.is_empty() {
             transcript_rows = transcript_rows.child(
-                Label::new("Waiting for the last utterances to finish transcribing.")
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground),
+                Label::new(if batch {
+                    "Transcribing both channels. The transcript appears when the full recording is ready."
+                } else {
+                    "Waiting for the last utterances to finish transcribing."
+                })
+                .text_sm()
+                .text_color(cx.theme().muted_foreground),
             );
         }
         for (index, line) in self.lines.iter().enumerate() {
             transcript_rows = transcript_rows.child(line_row(
                 format!("finishing-line-{index}"),
                 line.channel,
+                line.speaker,
                 line.at,
                 &line.text,
                 false,
@@ -2973,24 +3042,50 @@ impl Tenca {
                             .flex_1()
                             .min_w_0()
                             .child(
-                                Label::new("Transcription in progress")
+                                Label::new(if batch {
+                                    "Transcribing the meeting"
+                                } else {
+                                    "Transcription in progress"
+                                })
                                     .text_base()
                                     .font_weight(FontWeight::MEDIUM),
                             )
                             .child(
-                                Label::new("The recording is saved. Tenca is transcribing the remaining audio and writes each line as it finishes. You can cancel and keep the transcript so far.")
+                                Label::new(if batch {
+                                    "The recording is saved. Tenca is transcribing both channels of the full meeting; the transcript appears when it finishes."
+                                } else {
+                                    "The recording is saved. Tenca is transcribing the remaining audio and writes each line as it finishes. You can cancel and keep the transcript so far."
+                                })
                                     .text_sm()
                                     .line_height(rems(1.45))
                                     .text_color(cx.theme().muted_foreground),
                             ),
                     ),
             )
-            .child(progress_bar("finishing-progress", "Finishing transcription", 0.0, true, cx));
+            .child(progress_bar(
+                "finishing-progress",
+                if batch {
+                    "Batch transcription"
+                } else {
+                    "Finishing transcription"
+                },
+                0.0,
+                true,
+                cx,
+            ));
         centered(
             column(760.)
                 .child(page_heading(
-                    "Finishing transcription",
-                    "The recording stopped while audio was still being transcribed.",
+                    if batch {
+                        "Transcribing meeting"
+                    } else {
+                        "Finishing transcription"
+                    },
+                    if batch {
+                        "The recording is saved. Preparing the full transcript now."
+                    } else {
+                        "The recording stopped while audio was still being transcribed."
+                    },
                     cancel,
                     cx,
                 ))
@@ -3039,8 +3134,16 @@ impl Tenca {
 
         let mut transcript_rows = div().v_flex().gap_0();
         if self.lines.is_empty() {
+            let waiting = match self.config.transcription_mode {
+                TranscriptionMode::Streaming => {
+                    "Listening for speech. The first line appears a second or two after someone starts talking."
+                }
+                TranscriptionMode::Batch => {
+                    "Recording in batch mode. The transcript appears when you stop."
+                }
+            };
             transcript_rows = transcript_rows.child(
-                Label::new("Listening for speech. The first line appears a second or two after someone starts talking.")
+                Label::new(waiting)
                     .text_sm()
                     .text_color(cx.theme().muted_foreground),
             );
@@ -3049,6 +3152,7 @@ impl Tenca {
             transcript_rows = transcript_rows.child(line_row(
                 format!("live-line-{index}"),
                 line.channel,
+                line.speaker,
                 line.at,
                 &line.text,
                 false,
@@ -3394,11 +3498,10 @@ impl Tenca {
         let mut rows: Vec<AnyElement> = Vec::new();
         match self.tab {
             Tab::Transcript => {
-                let visible = lines.iter().enumerate().filter(|(_, line)| match self.speaker {
-                    SpeakerFilter::All => true,
-                    SpeakerFilter::You => line.channel == 0,
-                    SpeakerFilter::Them => line.channel != 0,
-                });
+                let visible = lines
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, line)| speaker_matches(self.speaker, line.channel, line.speaker));
                 let mut any = false;
                 for (index, line) in visible {
                     any = true;
@@ -3406,6 +3509,7 @@ impl Tenca {
                         line_row(
                             format!("saved-line-{index}"),
                             line.channel,
+                            line.speaker,
                             line.at,
                             &line.text,
                             active_line == Some(index),
@@ -3563,6 +3667,7 @@ impl Tenca {
                                     .flex_shrink_0()
                                     .icon(IconName::RotateCcw)
                                     .loading(generating)
+                                    .loading_icon(IconName::LoaderCircle)
                                     .disabled(generating)
                                     .label(if generating { "Generating…" } else { "Regenerate" })
                                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -3600,8 +3705,9 @@ impl Tenca {
                                     .w_full()
                                     .pt(px(4.))
                                     .child(
-                                        Icon::new(IconName::LoaderCircle)
-                                            .text_color(cx.theme().muted_foreground),
+                                        Spinner::new()
+                                            .icon(IconName::LoaderCircle)
+                                            .color(cx.theme().muted_foreground),
                                     )
                                     .child(
                                         Label::new("Generating summary…")
@@ -3794,7 +3900,40 @@ impl Tenca {
 
         let filter_bar = if self.tab == Tab::Transcript && !lines.is_empty() {
             let you = lines.iter().filter(|line| line.channel == 0).count();
-            let them = lines.len() - you;
+            let mut remote_speakers: Vec<Option<usize>> = Vec::new();
+            for line in &lines {
+                if line.channel != 0 && !remote_speakers.contains(&line.speaker) {
+                    remote_speakers.push(line.speaker);
+                }
+            }
+            remote_speakers.sort_by_key(|speaker| speaker.map(|n| n as isize).unwrap_or(-1).max(0));
+            let mut filters = vec![
+                (
+                    SpeakerFilter::All,
+                    "speaker-all".to_string(),
+                    format!("All ({})", lines.len()),
+                ),
+                (
+                    SpeakerFilter::You,
+                    "speaker-you".to_string(),
+                    format!("You ({you})"),
+                ),
+            ];
+            for speaker in remote_speakers {
+                let count = lines
+                    .iter()
+                    .filter(|line| line.channel != 0 && line.speaker == speaker)
+                    .count();
+                let id = match speaker {
+                    Some(number) => format!("speaker-them-{number}"),
+                    None => "speaker-them".to_string(),
+                };
+                filters.push((
+                    SpeakerFilter::Them(speaker),
+                    id,
+                    format!("{} ({count})", meeting::speaker_name(1, speaker)),
+                ));
+            }
             let mut bar = toolbar(cx)
                 .child(Icon::new(IconName::ListFilter).text_color(cx.theme().muted_foreground))
                 .child(
@@ -3802,11 +3941,7 @@ impl Tenca {
                         .text_xs()
                         .text_color(cx.theme().muted_foreground),
                 );
-            for (filter, id, label) in [
-                (SpeakerFilter::All, "speaker-all", format!("All ({})", lines.len())),
-                (SpeakerFilter::You, "speaker-you", format!("You ({you})")),
-                (SpeakerFilter::Them, "speaker-them", format!("Them ({them})")),
-            ] {
+            for (filter, id, label) in filters {
                 let active = self.speaker == filter;
                 let button = if active {
                     Button::new(id).outline().compact()
@@ -3889,7 +4024,7 @@ impl Tenca {
                                     )
                                     .child(
                                         Label::new(format!(
-                                            "WAV · 16 kHz mono · {}",
+                                            "WAV · 16 kHz · {}",
                                             clock(duration)
                                         ))
                                         .text_xs()
@@ -4858,6 +4993,58 @@ impl Tenca {
                 .text_sm()
                 .text_color(cx.theme().muted_foreground),
             );
+        let transcription_mode = self.config.transcription_mode;
+        let streaming_button = if transcription_mode == TranscriptionMode::Streaming {
+            Button::new("transcription-mode-streaming").outline().compact()
+        } else {
+            Button::new("transcription-mode-streaming").ghost().compact()
+        };
+        let batch_button = if transcription_mode == TranscriptionMode::Batch {
+            Button::new("transcription-mode-batch").outline().compact()
+        } else {
+            Button::new("transcription-mode-batch").ghost().compact()
+        };
+        transcription = transcription
+            .child(
+                div()
+                    .h_flex()
+                    .items_center()
+                    .gap_2()
+                    .w_full()
+                    .child(
+                        Label::new("Mode")
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground),
+                    )
+                    .child(
+                        streaming_button
+                            .label("Streaming")
+                            .disabled(mode_busy)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.set_transcription_mode(TranscriptionMode::Streaming, cx)
+                            })),
+                    )
+                    .child(
+                        batch_button
+                            .label("Batch")
+                            .disabled(mode_busy)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.set_transcription_mode(TranscriptionMode::Batch, cx)
+                            })),
+                    ),
+            )
+            .child(
+                Label::new(match transcription_mode {
+                    TranscriptionMode::Streaming => {
+                        "Transcribes while you record so the transcript appears live."
+                    }
+                    TranscriptionMode::Batch => {
+                        "Records first and transcribes the full meeting when you stop."
+                    }
+                })
+                .text_xs()
+                .text_color(cx.theme().muted_foreground),
+            );
         if !local_active {
             let provider = self.config.remote.provider;
             let provider_row = div()
@@ -5316,12 +5503,14 @@ fn permission_row(
 fn line_row(
     id: String,
     channel: usize,
+    speaker: Option<usize>,
     at: f64,
     text: &str,
     active: bool,
     cx: &mut Context<Tenca>,
 ) -> impl IntoElement {
     let you = channel == 0;
+    let who = meeting::speaker_name(channel, speaker);
     let row_bg = if active {
         cx.theme().primary.opacity(0.08)
     } else {
@@ -5353,7 +5542,7 @@ fn line_row(
         )
         .child(
             div().w(px(44.)).flex_shrink_0().child(
-                Label::new(if you { "You" } else { "Them" })
+                Label::new(who)
                     .text_xs()
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(if you {
@@ -5490,7 +5679,9 @@ fn pump(lines: Receiver<Line>, handle: Handle, cx: &mut Context<Tenca>) {
                                 return;
                             }
                             if let Some(session) = this.session.as_mut() {
-                                if let Err(err) = session.append(line.channel, line.at, &line.text) {
+                                if let Err(err) =
+                                    session.append(line.channel, line.speaker, line.at, &line.text)
+                                {
                                     eprintln!("session: {err:#}");
                                 }
                             }
@@ -5509,9 +5700,17 @@ fn pump(lines: Receiver<Line>, handle: Handle, cx: &mut Context<Tenca>) {
                     }
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => {
+                        let error = handle.error();
                         let _ = this.update(&mut cx, |this, cx| {
                             if let Some(finishing) = this.finishing.take() {
                                 this.finish_meeting(finishing.path, cx);
+                                if let Some(message) = error {
+                                    this.notice = Some(Notice::error(
+                                        format!("Transcription failed: {message}"),
+                                        None,
+                                    ));
+                                    cx.notify();
+                                }
                             }
                         });
                         break;

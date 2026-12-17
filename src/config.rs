@@ -44,6 +44,14 @@ pub enum EngineMode {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TranscriptionMode {
+    #[default]
+    Streaming,
+    Batch,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RemoteProvider {
     #[default]
     #[serde(rename = "openai-compatible")]
@@ -149,6 +157,7 @@ impl RemoteConfig {
 pub struct Config {
     pub base_url: String,
     pub engine_mode: Option<EngineMode>,
+    pub transcription_mode: TranscriptionMode,
     pub remote: RemoteConfig,
     pub ui: Ui,
     pub summary: SummaryConfig,
@@ -161,6 +170,7 @@ impl Default for Config {
         Self {
             base_url: crate::bridge::DEFAULT_BASE.to_string(),
             engine_mode: None,
+            transcription_mode: TranscriptionMode::Streaming,
             remote: RemoteConfig::default(),
             ui: Ui::default(),
             summary: SummaryConfig::default(),
@@ -255,6 +265,18 @@ mod tests {
         let remote = RemoteConfig { language: "es".to_string(), model: "custom".to_string(), ..remote };
         assert_eq!(remote.model_name(), "custom");
         assert_eq!(remote.language_code(), Some("es"));
+    }
+
+    #[test]
+    fn transcription_mode_round_trips_and_defaults_to_streaming() {
+        let config: Config = serde_json::from_str("{}").unwrap();
+        assert_eq!(config.transcription_mode, TranscriptionMode::Streaming);
+        let mut batch = Config::default();
+        batch.transcription_mode = TranscriptionMode::Batch;
+        let text = serde_json::to_string(&batch).unwrap();
+        let back: Config = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.transcription_mode, TranscriptionMode::Batch);
+        assert!(text.contains("\"batch\""));
     }
 
     #[test]

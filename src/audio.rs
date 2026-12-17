@@ -1,7 +1,8 @@
-//! Microphone capture, mixed to mono and resampled to the 16 kHz the bridge wants.
+//! Capture, stereo recording and resampling helpers.
 
 use anyhow::{anyhow, Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -222,6 +223,44 @@ pub fn wav_16k(recording: &Recording) -> Result<Vec<u8>> {
         writer.finalize()?;
     }
     Ok(out.into_inner())
+}
+
+/// Reads a saved 16 kHz WAV into microphone (left) and system (right) channels.
+pub fn read_stereo(path: &Path) -> Result<(Recording, Recording)> {
+    let mut reader = hound::WavReader::open(path)
+        .with_context(|| format!("could not open {}", path.display()))?;
+    let spec = reader.spec();
+    if spec.sample_format != hound::SampleFormat::Int || spec.bits_per_sample != 16 {
+        return Err(anyhow!("audio file is not 16-bit PCM"));
+    }
+    let channels = spec.channels.max(1) as usize;
+    let raw: Vec<i16> = reader
+        .samples::<i16>()
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .context("could not read audio samples")?;
+    let mut mic = Vec::new();
+    let mut sys = Vec::new();
+    if channels == 1 {
+        mic.extend(raw.into_iter().map(|sample| sample as f32 / 32768.0));
+    } else {
+        for frame in raw.chunks(channels) {
+            if frame.len() < 2 {
+                continue;
+            }
+            mic.push(frame[0] as f32 / 32768.0);
+            sys.push(frame[1] as f32 / 32768.0);
+        }
+    }
+    Ok((
+        Recording {
+            samples: mic,
+            rate: spec.sample_rate,
+        },
+        Recording {
+            samples: sys,
+            rate: spec.sample_rate,
+        },
+    ))
 }
 
 /// Two channels at 16 kHz, left padded or trimmed to match.
