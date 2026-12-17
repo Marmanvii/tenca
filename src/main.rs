@@ -6,12 +6,7 @@ use gpui_kit::component::button::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::label::Label;
 use gpui_kit::component::progress::Progress;
-use gpui_kit::base::component_traits::Collapsible;
 use gpui_kit::base::{transition, ElementExt, Transition};
-use gpui_kit::component::sidebar::{
-    Sidebar, SidebarCollapsible, SidebarFooter, SidebarGroup, SidebarItem, SidebarMenu,
-    SidebarMenuItem, SidebarToggleButton,
-};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab as UiTab, TabBar};
@@ -68,7 +63,8 @@ actions!(
         ShowMeetings,
         ShowLive,
         ShowSettings,
-        ToggleSidebar
+        ToggleSidebar,
+        FocusSearch
     ]
 );
 
@@ -85,42 +81,6 @@ fn speaker_matches(filter: SpeakerFilter, channel: usize, speaker: Option<usize>
         SpeakerFilter::You => channel == 0,
         SpeakerFilter::Them(_) if channel == 0 => false,
         SpeakerFilter::Them(label) => speaker == label,
-    }
-}
-
-#[derive(Clone)]
-enum NavItem {
-    Menu(SidebarMenu),
-    Group(SidebarGroup<SidebarMenuItem>),
-}
-
-impl Collapsible for NavItem {
-    fn collapsed(self, collapsed: bool) -> Self {
-        match self {
-            NavItem::Menu(menu) => NavItem::Menu(menu.collapsed(collapsed)),
-            NavItem::Group(group) => NavItem::Group(group.collapsed(collapsed)),
-        }
-    }
-
-    fn is_collapsed(&self) -> bool {
-        match self {
-            NavItem::Menu(menu) => menu.is_collapsed(),
-            NavItem::Group(group) => group.is_collapsed(),
-        }
-    }
-}
-
-impl SidebarItem for NavItem {
-    fn render(
-        self,
-        id: impl Into<ElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> impl IntoElement {
-        match self {
-            NavItem::Menu(menu) => menu.render(id, window, cx).into_any_element(),
-            NavItem::Group(group) => group.render(id, window, cx).into_any_element(),
-        }
     }
 }
 
@@ -518,6 +478,8 @@ struct Tenca {
     finishing: Option<Finishing>,
     session: Option<Session>,
     sessions: Vec<session::Entry>,
+    search_query: String,
+    search_results: Vec<session::Entry>,
     viewing: Option<Open>,
     route: Route,
     live: bool,
@@ -828,7 +790,7 @@ impl Tenca {
                 .default_value(config.remote.language.clone())
                 .placeholder("Auto or e.g. es")
         });
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search meetings"));
         let note_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder("Add a note and press Enter")
         });
@@ -894,11 +856,9 @@ impl Tenca {
                 }
             }),
             cx.subscribe_in(&query, window, {
-                let query = query.clone();
                 move |this, _, event: &InputEvent, _window, cx| {
                     if let InputEvent::Change = event {
-                        let text = query.read(cx).value().to_string();
-                        this.sessions = session::search(&text);
+                        this.apply_search(cx);
                         cx.notify();
                     }
                 }
@@ -943,6 +903,7 @@ impl Tenca {
                 }
             }),
         ];
+        let initial_sessions = session::list();
         let mut this = Self {
             config,
             endpoint,
@@ -965,7 +926,9 @@ impl Tenca {
             handle: None,
             finishing: None,
             session: None,
-            sessions: session::list(),
+            sessions: initial_sessions.clone(),
+            search_query: String::new(),
+            search_results: initial_sessions,
             viewing: None,
             route: Route::Meetings,
             live: false,
@@ -1074,6 +1037,28 @@ impl Tenca {
         cx.notify();
     }
 
+    fn apply_search(&mut self, cx: &mut Context<Self>) {
+        let text = self.query.read(cx).value().trim().to_string();
+        self.search_query = text.clone();
+        self.search_results = if text.is_empty() {
+            self.sessions.clone()
+        } else {
+            session::search(&text)
+        };
+    }
+
+    fn refresh_sessions(&mut self, cx: &mut Context<Self>) {
+        self.sessions = session::list();
+        self.apply_search(cx);
+    }
+
+    fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.query
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        self.apply_search(cx);
+        cx.notify();
+    }
+
     fn attach_title(
         &mut self,
         path: &Path,
@@ -1094,7 +1079,7 @@ impl Tenca {
                     if let Err(err) = session::set_title(&path, &title) {
                         eprintln!("title: {err:#}");
                     }
-                    this.sessions = session::list();
+                    this.refresh_sessions(cx);
                     cx.notify();
                 }
             });
@@ -2205,7 +2190,7 @@ impl Tenca {
         self.session = None;
         self.finishing = None;
         self.handle = None;
-        self.sessions = session::list();
+        self.refresh_sessions(cx);
         self.notice = None;
         self.started = None;
         self.level = 0.0;
@@ -2280,7 +2265,7 @@ impl Tenca {
         if let Some(open) = self.viewing.as_mut() {
             open.meeting = meeting::read(path).unwrap_or_default();
         }
-        self.sessions = session::list();
+        self.refresh_sessions(cx);
         cx.notify();
     }
 
@@ -2348,7 +2333,7 @@ impl Tenca {
         self.summary_error = None;
         self.route = Route::Meetings;
         self.live = false;
-        self.sessions = session::list();
+        self.refresh_sessions(cx);
         cx.notify();
     }
 
@@ -2471,7 +2456,7 @@ impl Tenca {
                                     }
                                 }
                             }
-                            this.sessions = session::list();
+                            this.refresh_sessions(cx);
                         }
                         Err(err) => {
                             this.summary_error = Some((active_path, format!("{err:#}")));
@@ -2815,30 +2800,171 @@ impl Tenca {
         .detach();
     }
 
-    fn sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn sidebar(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let collapsed = self.config.ui.sidebar_collapsed;
         let route = self.route.clone();
+        let searching = !self.search_query.trim().is_empty();
+        let muted = cx.theme().muted_foreground;
+        let primary = cx.theme().primary;
+        let primary_fg = cx.theme().primary_foreground;
+        let foreground = cx.theme().foreground;
+        let border = cx.theme().border;
+        let shortcut_new = if platform::MACOS { "⌘N" } else { "Ctrl N" };
+        let shortcut_search = if platform::MACOS { "⌘K" } else { "Ctrl K" };
+        let shortcut_settings = if platform::MACOS { "⌘," } else { "Ctrl ," };
 
-        let mut header = div().v_flex().gap_2().px_3().py_2().child(
+        let root = div()
+            .id("sidebar")
+            .v_flex()
+            .w(if collapsed { px(64.) } else { px(272.) })
+            .h_full()
+            .flex_shrink_0()
+            .border_r_1()
+            .border_color(border)
+            .bg(cx.theme().muted.opacity(0.4))
+            .px(if collapsed { px(2.) } else { px(3.) })
+            .py(px(3.))
+            .overflow_hidden();
+
+        let search_input = Input::new(&self.query)
+            .w_full()
+            .h(px(36.))
+            .aria_label("Search meetings")
+            .cleanable(true)
+            .prefix(Icon::new(IconName::Search).text_color(muted))
+            .suffix(
+                div()
+                    .px(px(5.))
+                    .py(px(2.))
+                    .rounded(px(5.))
+                    .bg(muted.opacity(0.12))
+                    .child(Label::new(shortcut_search).text_xs().text_color(muted)),
+            );
+
+        let header = if collapsed {
+            let toggle = Button::new("sidebar-toggle")
+                .ghost()
+                .compact()
+                .icon(IconName::PanelLeftOpen)
+                .tooltip("Show sidebar")
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx)));
+            let search_button = Button::new("sidebar-search")
+                .ghost()
+                .compact()
+                .icon(IconName::Search)
+                .tooltip(format!("Search meetings ({shortcut_search})"))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.config.ui.sidebar_collapsed = false;
+                    this.config.save();
+                    let handle = this.query.read(cx).focus_handle(cx);
+                    window.focus(&handle, cx);
+                    cx.notify();
+                }));
+            let new_meeting = Button::new("new-meeting-sidebar")
+                .primary()
+                .w_full()
+                .h(px(40.))
+                .icon(IconName::Plus)
+                .tooltip("New meeting")
+                .on_click(cx.listener(|this, _, _, cx| this.start(cx)));
             div()
-                .h_flex()
-                .gap_2()
+                .v_flex()
                 .items_center()
+                .gap_2()
+                .w_full()
+                .child(brand_mark(cx))
+                .child(toggle)
+                .child(search_button)
+                .child(new_meeting)
+        } else {
+            let toggle = Button::new("sidebar-toggle")
+                .ghost()
+                .compact()
+                .icon(IconName::PanelLeftClose)
+                .tooltip("Hide sidebar")
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx)));
+            let brand = div()
+                .h_flex()
+                .items_center()
+                .gap_2()
+                .w_full()
+                .child(brand_mark(cx))
                 .child(
-                    SidebarToggleButton::new()
-                        .collapsed(collapsed)
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
+                    div()
+                        .v_flex()
+                        .gap(px(1.))
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            Label::new("Tenca")
+                                .text_xl()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(foreground)
+                                .truncate(),
+                        )
+                        .child(
+                            Label::new("Meeting notebook")
+                                .text_xs()
+                                .text_color(muted)
+                                .truncate(),
+                        ),
                 )
-                .children((!collapsed).then(|| Label::new("Tenca").text_lg())),
-        );
-        if !collapsed {
-            header = header.child(Input::new(&self.query).cleanable(true));
-        }
+                .child(toggle);
+            let new_meeting = Button::new("new-meeting-sidebar")
+                .primary()
+                .w_full()
+                .h(px(40.))
+                .rounded_lg()
+                .accessibility_label("New meeting")
+                .on_click(cx.listener(|this, _, _, cx| this.start(cx)))
+                .child(
+                    div()
+                        .h_flex()
+                        .items_center()
+                        .justify_between()
+                        .w_full()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .h_flex()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    Icon::new(IconName::Plus)
+                                        .size(px(17.))
+                                        .text_color(primary_fg),
+                                )
+                                .child(
+                                    Label::new("New meeting")
+                                        .text_sm()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(primary_fg),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .px(px(6.))
+                                .py(px(2.))
+                                .rounded(px(6.))
+                                .bg(primary_fg.opacity(0.16))
+                                .child(
+                                    Label::new(shortcut_new)
+                                        .text_xs()
+                                        .font_family(cx.theme().mono_font_family.clone())
+                                        .text_color(primary_fg),
+                                ),
+                        ),
+                );
+            div()
+                .v_flex()
+                .gap_3()
+                .w_full()
+                .child(brand)
+                .child(search_input)
+                .child(new_meeting)
+        };
 
-        let mut items = vec![SidebarMenuItem::new("New meeting")
-            .id("new-meeting")
-            .icon(IconName::Plus)
-            .on_click(cx.listener(|this, _, _, cx| this.start(cx)))];
+        let mut nav_rows: Vec<AnyElement> = Vec::new();
         if self.handle.is_some() || self.checking || self.live {
             let live_label = if self.finishing.is_some() {
                 "Finishing"
@@ -2847,102 +2973,253 @@ impl Tenca {
             } else {
                 "Starting"
             };
-            let mut live = SidebarMenuItem::new(live_label)
-            .id("live")
-            .icon(IconName::Mic)
-            .active(self.live)
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.live = true;
-                cx.notify();
-            }));
-            if self.handle.is_some() && self.finishing.is_none() {
-                live = live.suffix(|_, cx| {
+            let live_active = self.live;
+            let dot = if !collapsed && self.handle.is_some() && self.finishing.is_none() {
+                Some(
                     div()
-                        .w(px(6.))
-                        .h(px(6.))
+                        .w(px(8.))
+                        .h(px(8.))
                         .rounded_full()
                         .bg(cx.theme().danger)
-                });
-            }
-            items.push(live);
-        }
-        items.push(
-            SidebarMenuItem::new("Meetings")
-                .id("meetings")
-                .icon(IconName::Inbox)
-                .active(!self.live && route == Route::Meetings)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    if this.finishing.is_some() {
-                        this.live = true;
-                        cx.notify();
-                        return;
-                    }
-                    this.stop_playback();
-                    this.route = Route::Meetings;
-                    this.live = false;
-                    cx.notify();
-                })),
-        );
-
-        let mut session_items = Vec::new();
-        for entry in self.sessions.iter().take(6) {
-            let path = entry.path.clone();
-            let active = !self.live && route == Route::Meeting(path.clone());
-            session_items.push(
-                SidebarMenuItem::new(title_of(entry))
-                    .id(format!("recent-{}", entry.name))
-                    .icon(IconName::FileText)
-                    .active(active)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if let Some(entry) = this
-                            .sessions
-                            .iter()
-                            .find(|candidate| candidate.path == path)
-                            .cloned()
-                        {
-                            this.open(entry, window, cx);
-                        }
-                    })),
+                        .into_any_element(),
+                )
+            } else {
+                None
+            };
+            let click = cx.listener(|this, _, _, cx| {
+                this.live = true;
+                cx.notify();
+            });
+            nav_rows.push(
+                sidebar_nav_row(
+                    "live",
+                    IconName::Mic,
+                    live_label,
+                    live_active,
+                    collapsed,
+                    dot,
+                    cx,
+                    click,
+                )
+                .into_any_element(),
             );
         }
+        let meetings_active = !self.live && route == Route::Meetings;
+        let meeting_count = self.sessions.len();
+        let count_badge = (!collapsed && meeting_count > 0).then(|| {
+            div()
+                .px(px(6.))
+                .py(px(1.))
+                .rounded_full()
+                .bg(primary.opacity(0.08))
+                .child(
+                    Label::new(meeting_count.to_string())
+                        .text_xs()
+                        .text_color(muted),
+                )
+                .into_any_element()
+        });
+        let meetings_click = cx.listener(|this, _, _, cx| {
+            if this.finishing.is_some() {
+                this.live = true;
+                cx.notify();
+                return;
+            }
+            this.stop_playback();
+            this.route = Route::Meetings;
+            this.live = false;
+            cx.notify();
+        });
+        nav_rows.push(
+            sidebar_nav_row(
+                "meetings",
+                IconName::Inbox,
+                "Meetings",
+                meetings_active,
+                collapsed,
+                count_badge,
+                cx,
+                meetings_click,
+            )
+            .into_any_element(),
+        );
 
-        let mut content = vec![NavItem::Menu(SidebarMenu::new().children(items))];
-        if !session_items.is_empty() {
-            content.push(NavItem::Group(
-                SidebarGroup::new("Library")
-                    .collapsed(collapsed)
-                    .children(session_items),
-            ));
+        let mut body = div()
+            .id("sidebar-scroll")
+            .v_flex()
+            .gap_1()
+            .w_full()
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .child(div().v_flex().gap_1().w_full().children(nav_rows));
+
+        if !collapsed {
+            let entries: Vec<session::Entry> = if searching {
+                self.search_results.clone()
+            } else {
+                self.sessions.clone()
+            };
+            let heading = if searching { "Search results" } else { "Library" };
+            let count_text = if searching {
+                format!("{} found", entries.len())
+            } else {
+                entries.len().to_string()
+            };
+            let mut library = div()
+                .v_flex()
+                .gap_1()
+                .w_full()
+                .pt(px(6.))
+                .child(
+                    div()
+                        .h_flex()
+                        .items_center()
+                        .justify_between()
+                        .w_full()
+                        .px_2()
+                        .pb(px(2.))
+                        .child(
+                            Label::new(heading)
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(muted),
+                        )
+                        .child(
+                            Label::new(count_text)
+                                .text_xs()
+                                .text_color(muted.opacity(0.75)),
+                        ),
+                );
+
+            if searching && entries.is_empty() {
+                library = library.child(
+                    div()
+                        .v_flex()
+                        .gap_1()
+                        .w_full()
+                        .mx(px(2.))
+                        .px_3()
+                        .py_3()
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(border.opacity(0.7))
+                        .bg(cx.theme().background.opacity(0.55))
+                        .child(
+                            Label::new("No matches")
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM),
+                        )
+                        .child(
+                            Label::new(format!(
+                                "Nothing matches “{}” in meeting titles or transcripts.",
+                                self.search_query.trim()
+                            ))
+                            .text_xs()
+                            .text_color(muted),
+                        ),
+                );
+            } else {
+                for entry in entries.iter().take(6) {
+                    let path = entry.path.clone();
+                    let active = !self.live && route == Route::Meeting(path.clone());
+                    let open_entry = entry.clone();
+                    let row = sidebar_library_row(
+                        entry,
+                        active,
+                        cx,
+                        cx.listener(move |this, _, window, cx| {
+                            this.open(open_entry.clone(), window, cx);
+                        }),
+                    );
+                    library = library.child(row);
+                }
+                if entries.len() > 6 {
+                    let label = if searching {
+                        format!("See all {} results", entries.len())
+                    } else {
+                        "All meetings".to_string()
+                    };
+                    library = library.child(
+                        Button::new("sidebar-all-meetings")
+                            .ghost()
+                            .w_full()
+                            .h(px(32.))
+                            .px_2()
+                            .rounded_lg()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if this.finishing.is_some() {
+                                    this.live = true;
+                                    cx.notify();
+                                    return;
+                                }
+                                this.stop_playback();
+                                this.route = Route::Meetings;
+                                this.live = false;
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .h_flex()
+                                    .items_center()
+                                    .w_full()
+                                    .gap_2()
+                                    .child(
+                                        Label::new(label)
+                                            .text_xs()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(muted),
+                                    )
+                                    .child(div().flex_1())
+                                    .child(
+                                        Icon::new(IconName::ArrowRight)
+                                            .size(px(14.))
+                                            .text_color(muted),
+                                    ),
+                            ),
+                    );
+                }
+            }
+            body = body.child(library);
         }
 
-        Sidebar::new("nav")
-            .w(px(240.))
-            .h_full()
-            .collapsible(SidebarCollapsible::Icon)
-            .collapsed(collapsed)
-            .header(header)
-            .children(content)
-            .footer(
-                SidebarFooter::new().collapsed(collapsed).child(
-                    SidebarMenuItem::new("Settings")
-                        .id("settings")
-                        .icon(IconName::Settings)
-                        .collapsed(collapsed)
-                        .active(!self.live && route == Route::Settings)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if this.finishing.is_some() {
-                                this.live = true;
-                                cx.notify();
-                                return;
-                            }
-                            this.stop_playback();
-                            this.route = Route::Settings;
-                            this.live = false;
-                            cx.notify();
-                        }))
-                        .render("settings-footer", window, cx),
-                ),
-            )
+        let settings_active = !self.live && route == Route::Settings;
+        let settings_trailing = (!collapsed).then(|| {
+            Label::new(shortcut_settings)
+                .text_xs()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_color(cx.theme().muted_foreground)
+                .into_any_element()
+        });
+        let settings_click = cx.listener(|this, _, _, cx| {
+            if this.finishing.is_some() {
+                this.live = true;
+                cx.notify();
+                return;
+            }
+            this.stop_playback();
+            this.route = Route::Settings;
+            this.live = false;
+            cx.notify();
+        });
+        let footer = div()
+            .v_flex()
+            .w_full()
+            .pt_2()
+            .border_t_1()
+            .border_color(border.opacity(0.8))
+            .child(sidebar_nav_row(
+                "settings",
+                IconName::Settings,
+                "Settings",
+                settings_active,
+                collapsed,
+                settings_trailing,
+                cx,
+                settings_click,
+            ));
+
+        root.child(header).child(body).child(footer)
     }
 
     fn notice_view(&self, cx: &mut Context<Self>) -> Option<Div> {
@@ -3052,7 +3329,7 @@ impl Tenca {
 
         centered(
             column(760.)
-                .child(page_heading(title, subtitle, action, cx))
+                .child(page_heading(if checking { IconName::Mic } else { IconName::CircleAlert }, title, subtitle, action, cx))
                 .child(divider(cx))
                 .children(self.notice_view(cx))
                 .children(tip),
@@ -3140,6 +3417,7 @@ impl Tenca {
         centered(
             column(760.)
                 .child(page_heading(
+                    IconName::AudioLines,
                     if batch {
                         "Transcribing meeting"
                     } else {
@@ -3250,7 +3528,7 @@ impl Tenca {
             .v_flex()
             .gap_4()
             .w_full()
-            .child(page_heading("Recording", file, stop, cx))
+            .child(page_heading(IconName::Mic, "Recording", file, stop, cx))
             .child(divider(cx));
 
         let at_bottom = self.live_scroll.max_offset().y + self.live_scroll.offset().y <= px(24.);
@@ -3359,11 +3637,22 @@ impl Tenca {
     }
 
     fn meetings_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let count = self.sessions.len();
-        let subtitle = match count {
-            0 => "No recordings yet".to_string(),
-            1 => "1 recording".to_string(),
-            n => format!("{n} recordings"),
+        let searching = !self.search_query.trim().is_empty();
+        let query = self.search_query.trim().to_string();
+        let entries = self.search_results.clone();
+        let count = entries.len();
+        let subtitle = if searching {
+            match count {
+                0 => format!("No matches for “{query}”"),
+                1 => format!("1 meeting matches “{query}”"),
+                n => format!("{n} meetings match “{query}”"),
+            }
+        } else {
+            match count {
+                0 => "No recordings yet".to_string(),
+                1 => "1 recording".to_string(),
+                n => format!("{n} recordings"),
+            }
         };
 
         let action = if self.handle.is_some() {
@@ -3391,54 +3680,115 @@ impl Tenca {
                 .label("New meeting")
                 .on_click(cx.listener(|this, _, _, cx| this.start(cx)))
         };
+        let actions = div()
+            .h_flex()
+            .items_center()
+            .gap_2()
+            .children(searching.then(|| {
+                Button::new("clear-search")
+                    .ghost()
+                    .compact()
+                    .icon(IconName::X)
+                    .label("Clear search")
+                    .on_click(cx.listener(|this, _, window, cx| this.clear_search(window, cx)))
+            }))
+            .child(action);
 
-        let body = if self.sessions.is_empty() {
-            card(cx).child(
-                div()
-                    .v_flex()
-                    .items_center()
-                    .gap_3()
-                    .w_full()
-                    .px_6()
-                    .py(px(56.))
-                    .child(
-                        div()
-                            .h_flex()
-                            .items_center()
-                            .justify_center()
-                            .w(px(44.))
-                            .h(px(44.))
-                            .rounded_lg()
-                            .bg(cx.theme().muted)
-                            .child(
-                                Icon::new(IconName::Mic)
-                                    .text_color(cx.theme().muted_foreground),
+        let body = if entries.is_empty() {
+            if searching {
+                card(cx).child(
+                    div()
+                        .v_flex()
+                        .items_center()
+                        .gap_3()
+                        .w_full()
+                        .px_6()
+                        .py(px(48.))
+                        .child(
+                            div()
+                                .h_flex()
+                                .items_center()
+                                .justify_center()
+                                .size(px(44.))
+                                .rounded_lg()
+                                .bg(cx.theme().muted)
+                                .child(
+                                    Icon::new(IconName::Search)
+                                        .size(px(20.))
+                                        .text_color(cx.theme().muted_foreground),
+                                ),
+                        )
+                        .child(
+                            Label::new(format!("No meetings match “{query}”"))
+                                .text_2xl()
+                                .font_weight(FontWeight::SEMIBOLD),
+                        )
+                        .child(
+                            div().max_w(px(360.)).child(
+                                Label::new("Search checks meeting titles, transcripts, notes and summaries.")
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .text_center(),
                             ),
-                    )
-                    .child(
-                        Label::new("No recordings yet")
-                            .text_2xl()
-                            .font_weight(FontWeight::SEMIBOLD),
-                    )
-                    .child(
-                        div().max_w(px(360.)).child(
-                            Label::new("Press New meeting and Tenca writes the transcript to a markdown file in Documents.")
-                                .text_sm()
-                                .text_color(cx.theme().muted_foreground)
-                                .text_center(),
+                        )
+                        .child(
+                            Button::new("clear-search-empty")
+                                .outline()
+                                .icon(IconName::X)
+                                .label("Clear search")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.clear_search(window, cx)
+                                })),
                         ),
-                    )
-                    .child(
-                        Button::new("empty-new-meeting")
-                            .primary()
-                            .icon(IconName::Mic)
-                            .label("New meeting")
-                            .on_click(cx.listener(|this, _, _, cx| this.start(cx))),
-                    ),
-            )
+                )
+            } else {
+                card(cx).child(
+                    div()
+                        .v_flex()
+                        .items_center()
+                        .gap_3()
+                        .w_full()
+                        .px_6()
+                        .py(px(56.))
+                        .child(
+                            div()
+                                .h_flex()
+                                .items_center()
+                                .justify_center()
+                                .w(px(44.))
+                                .h(px(44.))
+                                .rounded_lg()
+                                .bg(cx.theme().muted)
+                                .child(
+                                    Icon::new(IconName::Mic)
+                                        .text_color(cx.theme().muted_foreground),
+                                ),
+                        )
+                        .child(
+                            Label::new("No recordings yet")
+                                .text_2xl()
+                                .font_weight(FontWeight::SEMIBOLD),
+                        )
+                        .child(
+                            div().max_w(px(360.)).child(
+                                Label::new("Press New meeting and Tenca writes the transcript to a markdown file in Documents.")
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .text_center(),
+                            ),
+                        )
+                        .child(
+                            Button::new("empty-new-meeting")
+                                .primary()
+                                .icon(IconName::Mic)
+                                .label("New meeting")
+                                .on_click(cx.listener(|this, _, _, cx| this.start(cx))),
+                        ),
+                )
+            }
         } else {
             let mut list = div().id("meetings-list").v_flex().w_full();
-            for (index, entry) in self.sessions.iter().enumerate() {
+            for (index, entry) in entries.iter().enumerate() {
                 let path = entry.path.clone();
                 let mut row = div()
                     .id(format!("meeting-row-{}", entry.name))
@@ -3501,14 +3851,20 @@ impl Tenca {
                     ),
                 );
             }
-            card(cx).overflow_hidden().child(list)
+            card(cx).child(list)
         };
 
         let top = div()
             .v_flex()
             .gap_4()
             .w_full()
-            .child(page_heading("Meetings", subtitle, action, cx))
+            .child(page_heading(
+                IconName::Inbox,
+                "Meetings",
+                subtitle,
+                actions,
+                cx,
+            ))
             .child(divider(cx));
 
         centered(
@@ -3516,19 +3872,11 @@ impl Tenca {
                 .children(self.recording_banner(cx))
                 .children(self.notice_view(cx))
                 .child(top)
-                .child(
-                    div()
-                        .id("meetings-scroll")
-                        .flex_1()
-                        .min_h_0()
-                        .w_full()
-                        .overflow_y_scroll()
-                        .child(body),
-                ),
+                .child(body),
         )
     }
 
-    fn meeting_view(&mut self, path: &Path, cx: &mut Context<Self>) -> impl IntoElement {
+    fn meeting_view(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (lines, notes, summary) = match &self.viewing {
             Some(open) => (
                 open.meeting.lines.clone(),
@@ -3558,6 +3906,9 @@ impl Tenca {
                 let position = player.progress() as f64 * player.duration();
                 meeting::active_line(&lines, position)
             });
+
+        let sidebar_width = if self.config.ui.sidebar_collapsed { 64. } else { 272. };
+        let compact_actions = window.viewport_size().width - px(sidebar_width) < px(700.);
 
         let mut rows: Vec<AnyElement> = Vec::new();
         match self.tab {
@@ -3879,79 +4230,96 @@ impl Tenca {
                         .label("Done")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.renaming = false;
-                            this.sessions = session::list();
+                            this.refresh_sessions(cx);
                             cx.notify();
                         })),
                 )
         } else {
+            let mut rename = Button::new("rename")
+                .ghost()
+                .compact()
+                .icon(IconName::Pencil)
+                .accessibility_label("Rename")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.renaming = true;
+                    cx.notify();
+                }));
+            let mut reveal = Button::new("reveal")
+                .ghost()
+                .compact()
+                .icon(IconName::FolderOpen)
+                .accessibility_label("Reveal")
+                .on_click(move |_, _, _| {
+                    platform::reveal(&for_reveal);
+                });
+            let mut copy = Button::new("copy")
+                .ghost()
+                .compact()
+                .icon(IconName::Copy)
+                .accessibility_label("Copy")
+                .on_click(move |_, _, _| {
+                    if let Ok(text) = std::fs::read_to_string(&for_copy) {
+                        platform::copy(&text);
+                    }
+                });
+            let mut delete = Button::new("delete")
+                .ghost()
+                .compact()
+                .icon(IconName::Trash)
+                .accessibility_label("Delete")
+                .disabled(self.summary_target.as_deref() == Some(path))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.confirm_delete = true;
+                    this.confirm_audio_delete = false;
+                    cx.notify();
+                }));
+            if compact_actions {
+                rename = rename.tooltip("Rename");
+                reveal = reveal.tooltip("Reveal");
+                copy = copy.tooltip("Copy");
+                delete = delete.tooltip("Delete");
+            } else {
+                rename = rename.label("Rename");
+                reveal = reveal.label("Reveal");
+                copy = copy.label("Copy");
+                delete = delete.label("Delete");
+            }
             div()
                 .h_flex()
                 .items_center()
-                .gap_3()
+                .gap(if compact_actions { px(4.) } else { px(12.) })
                 .w_full()
                 .child(
                     div().flex_1().min_w_0().child(
                         Label::new(title_text)
                             .text_3xl()
-                            .font_weight(FontWeight::SEMIBOLD),
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .truncate(),
                     ),
                 )
-                .child(
-                    Button::new("rename")
-                        .ghost()
-                        .compact()
-                        .icon(IconName::Pencil)
-                        .label("Rename")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.renaming = true;
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    Button::new("reveal")
-                        .ghost()
-                        .compact()
-                        .icon(IconName::FolderOpen)
-                        .label("Reveal")
-                        .on_click(move |_, _, _| {
-                            platform::reveal(&for_reveal);
-                        }),
-                )
-                .child(
-                    Button::new("copy")
-                        .ghost()
-                        .compact()
-                        .icon(IconName::Copy)
-                        .label("Copy")
-                        .on_click(move |_, _, _| {
-                            if let Ok(text) = std::fs::read_to_string(&for_copy) {
-                                platform::copy(&text);
-                            }
-                        }),
-                )
-                .child(
-                    Button::new("delete")
-                        .ghost()
-                        .compact()
-                        .icon(IconName::Trash)
-                        .label("Delete")
-                        .disabled(self.summary_target.as_deref() == Some(path))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.confirm_delete = true;
-                            this.confirm_audio_delete = false;
-                            cx.notify();
-                        })),
-                )
+                .child(rename)
+                .child(reveal)
+                .child(copy)
+                .child(delete)
         };
         let heading = div()
-            .v_flex()
-            .gap_2()
+            .h_flex()
+            .items_start()
+            .gap_3()
             .w_full()
-            .child(title_row)
+            .child(page_icon(IconName::FileText, cx))
             .child(
-                Label::new(subtitle)
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground),
+                div()
+                    .v_flex()
+                    .gap_2()
+                    .flex_1()
+                    .min_w_0()
+                    .child(title_row)
+                    .child(
+                        Label::new(subtitle)
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground),
+                    ),
             );
 
         let top = div()
@@ -4297,19 +4665,28 @@ impl Tenca {
         let audio = system::permission();
         let checking = self.checking;
         let intro = div()
-            .v_flex()
-            .gap_2()
+            .h_flex()
+            .items_start()
+            .gap_3()
             .w_full()
+            .child(page_icon(IconName::AudioWaveform, cx))
             .child(
-                Label::new("Welcome to Tenca")
-                    .text_3xl()
-                    .font_weight(FontWeight::SEMIBOLD),
-            )
-            .child(
-                Label::new("Tenca records your microphone and the audio from the other apps, then writes one markdown file per meeting in Documents.")
-                    .text_base()
-                    .line_height(rems(1.5))
-                    .text_color(cx.theme().muted_foreground),
+                div()
+                    .v_flex()
+                    .gap_2()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        Label::new("Welcome to Tenca")
+                            .text_3xl()
+                            .font_weight(FontWeight::SEMIBOLD),
+                    )
+                    .child(
+                        Label::new("Tenca records your microphone and the audio from the other apps, then writes one markdown file per meeting in Documents.")
+                            .text_base()
+                            .line_height(rems(1.5))
+                            .text_color(cx.theme().muted_foreground),
+                    ),
             );
         let permissions = card(cx)
             .p_5()
@@ -5489,6 +5866,7 @@ impl Tenca {
             .gap_4()
             .w_full()
             .child(page_heading(
+                IconName::Settings,
                 "Settings",
                 "Configure how Tenca transcribes, summarizes and stores meetings.",
                 div(),
@@ -5662,6 +6040,188 @@ impl Tenca {
                 .child(body),
         )
     }
+}
+
+fn brand_mark(cx: &mut Context<Tenca>) -> Div {
+    div()
+        .h_flex()
+        .items_center()
+        .justify_center()
+        .w(px(36.))
+        .h(px(36.))
+        .flex_shrink_0()
+        .rounded_lg()
+        .bg(cx.theme().primary)
+        .shadow_xs()
+        .child(
+            Icon::new(IconName::AudioWaveform)
+                .size(px(19.))
+                .text_color(cx.theme().primary_foreground),
+        )
+}
+
+fn sidebar_nav_row(
+    id: impl Into<ElementId>,
+    icon: IconName,
+    label: impl Into<SharedString>,
+    active: bool,
+    collapsed: bool,
+    trailing: Option<AnyElement>,
+    cx: &mut Context<Tenca>,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Button {
+    let primary = cx.theme().primary;
+    let foreground = cx.theme().foreground;
+    let muted = cx.theme().muted_foreground;
+    let label: SharedString = label.into();
+    let mut button = Button::new(id)
+        .ghost()
+        .w_full()
+        .h(px(38.))
+        .px_2()
+        .rounded_lg()
+        .selected(active)
+        .accessibility_label(label.clone())
+        .on_click(on_click);
+    if active {
+        button = button.bg(primary.opacity(0.09));
+    }
+    if collapsed {
+        button.tooltip(label).child(
+            Icon::new(icon)
+                .size(px(18.))
+                .text_color(if active { primary } else { muted }),
+        )
+    } else {
+        button.child(
+            div()
+                .h_flex()
+                .items_center()
+                .gap_2()
+                .w_full()
+                .min_w_0()
+                .child(
+                    div()
+                        .w(px(3.))
+                        .h(px(18.))
+                        .rounded_full()
+                        .bg(if active {
+                            primary
+                        } else {
+                            primary.opacity(0.0)
+                        }),
+                )
+                .child(
+                    Icon::new(icon)
+                        .size(px(18.))
+                        .text_color(if active { primary } else { muted }),
+                )
+                .child(
+                    Label::new(label)
+                        .text_sm()
+                        .font_weight(if active {
+                            FontWeight::SEMIBOLD
+                        } else {
+                            FontWeight::MEDIUM
+                        })
+                        .text_color(if active {
+                            foreground
+                        } else {
+                            foreground.opacity(0.9)
+                        }),
+                )
+                .child(div().flex_1())
+                .children(trailing),
+        )
+    }
+}
+
+fn sidebar_library_row(
+    entry: &session::Entry,
+    active: bool,
+    cx: &mut Context<Tenca>,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Button {
+    let primary = cx.theme().primary;
+    let foreground = cx.theme().foreground;
+    let muted = cx.theme().muted_foreground;
+    let title = title_of(entry);
+    let date = when(&entry.name);
+    let mut button = Button::new(format!("recent-{}", entry.name))
+        .ghost()
+        .w_full()
+        .h(px(52.))
+        .px_2()
+        .rounded_lg()
+        .selected(active)
+        .accessibility_label(title.clone())
+        .on_click(on_click);
+    if active {
+        button = button.bg(primary.opacity(0.09));
+    }
+    button.child(
+        div()
+            .h_flex()
+            .items_center()
+            .gap_2()
+            .w_full()
+            .min_w_0()
+            .child(
+                div()
+                    .w(px(3.))
+                    .h(px(26.))
+                    .rounded_full()
+                    .bg(if active {
+                        primary
+                    } else {
+                        primary.opacity(0.0)
+                    }),
+            )
+            .child(
+                div()
+                    .h_flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(30.))
+                    .h(px(30.))
+                    .flex_shrink_0()
+                    .rounded_md()
+                    .bg(if active {
+                        primary.opacity(0.12)
+                    } else {
+                        muted.opacity(0.12)
+                    })
+                    .child(
+                        Icon::new(IconName::FileText)
+                            .size(px(15.))
+                            .text_color(if active { primary } else { muted }),
+                    ),
+            )
+            .child(
+                div()
+                    .v_flex()
+                    .gap(px(1.))
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        Label::new(title)
+                            .text_sm()
+                            .font_weight(if active {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::MEDIUM
+                            })
+                            .text_color(foreground)
+                            .truncate(),
+                    )
+                    .child(
+                        Label::new(date)
+                            .text_xs()
+                            .text_color(muted.opacity(0.85))
+                            .truncate(),
+                    ),
+            ),
+    )
 }
 
 fn card(cx: &mut Context<Tenca>) -> Div {
@@ -5897,7 +6457,26 @@ fn settings_option(
         )
 }
 
+fn page_icon(icon: IconName, cx: &mut Context<Tenca>) -> Div {
+    div()
+        .h_flex()
+        .items_center()
+        .justify_center()
+        .size(px(42.))
+        .flex_shrink_0()
+        .rounded_lg()
+        .bg(cx.theme().primary.opacity(0.09))
+        .border_1()
+        .border_color(cx.theme().primary.opacity(0.10))
+        .child(
+            Icon::new(icon)
+                .size(px(20.))
+                .text_color(cx.theme().primary),
+        )
+}
+
 fn page_heading(
+    icon: IconName,
     title: impl Into<SharedString>,
     subtitle: impl Into<SharedString>,
     actions: impl IntoElement,
@@ -5911,19 +6490,28 @@ fn page_heading(
         .w_full()
         .child(
             div()
-                .v_flex()
-                .gap_1()
+                .h_flex()
+                .items_start()
+                .gap_3()
                 .flex_1()
                 .min_w_0()
+                .child(page_icon(icon, cx))
                 .child(
-                    Label::new(title)
-                        .text_3xl()
-                        .font_weight(FontWeight::SEMIBOLD),
-                )
-                .child(
-                    Label::new(subtitle)
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground),
+                    div()
+                        .v_flex()
+                        .gap_1()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            Label::new(title)
+                                .text_3xl()
+                                .font_weight(FontWeight::SEMIBOLD),
+                        )
+                        .child(
+                            Label::new(subtitle)
+                                .text_sm()
+                                .text_color(cx.theme().muted_foreground),
+                        ),
                 ),
         )
         .child(div().flex_shrink_0().child(actions))
@@ -6322,6 +6910,18 @@ impl Render for Tenca {
                 }
             }))
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
+            .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
+                if matches!(this.route, Route::Welcome) {
+                    return;
+                }
+                if this.config.ui.sidebar_collapsed {
+                    this.config.ui.sidebar_collapsed = false;
+                    this.config.save();
+                }
+                let handle = this.query.read(cx).focus_handle(cx);
+                window.focus(&handle, cx);
+                cx.notify();
+            }))
             .v_flex()
             .size_full()
             .child(TitleBar::new());
@@ -6341,7 +6941,7 @@ impl Render for Tenca {
             match route {
                 Route::Welcome => unreachable!(),
                 Route::Meetings => self.meetings_view(cx).into_any_element(),
-                Route::Meeting(path) => self.meeting_view(&path, cx).into_any_element(),
+                Route::Meeting(path) => self.meeting_view(&path, window, cx).into_any_element(),
                 Route::Settings => self.settings_view(window, cx).into_any_element(),
             }
         };
@@ -6378,6 +6978,7 @@ fn main() {
                 KeyBinding::new("cmd-2", ShowLive, None),
                 KeyBinding::new("cmd-,", ShowSettings, None),
                 KeyBinding::new("cmd-b", ToggleSidebar, None),
+                KeyBinding::new("cmd-k", FocusSearch, None),
             ]);
             #[cfg(not(target_os = "macos"))]
             cx.bind_keys([
@@ -6387,6 +6988,7 @@ fn main() {
                 KeyBinding::new("ctrl-2", ShowLive, None),
                 KeyBinding::new("ctrl-,", ShowSettings, None),
                 KeyBinding::new("ctrl-b", ToggleSidebar, None),
+                KeyBinding::new("ctrl-k", FocusSearch, None),
             ]);
             let mut titlebar = TitleBar::title_bar_options();
             titlebar.title = Some("Tenca".into());
