@@ -7188,7 +7188,7 @@ dependencies = [
 [[package]]
 name = "stt-bridge"
 version = "0.1.11"
-source = "git+https://github.com/Marmanvii/stt-bridge?rev=2a4b694#2a4b694993f418a3a52cc8b6c0d9b9b6cd85cca9"
+source = "git+https://github.com/Marmanvii/stt-bridge?rev=dba4d6d#dba4d6d909de499e48c615448e9944ad1e99c578"
 dependencies = [
  "anyhow",
  "serde",

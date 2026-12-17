@@ -17,6 +17,21 @@ fn agent_with_timeout(timeout: Duration) -> ureq::Agent {
         .into()
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Piece {
+    pub start: f64,
+    pub end: f64,
+    pub speaker: Option<usize>,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Transcript {
+    pub text: String,
+    /// Timestamped pieces relative to the clip; speaker is a local index.
+    pub pieces: Vec<Piece>,
+}
+
 pub fn transcribe(wav: &[u8], base: &str) -> Result<String> {
     transcribe_with_timeout(wav, base, Duration::from_secs(90))
 }
@@ -24,6 +39,27 @@ pub fn transcribe(wav: &[u8], base: &str) -> Result<String> {
 /// Same as `transcribe`, with a longer request budget for the first request
 /// that makes the engine download and load its model.
 pub fn transcribe_with_timeout(wav: &[u8], base: &str, timeout: Duration) -> Result<String> {
+    Ok(request(wav, base, timeout, None, false)?.text)
+}
+
+/// Transcribe one clip, optionally asking the local engine for speaker turns.
+pub fn transcribe_rich(
+    wav: &[u8],
+    base: &str,
+    timeout: Duration,
+    session: Option<&str>,
+    diarize: bool,
+) -> Result<Transcript> {
+    request(wav, base, timeout, session, diarize)
+}
+
+fn request(
+    wav: &[u8],
+    base: &str,
+    timeout: Duration,
+    session: Option<&str>,
+    diarize: bool,
+) -> Result<Transcript> {
     const BOUNDARY: &str = "----tenca-boundary";
     let mut body = Vec::new();
     body.extend_from_slice(
@@ -34,13 +70,29 @@ pub fn transcribe_with_timeout(wav: &[u8], base: &str, timeout: Duration) -> Res
         .as_bytes(),
     );
     body.extend_from_slice(wav);
-    body.extend_from_slice(
-        format!(
-            "\r\n--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\ntenca\r\n\
-             --{BOUNDARY}--\r\n"
-        )
-        .as_bytes(),
-    );
+    for (name, value) in [
+        ("model", "tenca".to_string()),
+        ("diarize", if diarize { "1".to_string() } else { "0".to_string() }),
+        (
+            "session",
+            session
+                .unwrap_or_default()
+                .chars()
+                .filter(|c| !matches!(c, '\r' | '\n' | '"'))
+                .collect(),
+        ),
+    ] {
+        if name == "session" && value.is_empty() {
+            continue;
+        }
+        body.extend_from_slice(
+            format!(
+                "\r\n--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}"
+            )
+            .as_bytes(),
+        );
+    }
+    body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
 
     let response = agent_with_timeout(timeout)
         .post(&format!("{}/audio/transcriptions", base.trim_end_matches('/')))
@@ -51,7 +103,44 @@ pub fn transcribe_with_timeout(wav: &[u8], base: &str, timeout: Duration) -> Res
         .send(&body)
         .context("bridge request failed")?;
     let json: serde_json::Value = response.into_body().read_json().context("bridge json")?;
-    Ok(json["text"].as_str().unwrap_or_default().to_string())
+    Ok(parse_transcript_json(&json))
+}
+
+pub fn parse_transcript_json(json: &serde_json::Value) -> Transcript {
+    let mut pieces = Vec::new();
+    if let Some(segments) = json["segments"].as_array() {
+        for segment in segments {
+            let text = segment["text"].as_str().unwrap_or_default().trim();
+            if text.is_empty() {
+                continue;
+            }
+            pieces.push(Piece {
+                start: segment["start"].as_f64().unwrap_or(0.0),
+                end: segment["end"].as_f64().unwrap_or(0.0),
+                speaker: segment["speaker"]
+                    .as_u64()
+                    .and_then(|value| usize::try_from(value).ok()),
+                text: text.to_string(),
+            });
+        }
+    }
+    let mut text = json["text"].as_str().unwrap_or_default().trim().to_string();
+    if text.is_empty() && !pieces.is_empty() {
+        text = pieces
+            .iter()
+            .map(|piece| piece.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+    }
+    if pieces.is_empty() && !text.is_empty() {
+        pieces.push(Piece {
+            start: 0.0,
+            end: 0.0,
+            speaker: None,
+            text: text.clone(),
+        });
+    }
+    Transcript { text, pieces }
 }
 
 /// One transcript per channel, in file order.
@@ -82,4 +171,31 @@ pub fn health(base: &str) -> Result<serde_json::Value> {
         .call()
         .context("bridge unreachable")?;
     Ok(response.into_body().read_json()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_speaker_pieces_and_falls_back_to_text() {
+        let json = serde_json::json!({
+            "text": "hello world",
+            "segments": [
+                {"start": 0.2, "end": 1.4, "text": "hello", "speaker": 0},
+                {"start": 1.4, "end": 2.8, "text": "world", "speaker": 2}
+            ]
+        });
+        let transcript = parse_transcript_json(&json);
+        assert_eq!(transcript.text, "hello world");
+        assert_eq!(transcript.pieces.len(), 2);
+        assert_eq!(transcript.pieces[0].speaker, Some(0));
+        assert_eq!(transcript.pieces[1].start, 1.4);
+        assert_eq!(transcript.pieces[1].speaker, Some(2));
+
+        let plain = parse_transcript_json(&serde_json::json!({"text": "just text"}));
+        assert_eq!(plain.text, "just text");
+        assert_eq!(plain.pieces.len(), 1);
+        assert_eq!(plain.pieces[0].speaker, None);
+    }
 }

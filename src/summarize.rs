@@ -34,7 +34,7 @@ pub fn user_prompt(meeting: &Meeting) -> String {
     if !meeting.lines.is_empty() {
         text.push_str("\nTranscript:\n");
         for line in &meeting.lines {
-            let who = if line.channel == 0 { "You" } else { "Them" };
+            let who = crate::meeting::speaker_name(line.channel, line.speaker);
             text.push_str(&format!(
                 "[{}] {who}: {}\n",
                 clock(line.at),
@@ -150,11 +150,13 @@ mod tests {
                 Line {
                     at: 2.0,
                     channel: 1,
+                speaker: None,
                     text: "We should freeze hiring.".to_string(),
                 },
                 Line {
                     at: 65.0,
                     channel: 0,
+                speaker: None,
                     text: "I will update the sheet.".to_string(),
                 },
             ],
@@ -175,6 +177,19 @@ mod tests {
         assert!(prompt.contains("[01:05] You: I will update the sheet."));
         assert!(prompt.contains("User notes (include these in the summary"));
         assert!(prompt.find("Transcript:").unwrap() < prompt.find("User notes").unwrap());
+    }
+
+    #[test]
+    fn prompt_labels_diarized_remote_speakers() {
+        let mut meeting = sample();
+        meeting.lines.push(Line {
+            at: 120.0,
+            channel: 1,
+            speaker: Some(2),
+            text: "Second remote speaker.".to_string(),
+        });
+        let prompt = user_prompt(&meeting);
+        assert!(prompt.contains("[02:00] Them 2: Second remote speaker."), "{prompt}");
     }
 
     #[test]

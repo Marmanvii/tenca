@@ -167,8 +167,14 @@ impl Session {
             .unwrap_or_default()
     }
 
-    pub fn append(&mut self, channel: usize, at: f64, text: &str) -> Result<()> {
-        let who = if channel == 0 { "You" } else { "Them" };
+    pub fn append(
+        &mut self,
+        channel: usize,
+        speaker: Option<usize>,
+        at: f64,
+        text: &str,
+    ) -> Result<()> {
+        let who = crate::meeting::speaker_name(channel, speaker);
         let wall = self.started + time::Duration::milliseconds((at * 1000.0) as i64);
         // Open per line: adding a note rewrites the file, so a long-lived handle
         // would keep writing at its old offset.
@@ -203,9 +209,9 @@ mod tests {
         let dir = std::env::temp_dir().join("tenca-search-test");
         let _ = std::fs::remove_dir_all(&dir);
         let mut budget = Session::create_in(dir.clone()).unwrap();
-        budget.append(0, 1.0, "the quarterly budget").unwrap();
+        budget.append(0, None, 1.0, "the quarterly budget").unwrap();
         let mut hiring = Session::create_in(dir.clone()).unwrap();
-        hiring.append(1, 1.0, "two engineers").unwrap();
+        hiring.append(1, None, 1.0, "two engineers").unwrap();
         set_title(hiring.path(), "Hiring plan").unwrap();
 
         assert_eq!(search_in(&dir, "budget").len(), 1);
@@ -229,8 +235,8 @@ mod tests {
         let dir = std::env::temp_dir().join("tenca-session-test");
         let _ = std::fs::remove_dir_all(&dir);
         let mut session = Session::create_in(dir.clone()).unwrap();
-        session.append(0, 1.5, "Hola").unwrap();
-        session.append(1, 62.0, "Hello").unwrap();
+        session.append(0, None, 1.5, "Hola").unwrap();
+        session.append(1, None, 62.0, "Hello").unwrap();
         let text = std::fs::read_to_string(session.path()).unwrap();
         assert!(text.starts_with("---\ntitle: Meeting "));
         assert!(text.contains("## Notes\n\n## Transcript"));
@@ -248,9 +254,9 @@ mod tests {
         let dir = std::env::temp_dir().join("tenca-session-notes-test");
         let _ = std::fs::remove_dir_all(&dir);
         let mut session = Session::create_in(dir).unwrap();
-        session.append(0, 1.0, "one").unwrap();
+        session.append(0, None, 1.0, "one").unwrap();
         crate::meeting::add_note(session.path(), 2.0, "a note").unwrap();
-        session.append(1, 3.0, "two").unwrap();
+        session.append(1, None, 3.0, "two").unwrap();
         let meeting = crate::meeting::read(session.path()).unwrap();
         assert_eq!(meeting.lines.len(), 2);
         assert_eq!(meeting.notes.len(), 1);
