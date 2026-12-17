@@ -1328,29 +1328,45 @@ fn prime_model(base: &str) -> Result<()> {
 fn ensure_download_python(dir: &Path) -> Result<PathBuf> {
     std::fs::create_dir_all(dir).context("could not create the STT Bridge data directory")?;
     let python = stt_bridge::supervisor::venv_python();
+    let venv = dir.join("venv");
+    if venv.exists() && !interpreter_works(&python) {
+        std::fs::remove_dir_all(&venv)
+            .context("could not replace the unusable local engine environment")?;
+    }
     if python.exists() && download_deps_ready(&python) {
         return Ok(python);
     }
 
     let uv = find_executable("uv", &["/opt/homebrew/bin/uv", "/usr/local/bin/uv"]);
     if !python.exists() {
-        let venv = dir.join("venv");
-        let created = match &uv {
-            Some(uv) => {
-                let mut command = Command::new(uv);
-                command.args(["venv", "--python", "3.11"]).arg(&venv);
-                run_setup_command(command, "uv venv").is_ok()
+        let mut uv_error = None;
+        if let Some(uv) = &uv {
+            match uv_python(uv) {
+                Some(base) => {
+                    let mut command = Command::new(&base);
+                    command.args(["-m", "venv", "--clear"]).arg(&venv);
+                    match run_setup_command(command, "python -m venv") {
+                        Ok(()) => {}
+                        Err(err) => uv_error = Some(err),
+                    }
+                }
+                None => uv_error = Some(anyhow!("could not find Python 3.11 with uv")),
             }
-            None => false,
-        };
-        if !created {
-            let (python3, prefix) = python_launcher().ok_or_else(|| {
-                anyhow!("uv or python3 is required to set up the local engine environment")
-            })?;
-            let mut command = Command::new(&python3);
-            command.args(&prefix).arg("-m").arg("venv").arg(&venv);
-            run_setup_command(command, "python3 -m venv")
-                .context("could not create the local engine environment")?;
+        }
+        if !python.exists() {
+            if let Some((python3, prefix)) = python_launcher() {
+                let mut command = Command::new(&python3);
+                command.args(&prefix).args(["-m", "venv", "--clear"]).arg(&venv);
+                run_setup_command(command, "python -m venv")
+                    .context("could not create the local engine environment")?;
+            } else {
+                return match uv_error {
+                    Some(err) => Err(err.context("could not create the local engine environment")),
+                    None => Err(anyhow!(
+                        "uv or python3 is required to set up the local engine environment"
+                    )),
+                };
+            }
         }
     }
     if !python.exists() {
@@ -1455,6 +1471,58 @@ fn find_executable(name: &str, extra: &[&str]) -> Option<PathBuf> {
         return Some(PathBuf::from(name));
     }
     extra.iter().map(PathBuf::from).find(|path| path.is_file())
+}
+
+/// Whether a virtualenv interpreter actually starts.
+fn interpreter_works(python: &Path) -> bool {
+    Command::new(python)
+        .args(["-c", "import sys"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
+}
+
+/// Asks uv for a CPython 3.11 path, preferring the junction-resolved path.
+fn query_uv_python(uv: &Path) -> Option<PathBuf> {
+    for resolve in [true, false] {
+        let mut command = Command::new(uv);
+        command.args(["python", "find"]);
+        if resolve {
+            command.arg("--resolve-links");
+        }
+        command.arg("3.11");
+        command.stdin(Stdio::null()).stderr(Stdio::null());
+        let Ok(output) = command.output() else {
+            continue;
+        };
+        if !output.status.success() {
+            continue;
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        if let Some(line) = text.lines().rev().find(|line| !line.trim().is_empty()) {
+            let path = PathBuf::from(line.trim());
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
+
+/// Uses uv to obtain CPython 3.11, then lets CPython create the venv.
+/// `uv venv` writes a Windows trampoline that can fail to follow uv's
+/// managed-Python junction and then cannot launch at all.
+fn uv_python(uv: &Path) -> Option<PathBuf> {
+    if let Some(path) = query_uv_python(uv) {
+        return Some(path);
+    }
+    let mut command = Command::new(uv);
+    command.args(["python", "install", "3.11"]);
+    let _ = run_setup_command(command, "uv python install");
+    query_uv_python(uv)
 }
 
 fn download_deps_ready(python: &Path) -> bool {
@@ -1695,6 +1763,11 @@ mod tests {
             .recv_timeout(Duration::from_secs(5))
             .expect("prime_if_needed deadlocked");
         assert!(ok);
+    }
+
+    #[test]
+    fn a_missing_interpreter_is_not_usable() {
+        assert!(!interpreter_works(Path::new("/no/such/python")));
     }
 
     #[test]
