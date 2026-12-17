@@ -154,6 +154,7 @@ try {
     if ($rendered -match "__[A-Z0-9_]+__") { throw "unreplaced placeholder in Inno Setup script" }
     $tempIss = Join-Path ([IO.Path]::GetTempPath()) ("tenca-setup-" + [Guid]::NewGuid().ToString("N") + ".iss")
     $tempFiles += $tempIss
+    $rendered = ($rendered -replace "\r?\n", "`r`n")
     [IO.File]::WriteAllText($tempIss, $rendered, (New-Object System.Text.UTF8Encoding($true)))
 
     $isccArgs = @("/Q")

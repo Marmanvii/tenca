@@ -1,6 +1,3 @@
-; Rendered by scripts/make-windows-installer.ps1 with __VERSION__, __VERSION4__,
-; __SOURCE_DIR__, __OUT_DIR__, __ICON__ and __SIGNING__ substituted.
-
 [Setup]
 AppId={{FED2043B-C015-417D-94E9-C6415B8E1AF1}
 AppName=Tenca
