@@ -157,7 +157,7 @@ try {
     [IO.File]::WriteAllText($tempIss, $rendered, (New-Object System.Text.UTF8Encoding($true)))
 
     $isccArgs = @("/Q")
-    if ($signing) { $isccArgs += "--signtool=tenca=$signCommand" }
+    if ($signing) { $isccArgs += "/Stenca=$signCommand" }
     $isccArgs += $tempIss
     $isccExit = Invoke-Iscc $iscc $isccArgs
     if ($isccExit -ne 0) { throw "Inno Setup failed with exit code $isccExit" }
