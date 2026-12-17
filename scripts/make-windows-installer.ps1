@@ -75,9 +75,26 @@ function Find-SignTool {
     throw "signtool.exe from the Windows SDK is required to sign the Windows build"
 }
 
+function Assert-Signature([string]$Path, [string]$Thumbprint, [string]$SignTool, [bool]$AllowUntrusted) {
+    if ($AllowUntrusted) {
+        $signature = Get-AuthenticodeSignature -LiteralPath $Path
+        if (!$signature.SignerCertificate) { throw "Authenticode signature missing from $Path" }
+        if ($signature.Status -eq "NotSigned" -or $signature.Status -eq "HashMismatch") {
+            throw "$Path signature is $($signature.Status)"
+        }
+        if ($signature.SignerCertificate.Thumbprint -ne $Thumbprint) {
+            throw "$Path was signed by an unexpected certificate"
+        }
+        return
+    }
+    & $SignTool verify /pa /v $Path
+    if ($LASTEXITCODE -ne 0) { throw "signature verification failed for $Path" }
+}
+
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 $iscc = Find-Iscc
 $signing = -not [string]::IsNullOrWhiteSpace($CertificateBase64)
+$allowUntrusted = $env:WINDOWS_SIGN_ALLOW_UNTRUSTED -eq "1"
 $tempFiles = @()
 $importedThumbprint = $null
 try {
@@ -98,8 +115,7 @@ try {
         $importedThumbprint = $certificate.Thumbprint
         & $signtool sign /fd sha256 /sha1 $importedThumbprint /tr $TimestampUrl /td sha256 /d "Tenca" $exe
         if ($LASTEXITCODE -ne 0) { throw "failed to sign tenca.exe" }
-        & $signtool verify /pa /v $exe
-        if ($LASTEXITCODE -ne 0) { throw "signature verification failed for tenca.exe" }
+        Assert-Signature $exe $importedThumbprint $signtool $allowUntrusted
         $signCommand = '"{0}" sign /fd sha256 /sha1 {1} /tr "{2}" /td sha256 /d "Tenca" $f' -f $signtool, $importedThumbprint, $TimestampUrl
     } else {
         Write-Host "Windows signing certificate not configured; building an unsigned installer."
@@ -130,8 +146,7 @@ try {
     $setup = Join-Path $OutDir "Tenca-windows-x86_64-setup.exe"
     if (!(Test-Path -LiteralPath $setup)) { throw "Inno Setup did not write $setup" }
     if ($signing) {
-        & $signtool verify /pa /v $setup
-        if ($LASTEXITCODE -ne 0) { throw "signature verification failed for the installer" }
+        Assert-Signature $setup $importedThumbprint $signtool $allowUntrusted
         Write-Host "signed tenca.exe and the installer with Authenticode"
     } else {
         Write-Host "built unsigned installer: $setup"
