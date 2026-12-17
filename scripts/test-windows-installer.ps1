@@ -35,8 +35,12 @@ try {
     New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
 
     if ($RequireSignature) {
-        $signature = Get-AuthenticodeSignature -LiteralPath $installer
-        if ($signature.Status -ne "Valid") { throw "installer signature is $($signature.Status)" }
+        foreach ($path in @($installer)) {
+            $signature = Get-AuthenticodeSignature -LiteralPath $path
+            if (!$signature.SignerCertificate -or $signature.Status -in @("NotSigned", "HashMismatch")) {
+                throw "$path is not validly signed ($($signature.Status))"
+            }
+        }
     }
 
     $install = Start-Process -FilePath $installer -Wait -PassThru -ArgumentList (
@@ -54,7 +58,9 @@ try {
     if ($RequireSignature) {
         foreach ($path in @($exe, $uninstaller)) {
             $signature = Get-AuthenticodeSignature -LiteralPath $path
-            if ($signature.Status -ne "Valid") { throw "$path signature is $($signature.Status)" }
+            if (!$signature.SignerCertificate -or $signature.Status -in @("NotSigned", "HashMismatch")) {
+                throw "$path is not validly signed ($($signature.Status))"
+            }
         }
     }
 

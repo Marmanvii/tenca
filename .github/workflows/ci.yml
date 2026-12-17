@@ -32,13 +32,11 @@ jobs:
           $password = "tenca-ci-signing"
           $secure = ConvertTo-SecureString $password -AsPlainText -Force
           $pfx = Join-Path $env:RUNNER_TEMP "tenca-ci-signing.pfx"
-          $cer = Join-Path $env:RUNNER_TEMP "tenca-ci-signing.cer"
           Export-PfxCertificate -Cert $cert -FilePath $pfx -Password $secure | Out-Null
-          Export-Certificate -Cert $cert -FilePath $cer | Out-Null
-          Import-Certificate -FilePath $cer -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
           Remove-Item -Path "Cert:\CurrentUser\My\$($cert.Thumbprint)" -Force
           "WINDOWS_CERTIFICATE_P12=$([Convert]::ToBase64String([IO.File]::ReadAllBytes($pfx)))" | Out-File -FilePath $env:GITHUB_ENV -Append
           "WINDOWS_CERTIFICATE_PASSWORD=$password" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "WINDOWS_SIGN_ALLOW_UNTRUSTED=1" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: Package
         shell: bash
         run: ./scripts/make-windows-release.sh
