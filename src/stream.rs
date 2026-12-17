@@ -4,7 +4,6 @@
 use crate::config::RemoteConfig;
 use std::collections::HashMap;
 use crate::{audio, bridge, remote, system};
-use cpal::traits::StreamTrait;
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
@@ -553,15 +552,15 @@ pub fn start_with_audio(
         let stop = stop.clone();
         let rate = mic_rate.clone();
         thread::spawn(move || match audio::open_mic(sink) {
-            Ok((stream, captured_rate)) => {
+            Ok((mic, captured_rate)) => {
                 *rate.lock().unwrap() = Some(captured_rate);
-                if stream.play().is_err() {
+                if mic.play().is_err() {
                     return;
                 }
                 while !stop.load(Ordering::SeqCst) {
                     thread::sleep(Duration::from_millis(100));
                 }
-                drop(stream);
+                drop(mic);
             }
             Err(err) => eprintln!("mic: {err:#}"),
         });

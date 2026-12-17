@@ -2,9 +2,8 @@
 
 use crate::audio;
 use anyhow::{anyhow, Result};
-use cpal::traits::StreamTrait;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[cfg(target_os = "macos")]
 pub const AUDIO_SETTINGS: Option<&str> = Some(
@@ -72,20 +71,30 @@ fn system_audio_ok() -> Result<()> {
 
 fn mic_ok() -> Result<()> {
     let sink = Arc::new(Mutex::new(Vec::new()));
-    let (stream, _) = audio::open_mic(sink.clone())?;
-    stream.play()?;
-    std::thread::sleep(Duration::from_millis(500));
-    drop(stream);
-    let peak = sink
-        .lock()
-        .unwrap()
-        .iter()
-        .fold(0.0f32, |peak, sample| peak.max(sample.abs()));
-    if peak < 1e-4 {
-        Err(anyhow!("No signal arrived. Check the input device."))
-    } else {
-        Ok(())
+    let (mic, _) = audio::open_mic(sink.clone())?;
+    mic.play()?;
+    let deadline = Instant::now() + Duration::from_secs(6);
+    let mut checked = 0usize;
+    let mut peak = 0.0f32;
+    loop {
+        {
+            let samples = sink.lock().unwrap();
+            if samples.len() > checked {
+                for sample in &samples[checked..] {
+                    peak = peak.max(sample.abs());
+                }
+                checked = samples.len();
+            }
+        }
+        if peak >= 1e-4 {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
     }
+    Err(anyhow!("No signal arrived. Check the input device."))
 }
 
 fn log(line: &str) {
