@@ -1203,11 +1203,12 @@ impl Engine {
     }
 
     fn prime_if_needed(&self, base: &str, port: u16, health: Health) -> Result<()> {
-        if is_llama_model(&self.shared_config().model) {
+        let configured_model = self.shared_config().model;
+        if is_llama_model(&configured_model) {
             // llama-server loads the model before it answers /health.
             if let Ok(mut shared) = self.inner.lock() {
                 shared.last_health = Some(Health {
-                    model: self.shared_config().model,
+                    model: configured_model,
                     loaded: true,
                 });
             }
@@ -1666,6 +1667,34 @@ mod tests {
         assert_eq!(download.percent(), 50);
         assert!(download.detail().contains("50%"));
         assert_eq!(DownloadState::default().fraction(), 0.0);
+    }
+
+    #[test]
+    fn priming_a_llama_model_does_not_deadlock() {
+        let engine = Engine::new();
+        if let Ok(mut shared) = engine.inner.lock() {
+            shared.config = Some(EngineConfig {
+                model: "ggml-org/cohere-transcribe-2.0-GGUF".to_string(),
+                ..EngineConfig::default()
+            });
+        }
+        let worker = engine.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let result = worker.prime_if_needed(
+                "http://127.0.0.1:8477/v1",
+                8477,
+                Health {
+                    model: "ggml-org/cohere-transcribe-2.0-GGUF".to_string(),
+                    loaded: true,
+                },
+            );
+            let _ = tx.send(result.is_ok());
+        });
+        let ok = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("prime_if_needed deadlocked");
+        assert!(ok);
     }
 
     #[test]
