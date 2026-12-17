@@ -75,6 +75,26 @@ function Find-SignTool {
     throw "signtool.exe from the Windows SDK is required to sign the Windows build"
 }
 
+function Quote-ProcessArgument([string]$Value) {
+    if ($Value -notmatch '[\s"]') { return $Value }
+    return '"' + ($Value -replace '"', '\"') + '"'
+}
+
+function Invoke-Iscc([string]$Compiler, [string[]]$Arguments) {
+    $commandLine = ($Arguments | ForEach-Object { Quote-ProcessArgument $_ }) -join " "
+    $process = New-Object System.Diagnostics.Process
+    try {
+        $process.StartInfo.FileName = $Compiler
+        $process.StartInfo.Arguments = $commandLine
+        $process.StartInfo.UseShellExecute = $false
+        if (!$process.Start()) { throw "could not start Inno Setup" }
+        $process.WaitForExit()
+        return $process.ExitCode
+    } finally {
+        $process.Dispose()
+    }
+}
+
 function Assert-Signature([string]$Path, [string]$Thumbprint, [string]$SignTool, [bool]$AllowUntrusted) {
     if ($AllowUntrusted) {
         $signature = Get-AuthenticodeSignature -LiteralPath $Path
@@ -116,7 +136,7 @@ try {
         & $signtool sign /fd sha256 /sha1 $importedThumbprint /tr $TimestampUrl /td sha256 /d "Tenca" $exe
         if ($LASTEXITCODE -ne 0) { throw "failed to sign tenca.exe" }
         Assert-Signature $exe $importedThumbprint $signtool $allowUntrusted
-        $signCommand = '"{0}" sign /fd sha256 /sha1 {1} /tr "{2}" /td sha256 /d "Tenca" $f' -f $signtool, $importedThumbprint, $TimestampUrl
+        $signCommand = '$q{0}$q sign /fd sha256 /sha1 {1} /tr $q{2}$q /td sha256 /d $qTenca$q $f' -f $signtool, $importedThumbprint, $TimestampUrl
     } else {
         Write-Host "Windows signing certificate not configured; building an unsigned installer."
     }
@@ -136,12 +156,11 @@ try {
     $tempFiles += $tempIss
     [IO.File]::WriteAllText($tempIss, $rendered, (New-Object System.Text.UTF8Encoding($true)))
 
-    if ($signing) {
-        & $iscc /Q "--signtool=tenca=$signCommand" $tempIss
-    } else {
-        & $iscc /Q $tempIss
-    }
-    if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+    $isccArgs = @("/Q")
+    if ($signing) { $isccArgs += "--signtool=tenca=$signCommand" }
+    $isccArgs += $tempIss
+    $isccExit = Invoke-Iscc $iscc $isccArgs
+    if ($isccExit -ne 0) { throw "Inno Setup failed with exit code $isccExit" }
 
     $setup = Join-Path $OutDir "Tenca-windows-x86_64-setup.exe"
     if (!(Test-Path -LiteralPath $setup)) { throw "Inno Setup did not write $setup" }
