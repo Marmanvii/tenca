@@ -29,6 +29,7 @@ use tenca::system::{self, Permission};
 use tenca::tray;
 use tenca::uninstall;
 use tenca::updates;
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -67,6 +68,29 @@ actions!(
         FocusSearch
     ]
 );
+
+const TENCA_ICON_ASSET: &str = "tenca/icon.png";
+
+struct TencaAssets;
+
+impl AssetSource for TencaAssets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if path == TENCA_ICON_ASSET {
+            return Ok(Some(Cow::Borrowed(include_bytes!(
+                "../assets/icons/tenca-128.png"
+            ))));
+        }
+        gpui_kit::assets::AllAssets.load(path)
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        let mut assets = gpui_kit::assets::AllAssets.list(path)?;
+        if TENCA_ICON_ASSET.starts_with(path) {
+            assets.push(SharedString::from(TENCA_ICON_ASSET));
+        }
+        Ok(assets)
+    }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum SpeakerFilter {
@@ -2806,7 +2830,6 @@ impl Tenca {
         let searching = !self.search_query.trim().is_empty();
         let muted = cx.theme().muted_foreground;
         let primary = cx.theme().primary;
-        let primary_fg = cx.theme().primary_foreground;
         let foreground = cx.theme().foreground;
         let border = cx.theme().border;
         let shortcut_new = if platform::MACOS { "⌘N" } else { "Ctrl N" };
@@ -2822,8 +2845,8 @@ impl Tenca {
             .border_r_1()
             .border_color(border)
             .bg(cx.theme().muted.opacity(0.4))
-            .px(if collapsed { px(2.) } else { px(3.) })
-            .py(px(3.))
+            .px(if collapsed { px(2.) } else { px(4.) })
+            .py(if collapsed { px(3.) } else { px(4.) })
             .overflow_hidden();
 
         let search_input = Input::new(&self.query)
@@ -2863,16 +2886,16 @@ impl Tenca {
             let new_meeting = Button::new("new-meeting-sidebar")
                 .primary()
                 .w_full()
-                .h(px(40.))
+                .h(px(32.))
                 .icon(IconName::Plus)
-                .tooltip("New meeting")
+                .tooltip(format!("New meeting ({shortcut_new})"))
                 .on_click(cx.listener(|this, _, _, cx| this.start(cx)));
             div()
                 .v_flex()
                 .items_center()
                 .gap_2()
                 .w_full()
-                .child(brand_mark(cx))
+                .child(brand_mark())
                 .child(toggle)
                 .child(search_button)
                 .child(new_meeting)
@@ -2888,7 +2911,7 @@ impl Tenca {
                 .items_center()
                 .gap_2()
                 .w_full()
-                .child(brand_mark(cx))
+                .child(brand_mark())
                 .child(
                     div()
                         .v_flex()
@@ -2913,52 +2936,18 @@ impl Tenca {
             let new_meeting = Button::new("new-meeting-sidebar")
                 .primary()
                 .w_full()
-                .h(px(40.))
+                .h(px(32.))
                 .rounded_lg()
-                .accessibility_label("New meeting")
-                .on_click(cx.listener(|this, _, _, cx| this.start(cx)))
-                .child(
-                    div()
-                        .h_flex()
-                        .items_center()
-                        .justify_between()
-                        .w_full()
-                        .min_w_0()
-                        .child(
-                            div()
-                                .h_flex()
-                                .items_center()
-                                .gap_2()
-                                .child(
-                                    Icon::new(IconName::Plus)
-                                        .size(px(17.))
-                                        .text_color(primary_fg),
-                                )
-                                .child(
-                                    Label::new("New meeting")
-                                        .text_sm()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(primary_fg),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .px(px(6.))
-                                .py(px(2.))
-                                .rounded(px(6.))
-                                .bg(primary_fg.opacity(0.16))
-                                .child(
-                                    Label::new(shortcut_new)
-                                        .text_xs()
-                                        .font_family(cx.theme().mono_font_family.clone())
-                                        .text_color(primary_fg),
-                                ),
-                        ),
-                );
+                .icon(IconName::Plus)
+                .label("New meeting")
+                .tooltip(format!("New meeting ({shortcut_new})"))
+                .on_click(cx.listener(|this, _, _, cx| this.start(cx)));
             div()
                 .v_flex()
                 .gap_3()
                 .w_full()
+                .px(px(1.))
+                .pt(px(1.))
                 .child(brand)
                 .child(search_input)
                 .child(new_meeting)
@@ -6042,22 +6031,10 @@ impl Tenca {
     }
 }
 
-fn brand_mark(cx: &mut Context<Tenca>) -> Div {
-    div()
-        .h_flex()
-        .items_center()
-        .justify_center()
-        .w(px(36.))
-        .h(px(36.))
+fn brand_mark() -> Img {
+    img(TENCA_ICON_ASSET)
+        .size(px(40.))
         .flex_shrink_0()
-        .rounded_lg()
-        .bg(cx.theme().primary)
-        .shadow_xs()
-        .child(
-            Icon::new(IconName::AudioWaveform)
-                .size(px(19.))
-                .text_color(cx.theme().primary_foreground),
-        )
 }
 
 fn sidebar_nav_row(
@@ -6967,7 +6944,7 @@ fn main() {
         return;
     };
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::AllAssets)
+        .with_assets(TencaAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
             #[cfg(target_os = "macos")]
