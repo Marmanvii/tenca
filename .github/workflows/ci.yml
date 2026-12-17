@@ -40,6 +40,14 @@ jobs:
       - name: Package
         shell: bash
         run: ./scripts/make-windows-release.sh
+      - name: Check Windows subsystem
+        shell: pwsh
+        run: |
+          $bytes = [System.IO.File]::ReadAllBytes("dist/windows/Tenca/tenca.exe")
+          $pe = [BitConverter]::ToInt32($bytes, 0x3C)
+          $subsystem = [BitConverter]::ToUInt16($bytes, $pe + 0x5C)
+          if ($subsystem -ne 2) { throw "tenca.exe is subsystem $subsystem, expected Windows GUI (2)" }
+          Write-Host "tenca.exe uses the Windows GUI subsystem"
       - name: Test installer
         shell: pwsh
         run: |
