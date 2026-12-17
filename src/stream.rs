@@ -96,16 +96,61 @@ impl EchoHistory {
     }
 }
 
+fn envelope(samples: &[f32]) -> Vec<f32> {
+    samples
+        .chunks(20)
+        .map(|chunk| {
+            (chunk.iter().map(|sample| sample * sample).sum::<f32>() / chunk.len() as f32)
+                .sqrt()
+        })
+        .collect()
+}
+
+fn envelope_correlation(mic: &[f32], sys: &[f32]) -> f64 {
+    let mic_env = envelope(mic);
+    let sys_env = envelope(sys);
+    if mic_env.len() < 20 || sys_env.len() < mic_env.len() {
+        return 0.0;
+    }
+    let len = mic_env.len();
+    let mic_mean = mic_env.iter().sum::<f32>() as f64 / len as f64;
+    let mut mic_var = 0.0f64;
+    for value in &mic_env {
+        let centered = *value as f64 - mic_mean;
+        mic_var += centered * centered;
+    }
+    if mic_var < 1e-12 {
+        return 0.0;
+    }
+    let mut best = 0.0f64;
+    for shift in 0..=(sys_env.len() - len) {
+        let window = &sys_env[shift..shift + len];
+        let sys_mean = window.iter().sum::<f32>() as f64 / len as f64;
+        let mut dot = 0.0f64;
+        let mut sys_var = 0.0f64;
+        for (index, value) in window.iter().enumerate() {
+            let own = mic_env[index] as f64 - mic_mean;
+            let other = *value as f64 - sys_mean;
+            dot += own * other;
+            sys_var += other * other;
+        }
+        if sys_var > 1e-12 {
+            best = best.max(dot / (mic_var * sys_var).sqrt());
+        }
+    }
+    best
+}
+
 /// Correlates a microphone utterance with recent system audio at speaker
 /// latencies. A strong match means the microphone is hearing the speakers.
-fn echo_score(segment: &Segment, history: &EchoHistory) -> f64 {
+fn echo_scores(segment: &Segment, history: &EchoHistory) -> (f64, f64) {
     if history.samples.is_empty() || segment.samples.len() < segment.rate as usize / 4 {
-        return 0.0;
+        return (0.0, 0.0);
     }
     let mic = audio::resample_linear(&segment.samples, segment.rate, ECHO_RATE);
     let frames = mic.len();
     if frames < 250 {
-        return 0.0;
+        return (0.0, 0.0);
     }
     let sys = history.slice(
         segment.at - ECHO_MAX_LAG_MS as f64 / ECHO_RATE as f64,
@@ -113,8 +158,9 @@ fn echo_score(segment: &Segment, history: &EchoHistory) -> f64 {
     );
     let mic_energy: f64 = mic.iter().map(|sample| (*sample as f64).powi(2)).sum();
     if (mic_energy / frames as f64).sqrt() < 0.002 {
-        return 0.0;
+        return (0.0, 0.0);
     }
+    let envelope = envelope_correlation(&mic, &sys);
 
     let correlate = |delay: usize| -> f64 {
         let offset = ECHO_MAX_LAG_MS - delay;
@@ -149,11 +195,12 @@ fn echo_score(segment: &Segment, history: &EchoHistory) -> f64 {
     for delay in low..=high {
         best = best.max(correlate(delay));
     }
-    best
+    (best, envelope)
 }
 
 fn looks_like_echo(segment: &Segment, history: &EchoHistory) -> bool {
-    echo_score(segment, history) >= 0.30
+    let (waveform, envelope) = echo_scores(segment, history);
+    waveform >= 0.22 || (envelope >= 0.62 && segment.samples.len() >= segment.rate as usize)
 }
 
 #[derive(Debug)]
