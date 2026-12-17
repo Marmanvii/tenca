@@ -111,8 +111,7 @@ fn clock(seconds: f64) -> String {
 }
 
 pub fn directory() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_default();
-    PathBuf::from(home).join("Documents/Tenca")
+    crate::platform::documents_dir()
 }
 
 pub fn audio_path(meeting: &Path) -> PathBuf {
