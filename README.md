@@ -25,7 +25,10 @@ Tenca records your microphone and system audio, turns conversations into searcha
 
 - Microphone and system audio capture: CoreAudio process tap on macOS, WASAPI loopback on Windows, and PipeWire or PulseAudio monitor on Linux.
 - Local transcription through a shared [stt-bridge](https://github.com/Marmanvii/stt-bridge) engine, or OpenAI, Deepgram and any OpenAI-compatible endpoint.
-- Live notes while recording, timestamped transcript, speaker filter, searchable meeting library and playback highlight.
+- Streaming transcription while recording, or batch transcription of the full stereo recording when you stop.
+- Speaker labels (`Them 1`, `Them 2`) for remote participants on local macOS and Linux engines, with per-speaker filter counts; Deepgram diarization runs on batch transcriptions. Windows local engines keep `Them`.
+- Speaker echo is filtered from the microphone channel, so conversations played through speakers are not attributed to `You`.
+- Live notes while recording, timestamped transcript, searchable meeting library and playback highlight.
 - Markdown summaries from any OpenAI-compatible chat model, with OpenRouter and Ollama presets and an optional auto-summarize toggle.
 - Native menu bar or tray control, floating recording bar, in-app updates and uninstall.
 - Each meeting is one Markdown file and its WAV recording in `~/Documents/Tenca`.
@@ -65,7 +68,7 @@ To remove Tenca and its settings, use **Uninstall** in Settings. On Windows, the
 
 ## How it works
 
-Meetings stay in `~/Documents/Tenca`. Tenca manages a shared local engine through the headless `stt-bridge` library: models load when a meeting starts and release after idle, and Settings can point Tenca at an external endpoint instead.
+Meetings stay in `~/Documents/Tenca`. Tenca manages a shared local engine through the headless `stt-bridge` library: models load when a meeting starts and release after idle, and Settings can point Tenca at an external endpoint instead. The diarizer loads only when system speech needs speaker labels and unloads with the transcription model.
 
 ## Build
 
