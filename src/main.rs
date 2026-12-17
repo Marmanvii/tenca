@@ -132,6 +132,68 @@ enum Tab {
 }
 
 #[derive(Clone, Copy, PartialEq)]
+enum SettingsSection {
+    Transcription,
+    Summary,
+    Recordings,
+    App,
+}
+
+impl SettingsSection {
+    const ALL: [Self; 4] = [
+        Self::Transcription,
+        Self::Summary,
+        Self::Recordings,
+        Self::App,
+    ];
+
+    fn slug(self) -> &'static str {
+        match self {
+            Self::Transcription => "transcription",
+            Self::Summary => "summary",
+            Self::Recordings => "recordings",
+            Self::App => "app",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Transcription => "Transcription",
+            Self::Summary => "Summary",
+            Self::Recordings => "Recordings",
+            Self::App => "App",
+        }
+    }
+
+    fn description(self) -> &'static str {
+        match self {
+            Self::Transcription => "Engine, models and timing",
+            Self::Summary => "Model and auto summary",
+            Self::Recordings => "Meeting folder and files",
+            Self::App => "Updates and uninstall",
+        }
+    }
+
+    fn intro(self) -> &'static str {
+        match self {
+            Self::Transcription => "Choose where audio is transcribed and when the transcript appears.",
+            Self::Summary => "Send finished transcripts and notes to an OpenAI-compatible model.",
+            Self::Recordings => "Where Tenca keeps meeting notes and audio files.",
+            Self::App => "Version, updates and removing Tenca from this Mac.",
+        }
+    }
+
+    fn icon(self) -> IconName {
+        match self {
+            Self::Transcription => IconName::AudioLines,
+            Self::Summary => IconName::NotebookPen,
+            Self::Recordings => IconName::FolderClosed,
+            Self::App => IconName::Package,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
 enum NoticeKind {
     Info,
     Error,
@@ -461,6 +523,7 @@ struct Tenca {
     live: bool,
     started: Option<Instant>,
     tab: Tab,
+    settings_section: SettingsSection,
     renaming: bool,
     note_input: Entity<InputState>,
     notes: Vec<Note>,
@@ -908,6 +971,7 @@ impl Tenca {
             live: false,
             started: None,
             tab: Tab::Transcript,
+            settings_section: SettingsSection::Transcription,
             renaming: false,
             note_input,
             notes: Vec::new(),
@@ -4397,25 +4461,30 @@ impl Tenca {
             }
         };
 
-        card(cx)
-            .p_5()
-            .gap_4()
-            .child(
-                Label::new("About")
-                    .text_lg()
-                    .font_weight(FontWeight::SEMIBOLD),
-            )
-            .child(divider(cx))
+        settings_surface(cx)
+            .gap_3()
             .child(
                 div()
                     .h_flex()
                     .items_center()
                     .justify_between()
+                    .gap_4()
                     .w_full()
                     .child(
-                        Label::new(version)
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground),
+                        div()
+                            .v_flex()
+                            .gap_1()
+                            .min_w_0()
+                            .child(
+                                Label::new("Tenca")
+                                    .text_base()
+                                    .font_weight(FontWeight::MEDIUM),
+                            )
+                            .child(
+                                Label::new(version)
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground),
+                            ),
                     )
                     .child(
                         Button::new("open-repo")
@@ -4465,23 +4534,50 @@ impl Tenca {
         let meetings_size =
             uninstall::human_size(uninstall::dir_size(&uninstall::documents_dir()));
         let brew = uninstall::installed_by_brew();
-        let mut panel = card(cx)
-            .p_5()
+        let mut panel = div()
+            .v_flex()
+            .w_full()
             .gap_3()
+            .rounded_lg()
+            .border_1()
+            .border_color(cx.theme().danger.opacity(if self.confirm_uninstall {
+                0.5
+            } else {
+                0.28
+            }))
+            .bg(cx.theme().danger.opacity(if self.confirm_uninstall {
+                0.06
+            } else {
+                0.03
+            }))
+            .p_4()
             .child(
                 div()
-                    .v_flex()
-                    .gap_2()
+                    .h_flex()
+                    .items_start()
+                    .gap_3()
                     .w_full()
                     .child(
-                        Label::new("Uninstall")
-                            .text_lg()
-                            .font_weight(FontWeight::SEMIBOLD),
+                        Icon::new(IconName::Trash)
+                            .text_color(cx.theme().danger)
+                            .mt(px(2.)),
                     )
                     .child(
-                        Label::new("Remove Tenca and its settings. Meetings stay in Documents unless you choose to delete them.")
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground),
+                        div()
+                            .v_flex()
+                            .gap_1()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                Label::new("Uninstall Tenca")
+                                    .text_base()
+                                    .font_weight(FontWeight::MEDIUM),
+                            )
+                            .child(
+                                Label::new("Remove Tenca and its settings. Meetings stay in Documents unless you choose to delete them.")
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground),
+                            ),
                     ),
             );
         if brew {
@@ -4543,6 +4639,7 @@ impl Tenca {
                     .w_full()
                     .child(
                         Button::new("uninstall")
+                            .danger()
                             .outline()
                             .compact()
                             .label("Uninstall Tenca…")
@@ -4557,10 +4654,11 @@ impl Tenca {
         panel
     }
 
-    fn settings_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn settings_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let folder = session::directory();
         let folder_label = folder.display().to_string();
-
+        let wide = window.viewport_size().width >= px(1120.);
+        let section = self.settings_section;
         let local_mode = self.local_mode();
         let engine_status = self.engine_status.clone();
         let download_speeds: HashMap<String, f64> = self
@@ -4582,103 +4680,130 @@ impl Tenca {
             || self.handle.is_some()
             || selected_model.is_empty()
             || typed_blocked;
-        let engine_section = if local_mode {
-            Some(if engine_status.managed {
-                let (status_text, status_color) = match &engine_status.state {
-                    EngineState::Error => (
-                        engine_status
-                            .error
-                            .clone()
-                            .unwrap_or_else(|| "Local engine error".to_string()),
-                        cx.theme().danger,
-                    ),
-                    EngineState::Starting => (
-                        format!("Starting: {}", engine_status.phase),
-                        cx.theme().muted_foreground,
-                    ),
-                    EngineState::Running => {
-                        let origin = if engine_status.owned {
-                            ""
-                        } else {
-                            " · already running"
+        let mode_busy = self.checking || self.engine_applying || self.handle.is_some();
+        let transcription_mode = self.config.transcription_mode;
+
+        let content: AnyElement = match section {
+            SettingsSection::Transcription => {
+                let engine_section: Option<AnyElement> = if local_mode {
+                    if engine_status.managed {
+                        let (status_text, status_color) = match &engine_status.state {
+                            EngineState::Error => (
+                                engine_status
+                                    .error
+                                    .clone()
+                                    .unwrap_or_else(|| "Local engine error".to_string()),
+                                cx.theme().danger,
+                            ),
+                            EngineState::Starting => (
+                                format!("Starting: {}", engine_status.phase),
+                                cx.theme().muted_foreground,
+                            ),
+                            EngineState::Running => {
+                                let origin = if engine_status.owned {
+                                    ""
+                                } else {
+                                    " · already running"
+                                };
+                                let text = if engine_status.loaded {
+                                    format!("Running: {} loaded{origin}", engine_status.model)
+                                } else {
+                                    format!(
+                                        "Running: {} (weights released){origin}",
+                                        engine_status.model
+                                    )
+                                };
+                                (text, cx.theme().foreground)
+                            }
+                            EngineState::Stopped => (
+                                "Not running. Start a meeting to start it.".to_string(),
+                                cx.theme().muted_foreground,
+                            ),
+                            EngineState::Remote => (String::new(), cx.theme().muted_foreground),
                         };
-                        let text = if engine_status.loaded {
-                            format!("Running: {} loaded{origin}", engine_status.model)
-                        } else {
-                            format!(
-                                "Running: {} (weights released){origin}",
-                                engine_status.model
-                            )
+                        let status_icon = match &engine_status.state {
+                            EngineState::Error => IconName::CircleAlert,
+                            EngineState::Starting => IconName::LoaderCircle,
+                            EngineState::Running => IconName::CircleCheck,
+                            EngineState::Stopped | EngineState::Remote => IconName::Info,
                         };
-                        (text, cx.theme().foreground)
-                    }
-                    EngineState::Stopped => (
-                        "Not running. Start a meeting to start it.".to_string(),
-                        cx.theme().muted_foreground,
-                    ),
-                    EngineState::Remote => (String::new(), cx.theme().muted_foreground),
-                };
-                let action = if engine_status.running {
-                    "Apply & restart"
-                } else {
-                    "Save & start"
-                };
-                div()
-                    .v_flex()
-                    .gap_2()
-                    .w_full()
-                    .child(
-                        Label::new("Local engine")
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD),
-                    )
-                    .child(Label::new(status_text).text_sm().text_color(status_color))
-                    .children(engine_status.download.as_ref().map(|download| {
-                        let speed = download_speeds
-                            .get(&engine_status.configured_model)
-                            .copied()
-                            .unwrap_or(0.0);
-                        div()
+                        let action = if engine_status.running {
+                            "Apply & restart"
+                        } else {
+                            "Save & start"
+                        };
+
+                        let status_panel = div()
                             .v_flex()
                             .gap_2()
                             .w_full()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(cx.theme().border)
+                            .bg(cx.theme().background)
+                            .p_4()
+                            .child(
+                                div()
+                                    .h_flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .w_full()
+                                    .child(
+                                        Icon::new(status_icon).text_color(status_color),
+                                    )
+                                    .child(
+                                        Label::new(status_text)
+                                            .text_sm()
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(status_color),
+                                    ),
+                            )
+                            .children(engine_status.download.as_ref().map(|download| {
+                                let speed = download_speeds
+                                    .get(&engine_status.configured_model)
+                                    .copied()
+                                    .unwrap_or(0.0);
+                                div()
+                                    .v_flex()
+                                    .gap_2()
+                                    .w_full()
+                                    .child(
+                                        Label::new(format!(
+                                            "Downloading model · {}",
+                                            download_status(download, speed, true)
+                                        ))
+                                        .text_xs()
+                                        .text_color(cx.theme().muted_foreground),
+                                    )
+                                    .child(progress_bar(
+                                        "engine-download-progress",
+                                        "Model download progress",
+                                        download.fraction(),
+                                        download.total == 0,
+                                        cx,
+                                    ))
+                            }))
                             .child(
                                 Label::new(format!(
-                                    "Downloading model · {}",
-                                    download_status(download, speed, true)
+                                    "Shared with STT Bridge · {}",
+                                    engine_status.data_dir.display()
                                 ))
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground),
-                            )
-                            .child(progress_bar(
-                                "engine-download-progress",
-                                "Model download progress",
-                                download.fraction(),
-                                download.total == 0,
-                                cx,
-                            ))
-                    }))
-                    .child(
-                        Label::new(format!(
-                            "Shared with STT Bridge · {}",
-                            engine_status.data_dir.display()
-                        ))
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground),
-                    )
-                    .child(
-                        div()
+                            );
+
+                        let model_list = div()
                             .v_flex()
-                            .gap_1()
                             .w_full()
-                            .child(
-                                Label::new("Available models")
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground),
-                            )
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(cx.theme().border)
+                            .overflow_hidden()
+                            .bg(cx.theme().background)
                             .children(self.engine_models.iter().enumerate().map(
                                 |(index, model)| {
-                                    let cached = self.model_cache.get(&model.id).copied().unwrap_or(false);
+                                    let cached =
+                                        self.model_cache.get(&model.id).copied().unwrap_or(false);
                                     let selected = cached && normalized_model == model.id;
                                     let display = if model.label.is_empty() {
                                         model.id.clone()
@@ -4704,7 +4829,8 @@ impl Tenca {
                                             }
                                         },
                                     );
-                                    let row_speed = download_speeds.get(&id).copied().unwrap_or(0.0);
+                                    let row_speed =
+                                        download_speeds.get(&id).copied().unwrap_or(0.0);
                                     let in_use = (engine_status.running
                                         && engine_status.model == id)
                                         || (engine_status.configured_model == id
@@ -4732,119 +4858,137 @@ impl Tenca {
                                     let selectable = cached;
                                     let download_id = id.clone();
                                     let download_label_for_click = display.clone();
-                                    let download_accessibility = format!("Download progress for {id}");
+                                    let download_accessibility =
+                                        format!("Download progress for {id}");
                                     let delete_id = id.clone();
                                     let delete_label_for_click = display.clone();
-                                    let title_color = if selected {
-                                        cx.theme().success
-                                    } else if cached {
+                                    let title_color = if cached {
                                         cx.theme().foreground
                                     } else {
                                         cx.theme().muted_foreground
                                     };
-                                    let detail_color = if cached {
-                                        cx.theme().muted_foreground
+                                    let hover_bg = cx.theme().muted.opacity(0.55);
+                                    let indicator_border = if selected {
+                                        cx.theme().primary
+                                    } else if cached {
+                                        cx.theme().muted_foreground.opacity(0.55)
                                     } else {
-                                        cx.theme().muted_foreground.opacity(0.65)
+                                        cx.theme().border
                                     };
-                                    let hover_bg = cx.theme().muted;
-                                    let hover_border = cx.theme().muted_foreground.opacity(0.35);
-                                    div()
+                                    let mut row = div()
                                         .id(format!("engine-model-{index}"))
+                                        .accessibility_id(format!("engine-model-{index}"))
+                                        .role(gpui::Role::RadioButton)
+                                        .aria_selected(selected)
+                                        .aria_label(display.clone())
                                         .h_flex()
                                         .items_center()
-                                        .justify_between()
                                         .gap_3()
                                         .w_full()
                                         .px_3()
-                                        .py_2()
-                                        .rounded_md()
-                                        .border_1()
-                                        .border_color(if selected {
-                                            cx.theme().success
-                                        } else {
-                                            cx.theme().border
-                                        })
+                                        .py_3()
                                         .bg(if selected {
-                                            cx.theme().success.opacity(0.08)
+                                            cx.theme().primary.opacity(0.06)
                                         } else if cached {
                                             cx.theme().background
                                         } else {
-                                            cx.theme().muted.opacity(0.35)
-                                        })
-                                        .hover(move |style| {
-                                            if cached && !selected {
-                                                style.bg(hover_bg).border_color(hover_border)
-                                            } else {
-                                                style
-                                            }
-                                        })
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            if !selectable {
-                                                return;
-                                            }
-                                            let row_id = row_id.clone();
-                                            this.engine_model.update(cx, |state, cx| {
-                                                state.set_value(row_id, window, cx);
-                                            });
-                                            this.notice = None;
-                                            cx.notify();
-                                        }))
-                                        .child(
-                                            div()
-                                                .v_flex()
-                                                .gap_1()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .child(
-                                                    Label::new(display)
-                                                        .text_sm()
-                                                        .font_weight(FontWeight::MEDIUM)
-                                                        .text_color(title_color),
-                                                )
-                                                .child(Label::new(details).text_xs().text_color(detail_color))
-                                                .children(row_download.as_ref().map(|download| {
-                                                    div()
-                                                        .v_flex()
-                                                        .gap_1()
-                                                        .w_full()
-                                                        .mt(px(2.))
-                                                        .child(
-                                                            Label::new(format!(
-                                                                "Downloading · {}",
-                                                                download_status(
-                                                                    download,
-                                                                    row_speed,
-                                                                    true
-                                                                )
-                                                            ))
-                                                            .text_xs()
-                                                            .text_color(
-                                                                cx.theme().muted_foreground,
-                                                            ),
-                                                        )
-                                                        .child(progress_bar(
-                                                            format!(
-                                                                "model-download-progress-{index}"
-                                                            ),
-                                                            download_accessibility.clone(),
-                                                            download.fraction(),
-                                                            download.total == 0,
-                                                            cx,
+                                            cx.theme().muted.opacity(0.3)
+                                        });
+                                    if index > 0 {
+                                        row = row.border_t_1().border_color(cx.theme().border);
+                                    }
+                                    if cached && !selected {
+                                        row = row
+                                            .cursor_pointer()
+                                            .hover(move |style| style.bg(hover_bg));
+                                    }
+                                    row.on_click(cx.listener(move |this, _, window, cx| {
+                                        if !selectable {
+                                            return;
+                                        }
+                                        let row_id = row_id.clone();
+                                        this.engine_model.update(cx, |state, cx| {
+                                            state.set_value(row_id, window, cx);
+                                        });
+                                        this.notice = None;
+                                        cx.notify();
+                                    }))
+                                    .child(
+                                        div()
+                                            .h_flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .size(px(16.))
+                                            .flex_shrink_0()
+                                            .rounded_full()
+                                            .border_1()
+                                            .border_color(indicator_border)
+                                            .children(selected.then(|| {
+                                                div()
+                                                    .size(px(8.))
+                                                    .rounded_full()
+                                                    .bg(cx.theme().primary)
+                                            })),
+                                    )
+                                    .child(
+                                        div()
+                                            .v_flex()
+                                            .gap_1()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .child(
+                                                Label::new(display)
+                                                    .text_sm()
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .text_color(title_color),
+                                            )
+                                            .child(
+                                                Label::new(details)
+                                                    .text_xs()
+                                                    .text_color(cx.theme().muted_foreground),
+                                            )
+                                            .children(row_download.as_ref().map(|download| {
+                                                div()
+                                                    .v_flex()
+                                                    .gap_1()
+                                                    .w_full()
+                                                    .mt(px(2.))
+                                                    .child(
+                                                        Label::new(format!(
+                                                            "Downloading · {}",
+                                                            download_status(
+                                                                download,
+                                                                row_speed,
+                                                                true
+                                                            )
                                                         ))
-                                                })),
-                                        )
-                                        .child(
-                                            div()
-                                                .h_flex()
-                                                .items_center()
-                                                .gap_2()
-                                                .flex_shrink_0()
-                                                .child(Label::new(size).text_xs().text_color(detail_color))
-                                                .child(
-                                                    Button::new(format!(
-                                                        "engine-download-{index}"
+                                                        .text_xs()
+                                                        .text_color(
+                                                            cx.theme().muted_foreground,
+                                                        ),
+                                                    )
+                                                    .child(progress_bar(
+                                                        format!("model-download-progress-{index}"),
+                                                        download_accessibility.clone(),
+                                                        download.fraction(),
+                                                        download.total == 0,
+                                                        cx,
                                                     ))
+                                            })),
+                                    )
+                                    .child(
+                                        div()
+                                            .h_flex()
+                                            .items_center()
+                                            .gap_2()
+                                            .flex_shrink_0()
+                                            .child(
+                                                Label::new(size)
+                                                    .text_xs()
+                                                    .text_color(cx.theme().muted_foreground),
+                                            )
+                                            .child(
+                                                Button::new(format!("engine-download-{index}"))
                                                     .outline()
                                                     .compact()
                                                     .label(download_label)
@@ -4853,17 +4997,14 @@ impl Tenca {
                                                         move |this, _, _, cx| {
                                                             this.download_model(
                                                                 download_id.clone(),
-                                                                download_label_for_click
-                                                                    .clone(),
+                                                                download_label_for_click.clone(),
                                                                 cx,
                                                             );
                                                         },
                                                     )),
-                                                )
-                                                .child(
-                                                    Button::new(format!(
-                                                        "engine-delete-{index}"
-                                                    ))
+                                            )
+                                            .child(
+                                                Button::new(format!("engine-delete-{index}"))
                                                     .ghost()
                                                     .compact()
                                                     .label("Delete")
@@ -4872,398 +5013,476 @@ impl Tenca {
                                                         move |this, _, _, cx| {
                                                             this.delete_model_cache(
                                                                 delete_id.clone(),
-                                                                delete_label_for_click
-                                                                    .clone(),
+                                                                delete_label_for_click.clone(),
                                                                 cx,
                                                             );
                                                         },
                                                     )),
+                                            ),
+                                    )
+                                },
+                            ));
+
+                        Some(
+                            settings_surface(cx)
+                                .child(settings_group_heading(
+                                    "Local engine",
+                                    "Models load on demand and release their weights when idle.",
+                                    cx,
+                                ))
+                                .child(status_panel)
+                                .child(
+                                    div()
+                                        .v_flex()
+                                        .gap_2()
+                                        .w_full()
+                                        .child(
+                                            div()
+                                                .v_flex()
+                                                .gap_1()
+                                                .w_full()
+                                                .child(
+                                                    Label::new("Available models")
+                                                        .text_base()
+                                                        .font_weight(FontWeight::MEDIUM),
+                                                )
+                                                .child(
+                                                    Label::new("Downloaded models can be selected. Delete removes the cached files.")
+                                                        .text_xs()
+                                                        .text_color(cx.theme().muted_foreground),
                                                 ),
                                         )
-                                },
-                            )),
+                                        .child(model_list),
+                                )
+                                .child(field_block(
+                                    "Model or custom id",
+                                    None,
+                                    Input::new(&self.engine_model)
+                                        .aria_label("Local engine model"),
+                                    cx,
+                                ))
+                                .child(
+                                    div()
+                                        .h_flex()
+                                        .items_center()
+                                        .gap_3()
+                                        .w_full()
+                                        .child(
+                                            Button::new("engine-apply")
+                                                .primary()
+                                                .compact()
+                                                .loading(self.engine_applying)
+                                                .disabled(apply_disabled)
+                                                .label(action)
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.apply_engine_model(cx)
+                                                })),
+                                        )
+                                        .child(
+                                            Label::new("Saved to STT Bridge's config.json.")
+                                                .text_xs()
+                                                .text_color(cx.theme().muted_foreground),
+                                        ),
+                                )
+                                .into_any_element(),
+                        )
+                    } else {
+                        Some(
+                            settings_surface(cx)
+                                .child(settings_group_heading(
+                                    "Local engine",
+                                    "STT Bridge is running outside Tenca.",
+                                    cx,
+                                ))
+                                .child(
+                                    Label::new(format!(
+                                        "STT Bridge is configured for port {}. Point the endpoint at http://127.0.0.1:{}/v1 to use the local engine, or keep this port for another local server.",
+                                        engine_status.port, engine_status.port
+                                    ))
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground),
+                                )
+                                .into_any_element(),
+                        )
+                    }
+                } else {
+                    None
+                };
+
+                let mut transcription = div()
+                    .v_flex()
+                    .gap_6()
+                    .w_full()
+                    .child(
+                        div()
+                            .v_flex()
+                            .gap_3()
+                            .w_full()
+                            .child(settings_group_heading(
+                                "Source",
+                                "Choose where Tenca sends meeting audio for transcription.",
+                                cx,
+                            ))
+                            .child(
+                                div()
+                                    .h_flex()
+                                    .items_stretch()
+                                    .gap_3()
+                                    .w_full()
+                                    .child(settings_option(
+                                        "engine-mode-local",
+                                        IconName::Laptop,
+                                        "Local engine",
+                                        "Runs the shared engine and model on this Mac.",
+                                        local_mode,
+                                        mode_busy,
+                                        cx,
+                                        |this, _, cx| {
+                                            this.set_engine_mode(EngineMode::Local, cx)
+                                        },
+                                    ))
+                                    .child(settings_option(
+                                        "engine-mode-external",
+                                        IconName::Cloud,
+                                        "External endpoint",
+                                        "Sends audio to a remote transcription provider.",
+                                        !local_mode,
+                                        mode_busy,
+                                        cx,
+                                        |this, _, cx| {
+                                            this.set_engine_mode(EngineMode::External, cx)
+                                        },
+                                    )),
+                            ),
                     )
-                    .child(field(
-                        "Model or custom id",
-                        Input::new(&self.engine_model).aria_label("Local engine model"),
+                    .child(
+                        div()
+                            .v_flex()
+                            .gap_3()
+                            .w_full()
+                            .child(settings_group_heading(
+                                "Mode",
+                                "Pick when the transcript is written.",
+                                cx,
+                            ))
+                            .child(
+                                div()
+                                    .h_flex()
+                                    .items_stretch()
+                                    .gap_3()
+                                    .w_full()
+                                    .child(settings_option(
+                                        "transcription-mode-streaming",
+                                        IconName::AudioWaveform,
+                                        "Streaming",
+                                        "Transcript lines appear while the meeting runs.",
+                                        transcription_mode == TranscriptionMode::Streaming,
+                                        mode_busy,
+                                        cx,
+                                        |this, _, cx| {
+                                            this.set_transcription_mode(
+                                                TranscriptionMode::Streaming,
+                                                cx,
+                                            )
+                                        },
+                                    ))
+                                    .child(settings_option(
+                                        "transcription-mode-batch",
+                                        IconName::FileClock,
+                                        "Batch",
+                                        "Records both channels and transcribes when you stop.",
+                                        transcription_mode == TranscriptionMode::Batch,
+                                        mode_busy,
+                                        cx,
+                                        |this, _, cx| {
+                                            this.set_transcription_mode(
+                                                TranscriptionMode::Batch,
+                                                cx,
+                                            )
+                                        },
+                                    )),
+                            ),
+                    );
+
+                if let Some(engine) = engine_section {
+                    transcription = transcription.child(engine);
+                }
+                if !local_mode {
+                    let provider = self.config.remote.provider;
+                    let model_help = format!("Leave blank for {}.", provider.default_model());
+                    transcription = transcription.child(
+                        settings_surface(cx)
+                            .child(settings_group_heading(
+                                "External endpoint",
+                                "Audio is sent to the configured HTTP provider.",
+                                cx,
+                            ))
+                            .child(
+                                div()
+                                    .v_flex()
+                                    .gap_2()
+                                    .w_full()
+                                    .child(
+                                        Label::new("Provider")
+                                            .text_sm()
+                                            .font_weight(FontWeight::MEDIUM),
+                                    )
+                                    .child(
+                                        div()
+                                            .h_flex()
+                                            .items_center()
+                                            .gap_2()
+                                            .w_full()
+                                            .children(RemoteProvider::ALL.iter().copied().map(
+                                                |option| {
+                                                    Button::new(format!(
+                                                        "remote-provider-{}",
+                                                        option.slug()
+                                                    ))
+                                                    .outline()
+                                                    .compact()
+                                                    .selected(option == provider)
+                                                    .toggled(option == provider)
+                                                    .label(option.label())
+                                                    .disabled(mode_busy)
+                                                    .on_click(cx.listener(
+                                                        move |this, _, window, cx| {
+                                                            this.set_remote_provider(
+                                                                option, window, cx,
+                                                            )
+                                                        },
+                                                    ))
+                                                    .into_any_element()
+                                                },
+                                            )),
+                                    )
+                                    .child(
+                                        Label::new(provider.description())
+                                            .text_xs()
+                                            .text_color(cx.theme().muted_foreground),
+                                    ),
+                            )
+                            .child(field_block(
+                                "Endpoint",
+                                Some("Base URL. The provider route is added when sending."),
+                                Input::new(&self.endpoint)
+                                    .aria_label("Transcription endpoint"),
+                                cx,
+                            ))
+                            .child(field_block(
+                                "Model",
+                                Some(model_help.as_str()),
+                                Input::new(&self.remote_model)
+                                    .aria_label("Transcription model"),
+                                cx,
+                            ))
+                            .child(field_block(
+                                "API key",
+                                Some(if provider.needs_api_key() {
+                                    "Required. Kept in config.json."
+                                } else {
+                                    "Optional for compatible servers. Kept in config.json."
+                                }),
+                                Input::new(&self.remote_key)
+                                    .mask_toggle()
+                                    .aria_label("Transcription API key"),
+                                cx,
+                            ))
+                            .child(field_block(
+                                "Language",
+                                Some("Optional code such as es, or multi for Deepgram. Blank or auto sends no language."),
+                                Input::new(&self.remote_language)
+                                    .aria_label("Transcription language"),
+                                cx,
+                            )),
+                    );
+                }
+                transcription.into_any_element()
+            }
+            SettingsSection::Summary => {
+                let summary_surface = settings_surface(cx)
+                    .child(settings_group_heading(
+                        "Connection",
+                        "Pick a preset or enter any OpenAI-compatible chat endpoint.",
                         cx,
                     ))
                     .child(
                         div()
                             .h_flex()
                             .items_center()
-                            .gap_3()
+                            .justify_between()
+                            .gap_4()
                             .w_full()
                             .child(
-                                Button::new("engine-apply")
-                                    .compact()
-                                    .loading(self.engine_applying)
-                                    .disabled(apply_disabled)
-                                    .label(action)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.apply_engine_model(cx)
-                                    })),
+                                div()
+                                    .v_flex()
+                                    .gap_1()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(
+                                        Label::new("Quick setup")
+                                            .text_sm()
+                                            .font_weight(FontWeight::MEDIUM),
+                                    )
+                                    .child(
+                                        Label::new("Fill the endpoint and model for a known provider.")
+                                            .text_xs()
+                                            .text_color(cx.theme().muted_foreground),
+                                    ),
                             )
                             .child(
-                                Label::new("Saved to STT Bridge's config.json.")
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground),
+                                div()
+                                    .h_flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .flex_shrink_0()
+                                    .child(
+                                        Button::new("preset-openrouter")
+                                            .outline()
+                                            .compact()
+                                            .label("OpenRouter")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.apply_summary_preset(
+                                                    "https://openrouter.ai/api/v1",
+                                                    "openai/gpt-4o-mini",
+                                                    window,
+                                                    cx,
+                                                )
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("preset-ollama")
+                                            .outline()
+                                            .compact()
+                                            .label("Ollama")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.apply_summary_preset(
+                                                    "http://127.0.0.1:11434/v1",
+                                                    "llama3.2",
+                                                    window,
+                                                    cx,
+                                                )
+                                            })),
+                                    ),
                             ),
                     )
-            } else {
-                div()
-                    .v_flex()
-                    .gap_2()
-                    .w_full()
+                    .child(field_block(
+                        "Endpoint",
+                        None,
+                        Input::new(&self.summary_endpoint).aria_label("Summary endpoint"),
+                        cx,
+                    ))
+                    .child(field_block(
+                        "Model",
+                        None,
+                        Input::new(&self.summary_model).aria_label("Summary model"),
+                        cx,
+                    ))
+                    .child(field_block(
+                        "API key",
+                        None,
+                        Input::new(&self.summary_key)
+                            .mask_toggle()
+                            .aria_label("Summary API key"),
+                        cx,
+                    ))
                     .child(
-                        Label::new("Local engine")
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD),
-                    )
-                    .child(
-                        Label::new(format!(
-                            "STT Bridge is configured for port {}. Point the endpoint at http://127.0.0.1:{}/v1 to use the local engine, or keep this port for another local server.",
-                            engine_status.port, engine_status.port
-                        ))
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground),
-                    )
-            })
-        } else {
-            None
-        };
-
-        let local_active = local_mode;
-        let mode_busy = self.checking || self.engine_applying || self.handle.is_some();
-        let local_button = if local_active {
-            Button::new("engine-mode-local").outline().compact()
-        } else {
-            Button::new("engine-mode-local").ghost().compact()
-        };
-        let external_button = if local_active {
-            Button::new("engine-mode-external").ghost().compact()
-        } else {
-            Button::new("engine-mode-external").outline().compact()
-        };
-        let mut transcription = card(cx)
-            .p_5()
-            .gap_2()
-            .child(
-                Label::new("Transcription")
-                    .text_lg()
-                    .font_weight(FontWeight::SEMIBOLD),
-            )
-            .child(
-                div()
-                    .h_flex()
-                    .items_center()
-                    .gap_2()
-                    .w_full()
-                    .child(
-                        Label::new("Source")
+                        Label::new("Saved as you type. The key is kept in config.json.")
                             .text_xs()
                             .text_color(cx.theme().muted_foreground),
-                    )
-                    .child(
-                        local_button
-                            .label("Local engine")
-                            .disabled(mode_busy)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.set_engine_mode(EngineMode::Local, cx)
-                            })),
-                    )
-                    .child(
-                        external_button
-                            .label("External endpoint")
-                            .disabled(mode_busy)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.set_engine_mode(EngineMode::External, cx)
-                            })),
-                    ),
-            )
-            .child(
-                Label::new(if local_active {
-                    format!(
-                        "Tenca runs the shared local engine at http://127.0.0.1:{}/v1 and starts it when a meeting begins.",
-                        engine_status.port
-                    )
-                } else {
-                    "Tenca sends recordings to a remote transcription provider. It does not start or manage a local engine.".to_string()
-                })
-                .text_sm()
-                .text_color(cx.theme().muted_foreground),
-            );
-        let transcription_mode = self.config.transcription_mode;
-        let streaming_button = if transcription_mode == TranscriptionMode::Streaming {
-            Button::new("transcription-mode-streaming").outline().compact()
-        } else {
-            Button::new("transcription-mode-streaming").ghost().compact()
-        };
-        let batch_button = if transcription_mode == TranscriptionMode::Batch {
-            Button::new("transcription-mode-batch").outline().compact()
-        } else {
-            Button::new("transcription-mode-batch").ghost().compact()
-        };
-        transcription = transcription
-            .child(
-                div()
-                    .h_flex()
-                    .items_center()
-                    .gap_2()
-                    .w_full()
-                    .child(
-                        Label::new("Mode")
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground),
-                    )
-                    .child(
-                        streaming_button
-                            .label("Streaming")
-                            .disabled(mode_busy)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.set_transcription_mode(TranscriptionMode::Streaming, cx)
-                            })),
-                    )
-                    .child(
-                        batch_button
-                            .label("Batch")
-                            .disabled(mode_busy)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.set_transcription_mode(TranscriptionMode::Batch, cx)
-                            })),
-                    ),
-            )
-            .child(
-                Label::new(match transcription_mode {
-                    TranscriptionMode::Streaming => {
-                        "Transcribes while you record so the transcript appears live."
-                    }
-                    TranscriptionMode::Batch => {
-                        "Records first and transcribes the full meeting when you stop."
-                    }
-                })
-                .text_xs()
-                .text_color(cx.theme().muted_foreground),
-            );
-        if !local_active {
-            let provider = self.config.remote.provider;
-            let provider_row = div()
-                .h_flex()
-                .items_center()
-                .gap_2()
-                .w_full()
-                .child(
-                    Label::new("Provider")
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground),
-                )
-                .children(RemoteProvider::ALL.iter().copied().map(|option| {
-                    let button = if option == provider {
-                        Button::new(format!("remote-provider-{}", option.slug()))
-                            .outline()
-                            .compact()
-                    } else {
-                        Button::new(format!("remote-provider-{}", option.slug()))
-                            .ghost()
-                            .compact()
-                    };
-                    button
-                        .label(option.label())
-                        .disabled(mode_busy)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.set_remote_provider(option, window, cx)
-                        }))
-                }));
-            transcription = transcription
-                .child(provider_row)
-                .child(
-                    Label::new(provider.description())
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground),
-                )
-                .child(field(
-                    "Endpoint",
-                    Input::new(&self.endpoint).aria_label("Transcription endpoint"),
-                    cx,
-                ))
-                .child(
-                    Label::new("Base URL. The provider route is added when sending.")
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground),
-                )
-                .child(field(
-                    "Model",
-                    Input::new(&self.remote_model).aria_label("Transcription model"),
-                    cx,
-                ))
-                .child(
-                    Label::new(format!("Leave blank for {}.", provider.default_model()))
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground),
-                )
-                .child(field(
-                    "API key",
-                    Input::new(&self.remote_key)
-                        .mask_toggle()
-                        .aria_label("Transcription API key"),
-                    cx,
-                ))
-                .child(
-                    Label::new(if provider.needs_api_key() {
-                        "Required. Kept in config.json."
-                    } else {
-                        "Optional for compatible servers. Kept in config.json."
-                    })
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground),
-                )
-                .child(field(
-                    "Language",
-                    Input::new(&self.remote_language).aria_label("Transcription language"),
-                    cx,
-                ))
-                .child(
-                    Label::new("Optional code such as es, or multi for Deepgram. Blank or auto sends no language.")
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground),
+                    );
+                let automation = settings_surface(cx).child(
+                    div()
+                        .h_flex()
+                        .items_center()
+                        .gap_4()
+                        .w_full()
+                        .child(
+                            div()
+                                .v_flex()
+                                .gap_1()
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    Label::new("Summarize when a recording stops")
+                                        .text_sm()
+                                        .font_weight(FontWeight::MEDIUM),
+                                )
+                                .child(
+                                    Label::new("Creates a summary automatically after each meeting.")
+                                        .text_xs()
+                                        .text_color(cx.theme().muted_foreground),
+                                ),
+                        )
+                        .child(
+                            Switch::new("auto-summary")
+                                .checked(self.config.summary.auto)
+                                .accessibility_label("Summarize when a recording stops")
+                                .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                    this.config.summary.auto = *checked;
+                                    this.config.save();
+                                    cx.notify();
+                                })),
+                        ),
                 );
-        }
-        if let Some(section) = engine_section {
-            transcription = transcription.child(divider(cx)).child(section);
-        }
-
-        let summary_card = card(cx)
-            .p_5()
-            .gap_3()
-            .child(
                 div()
                     .v_flex()
-                    .gap_2()
+                    .gap_5()
                     .w_full()
-                    .child(
-                        Label::new("Summary")
-                            .text_lg()
-                            .font_weight(FontWeight::SEMIBOLD),
-                    )
-                    .child(
-                        Label::new("Summarize the transcript and notes with an OpenAI-compatible chat model.")
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground),
-                    ),
-            )
-            .child(
-                div()
-                    .h_flex()
-                    .items_center()
-                    .gap_2()
-                    .w_full()
-                    .child(
-                        Label::new("Presets")
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground),
-                    )
-                    .child(
-                        Button::new("preset-openrouter")
-                            .outline()
-                            .compact()
-                            .label("OpenRouter")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.apply_summary_preset(
-                                    "https://openrouter.ai/api/v1",
-                                    "openai/gpt-4o-mini",
-                                    window,
-                                    cx,
-                                )
-                            })),
-                    )
-                    .child(
-                        Button::new("preset-ollama")
-                            .outline()
-                            .compact()
-                            .label("Ollama")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.apply_summary_preset(
-                                    "http://127.0.0.1:11434/v1",
-                                    "llama3.2",
-                                    window,
-                                    cx,
-                                )
-                            })),
-                    ),
-            )
-            .child(field(
-                "Endpoint",
-                Input::new(&self.summary_endpoint).aria_label("Summary endpoint"),
-                cx,
-            ))
-            .child(field(
-                "Model",
-                Input::new(&self.summary_model).aria_label("Summary model"),
-                cx,
-            ))
-            .child(field(
-                "API key",
-                Input::new(&self.summary_key)
-                    .mask_toggle()
-                    .aria_label("Summary API key"),
-                cx,
-            ))
-            .child(
-                Switch::new("auto-summary")
-                    .checked(self.config.summary.auto)
-                    .label("Summarize when a recording stops")
-                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                        this.config.summary.auto = *checked;
-                        this.config.save();
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Label::new("Saved as you type. The key is kept in config.json.")
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground),
-            );
-
-        let storage = card(cx).p_5().gap_2().child(
-            Label::new("Recordings")
-                .text_lg()
-                .font_weight(FontWeight::SEMIBOLD),
-        )
-        .child(
-            Label::new("One markdown file per meeting, named by start time.")
-                .text_sm()
-                .text_color(cx.theme().muted_foreground),
-        )
-        .child(
-            div()
-                .h_flex()
-                .items_center()
-                .gap_3()
-                .w_full()
-                .mt(px(8.))
+                    .child(summary_surface)
+                    .child(automation)
+                    .into_any_element()
+            }
+            SettingsSection::Recordings => settings_surface(cx)
+                .child(settings_group_heading(
+                    "Meeting folder",
+                    "One markdown file per meeting, named by start time. Audio is saved beside it.",
+                    cx,
+                ))
                 .child(
                     div()
-                        .flex_1()
-                        .min_w_0()
+                        .h_flex()
+                        .items_center()
+                        .gap_3()
+                        .w_full()
                         .child(
-                            Label::new(folder_label)
-                                .text_sm()
-                                .font_family(cx.theme().mono_font_family.clone())
-                                .text_color(cx.theme().muted_foreground),
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .rounded_md()
+                                .border_1()
+                                .border_color(cx.theme().border)
+                                .bg(cx.theme().background)
+                                .px_3()
+                                .py_2()
+                                .child(
+                                    Label::new(folder_label)
+                                        .text_sm()
+                                        .font_family(cx.theme().mono_font_family.clone())
+                                        .text_color(cx.theme().foreground),
+                                ),
+                        )
+                        .child(
+                            Button::new("reveal-folder")
+                                .outline()
+                                .compact()
+                                .icon(IconName::FolderOpen)
+                                .label("Reveal")
+                                .on_click(move |_, _, _| {
+                                    let _ = std::fs::create_dir_all(&folder);
+                                    platform::open(&folder);
+                                }),
                         ),
                 )
-                .child(
-                    Button::new("reveal-folder")
-                        .outline()
-                        .compact()
-                        .icon(IconName::FolderOpen)
-                        .label("Reveal")
-                        .on_click(move |_, _, _| {
-                            let _ = std::fs::create_dir_all(&folder);
-                            platform::open(&folder);
-                        }),
-                ),
-        );
+                .into_any_element(),
+            SettingsSection::App => div()
+                .v_flex()
+                .gap_5()
+                .w_full()
+                .child(self.about_card(cx))
+                .child(self.uninstall_card(cx))
+                .into_any_element(),
+        };
 
         let top = div()
             .v_flex()
@@ -5271,32 +5490,176 @@ impl Tenca {
             .w_full()
             .child(page_heading(
                 "Settings",
-                "Transcription, summaries, recordings and the app.",
+                "Configure how Tenca transcribes, summarizes and stores meetings.",
                 div(),
                 cx,
             ))
             .child(divider(cx));
+        let section_heading =
+            settings_section_header(section.icon(), section.label(), section.intro(), cx);
 
-        centered(
-            column(760.)
-                .children(self.recording_banner(cx))
-                .children(self.notice_view(cx))
-                .child(top)
+        let body = if wide {
+            let nav = div()
+                .v_flex()
+                .gap_1()
+                .w(px(216.))
+                .flex_shrink_0()
+                .pt(px(2.))
+                .children(SettingsSection::ALL.into_iter().map(|target| {
+                    let active = section == target;
+                    let active_bg = cx.theme().primary.opacity(0.08);
+                    let base_bg = cx.theme().background;
+                    let primary = cx.theme().primary;
+                    let foreground = cx.theme().foreground;
+                    let muted = cx.theme().muted_foreground;
+                    Button::new(format!("settings-nav-{}", target.slug()))
+                        .ghost()
+                        .w_full()
+                        .h(px(56.))
+                        .px_2()
+                        .selected(active)
+                        .toggled(active)
+                        .bg(if active { active_bg } else { base_bg })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.settings_section = target;
+                            cx.notify();
+                        }))
+                        .child(
+                            div()
+                                .h_flex()
+                                .items_center()
+                                .gap_3()
+                                .w_full()
+                                .min_w_0()
+                                .child(
+                                    Icon::new(target.icon())
+                                        .text_color(if active { primary } else { muted }),
+                                )
+                                .child(
+                                    div()
+                                        .v_flex()
+                                        .gap_1()
+                                        .min_w_0()
+                                        .flex_1()
+                                        .child(
+                                            Label::new(target.label())
+                                                .text_sm()
+                                                .font_weight(if active {
+                                                    FontWeight::SEMIBOLD
+                                                } else {
+                                                    FontWeight::MEDIUM
+                                                })
+                                                .text_color(foreground),
+                                        )
+                                        .child(
+                                            Label::new(target.description())
+                                                .text_xs()
+                                                .text_color(muted),
+                                        ),
+                                ),
+                        )
+                }));
+            div()
+                .h_flex()
+                .items_start()
+                .gap_6()
+                .w_full()
+                .flex_1()
+                .min_h_0()
+                .child(nav)
                 .child(
                     div()
                         .id("settings-scroll")
+                        .accessibility_id("settings-scroll")
                         .flex_1()
+                        .min_w_0()
+                        .h_full()
                         .min_h_0()
-                        .w_full()
                         .overflow_y_scroll()
                         .v_flex()
-                        .gap_4()
-                        .child(transcription)
-                        .child(summary_card)
-                        .child(storage)
-                        .child(self.about_card(cx))
-                        .child(self.uninstall_card(cx)),
-                ),
+                        .gap_5()
+                        .w_full()
+                        .pb(px(28.))
+                        .child(section_heading)
+                        .child(content),
+                )
+        } else {
+            let tabs = div()
+                .h_flex()
+                .items_center()
+                .gap_1()
+                .w_full()
+                .children(SettingsSection::ALL.into_iter().map(|target| {
+                    let active = section == target;
+                    let active_bg = cx.theme().primary.opacity(0.08);
+                    let base_bg = cx.theme().background;
+                    let primary = cx.theme().primary;
+                    let foreground = cx.theme().foreground;
+                    let muted = cx.theme().muted_foreground;
+                    Button::new(format!("settings-tab-{}", target.slug()))
+                        .ghost()
+                        .h(px(34.))
+                        .px_3()
+                        .selected(active)
+                        .toggled(active)
+                        .bg(if active { active_bg } else { base_bg })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.settings_section = target;
+                            cx.notify();
+                        }))
+                        .child(
+                            div()
+                                .h_flex()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    Icon::new(target.icon())
+                                        .text_color(if active { primary } else { muted }),
+                                )
+                                .child(
+                                    Label::new(target.label())
+                                        .text_sm()
+                                        .font_weight(if active {
+                                            FontWeight::SEMIBOLD
+                                        } else {
+                                            FontWeight::MEDIUM
+                                        })
+                                        .text_color(foreground),
+                                ),
+                        )
+                }));
+            div()
+                .v_flex()
+                .gap_4()
+                .w_full()
+                .flex_1()
+                .min_h_0()
+                .child(tabs)
+                .child(
+                    div()
+                        .id("settings-scroll")
+                        .accessibility_id("settings-scroll")
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .v_flex()
+                        .gap_5()
+                        .w_full()
+                        .pt(px(4.))
+                        .pb(px(28.))
+                        .child(section_heading)
+                        .child(content),
+                )
+        };
+
+        centered(
+            column(if wide { 1000. } else { 760. })
+                .children(self.recording_banner(cx))
+                .children(self.notice_view(cx))
+                .child(top)
+                .child(body),
         )
     }
 }
@@ -5362,6 +5725,176 @@ fn centered(inner: Div) -> Div {
         .min_h_0()
         .min_w_0()
         .child(inner)
+}
+
+fn settings_section_header(
+    icon: IconName,
+    title: &'static str,
+    subtitle: &'static str,
+    cx: &mut Context<Tenca>,
+) -> Div {
+    div()
+        .h_flex()
+        .items_start()
+        .gap_3()
+        .w_full()
+        .child(
+            div()
+                .h_flex()
+                .items_center()
+                .justify_center()
+                .size(px(42.))
+                .flex_shrink_0()
+                .rounded_lg()
+                .bg(cx.theme().primary.opacity(0.08))
+                .child(Icon::new(icon).text_color(cx.theme().primary)),
+        )
+        .child(
+            div()
+                .v_flex()
+                .gap_1()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    Label::new(title)
+                        .text_2xl()
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
+                .child(
+                    Label::new(subtitle)
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground),
+                ),
+        )
+}
+
+fn settings_surface(cx: &mut Context<Tenca>) -> Div {
+    div()
+        .v_flex()
+        .gap_4()
+        .w_full()
+        .rounded_lg()
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().muted.opacity(0.4))
+        .p_4()
+}
+
+fn settings_group_heading(
+    title: &'static str,
+    detail: &'static str,
+    cx: &mut Context<Tenca>,
+) -> Div {
+    div()
+        .v_flex()
+        .gap_1()
+        .w_full()
+        .child(
+            Label::new(title)
+                .text_base()
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+        .child(
+            Label::new(detail)
+                .text_xs()
+                .text_color(cx.theme().muted_foreground),
+        )
+}
+
+fn settings_option(
+    id: &'static str,
+    icon: IconName,
+    title: &'static str,
+    detail: &'static str,
+    selected: bool,
+    disabled: bool,
+    cx: &mut Context<Tenca>,
+    on_click: impl Fn(&mut Tenca, &mut Window, &mut Context<Tenca>) + 'static,
+) -> impl IntoElement {
+    let background = if selected {
+        cx.theme().primary.opacity(0.07)
+    } else {
+        cx.theme().background
+    };
+    let border = if selected {
+        cx.theme().primary
+    } else {
+        cx.theme().border
+    };
+    let icon_background = if selected {
+        cx.theme().primary.opacity(0.12)
+    } else {
+        cx.theme().muted
+    };
+    let icon_color = if selected {
+        cx.theme().primary
+    } else {
+        cx.theme().muted_foreground
+    };
+    Button::new(id)
+        .ghost()
+        .flex_1()
+        .min_w_0()
+        .h(px(100.))
+        .p_3()
+        .rounded_lg()
+        .border_1()
+        .border_color(border)
+        .bg(background)
+        .selected(selected)
+        .toggled(selected)
+        .disabled(disabled)
+        .on_click(cx.listener(move |this, _, window, cx| {
+            on_click(this, window, cx);
+        }))
+        .child(
+            div()
+                .v_flex()
+                .gap_2()
+                .w_full()
+                .min_w_0()
+                .whitespace_normal()
+                .child(
+                    div()
+                        .h_flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .w_full()
+                        .child(
+                            div()
+                                .h_flex()
+                                .items_center()
+                                .gap_2()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .h_flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .size(px(30.))
+                                        .flex_shrink_0()
+                                        .rounded_md()
+                                        .bg(icon_background)
+                                        .child(Icon::new(icon).text_color(icon_color)),
+                                )
+                                .child(
+                                    Label::new(title)
+                                        .text_base()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(cx.theme().foreground),
+                                ),
+                        )
+                        .children(selected.then(|| {
+                            Icon::new(IconName::Check).text_color(cx.theme().primary)
+                        })),
+                )
+                .child(
+                    Label::new(detail)
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground),
+                ),
+        )
 }
 
 fn page_heading(
@@ -5561,21 +6094,27 @@ fn line_row(
         )
 }
 
-fn field(
+fn field_block(
     label: &str,
+    help: Option<&str>,
     input: impl IntoElement,
     cx: &mut Context<Tenca>,
 ) -> Div {
     div()
         .v_flex()
-        .gap_1()
+        .gap(px(6.))
         .w_full()
         .child(
             Label::new(label.to_string())
-                .text_xs()
-                .text_color(cx.theme().muted_foreground),
+                .text_sm()
+                .font_weight(FontWeight::MEDIUM),
         )
         .child(input)
+        .children(help.map(|text| {
+            Label::new(text.to_string())
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+        }))
 }
 
 fn section_label(text: impl Into<SharedString>) -> Label {
@@ -5803,7 +6342,7 @@ impl Render for Tenca {
                 Route::Welcome => unreachable!(),
                 Route::Meetings => self.meetings_view(cx).into_any_element(),
                 Route::Meeting(path) => self.meeting_view(&path, cx).into_any_element(),
-                Route::Settings => self.settings_view(cx).into_any_element(),
+                Route::Settings => self.settings_view(window, cx).into_any_element(),
             }
         };
 
