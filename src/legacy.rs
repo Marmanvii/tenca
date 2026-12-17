@@ -3,8 +3,7 @@
 use std::path::Path;
 
 pub fn migrate() {
-    let home = std::env::var("HOME").unwrap_or_default();
-    migrate_in(Path::new(&home));
+    migrate_in(&crate::platform::home());
 }
 
 pub fn migrate_in(home: &Path) {
