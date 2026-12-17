@@ -11,15 +11,90 @@ pub struct Recording {
     pub rate: u32,
 }
 
+pub struct Mic {
+    stream: cpal::Stream,
+    hold: Option<cpal::Stream>,
+}
+
+impl Mic {
+    pub fn play(&self) -> Result<(), cpal::Error> {
+        self.stream.play()?;
+        if let Some(hold) = &self.hold {
+            let _ = hold.play();
+        }
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn activate_default_input() {
+    use coreaudio::{AudioObject, Scope, System, SYSTEM_DEFAULT_INPUT};
+
+    let system = AudioObject::<System>::default();
+    if let Ok(device) = system.current_device(Scope::Input) {
+        let _ = system.set_property(SYSTEM_DEFAULT_INPUT, device.id());
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn activate_default_input() {}
+
+#[cfg(target_os = "macos")]
+fn output_hold(host: &cpal::Host, input: &cpal::Device) -> Option<cpal::Stream> {
+    let name = input.description().ok()?.name().to_string();
+    let output = host.output_devices().ok()?.find(|candidate| {
+        candidate
+            .description()
+            .ok()
+            .is_some_and(|description| description.name() == name)
+    })?;
+    let supported = output.default_output_config().ok()?;
+    let config: cpal::StreamConfig = supported.into();
+    let on_error = |err| eprintln!("audio hold: {err}");
+    match supported.sample_format() {
+        cpal::SampleFormat::F32 => output
+            .build_output_stream(
+                config,
+                |data: &mut [f32], _: &_| data.fill(0.0),
+                on_error,
+                None,
+            )
+            .ok(),
+        cpal::SampleFormat::I16 => output
+            .build_output_stream(
+                config,
+                |data: &mut [i16], _: &_| data.fill(0),
+                on_error,
+                None,
+            )
+            .ok(),
+        cpal::SampleFormat::I32 => output
+            .build_output_stream(
+                config,
+                |data: &mut [i32], _: &_| data.fill(0),
+                on_error,
+                None,
+            )
+            .ok(),
+        _ => None,
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn output_hold(_host: &cpal::Host, _input: &cpal::Device) -> Option<cpal::Stream> {
+    None
+}
+
 /// Keeps the input open and appends mono samples to `sink`.
-pub fn open_mic(sink: Arc<Mutex<Vec<f32>>>) -> Result<(cpal::Stream, u32)> {
+pub fn open_mic(sink: Arc<Mutex<Vec<f32>>>) -> Result<(Mic, u32)> {
     let host = cpal::default_host();
+    activate_default_input();
     let device = host
         .default_input_device()
         .ok_or_else(|| anyhow!("no input device"))?;
     let supported = device.default_input_config().context("input config")?;
     let rate = supported.sample_rate();
-    let config: cpal::StreamConfig = supported.clone().into();
+    let config: cpal::StreamConfig = supported.into();
     let channels = config.channels as usize;
 
     let on_error = |err| eprintln!("audio: {err}");
@@ -28,7 +103,7 @@ pub fn open_mic(sink: Arc<Mutex<Vec<f32>>>) -> Result<(cpal::Stream, u32)> {
         cpal::SampleFormat::F32 => {
             let sink = sink.clone();
             device.build_input_stream(
-                config.clone(),
+                config,
                 move |data: &[f32], _: &_| {
                     let mono = to_mono(data, channels);
                     sink.lock().unwrap().extend_from_slice(&mono);
@@ -40,7 +115,7 @@ pub fn open_mic(sink: Arc<Mutex<Vec<f32>>>) -> Result<(cpal::Stream, u32)> {
         cpal::SampleFormat::I16 => {
             let sink = sink.clone();
             device.build_input_stream(
-                config.clone(),
+                config,
                 move |data: &[i16], _: &_| {
                     let floats: Vec<f32> = data.iter().map(|s| *s as f32 / 32768.0).collect();
                     let mono = to_mono(&floats, channels);
@@ -52,16 +127,17 @@ pub fn open_mic(sink: Arc<Mutex<Vec<f32>>>) -> Result<(cpal::Stream, u32)> {
         }
         other => return Err(anyhow!("unsupported sample format {other:?}")),
     };
+    let hold = output_hold(&host, &device);
 
-    Ok((stream, rate))
+    Ok((Mic { stream, hold }, rate))
 }
 
 pub fn record(seconds: f32) -> Result<Recording> {
     let sink = Arc::new(Mutex::new(Vec::new()));
-    let (stream, rate) = open_mic(sink.clone())?;
-    stream.play()?;
+    let (mic, rate) = open_mic(sink.clone())?;
+    mic.play()?;
     std::thread::sleep(Duration::from_secs_f32(seconds));
-    drop(stream);
+    drop(mic);
     let samples = std::mem::take(&mut *sink.lock().unwrap());
     Ok(Recording { samples, rate })
 }
