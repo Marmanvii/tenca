@@ -2852,17 +2852,15 @@ impl Tenca {
 
         let search_input = Input::new(&self.query)
             .w_full()
-            .h(px(36.))
             .aria_label("Search meetings")
             .cleanable(true)
-            .prefix(Icon::new(IconName::Search).text_color(muted))
-            .suffix(
-                div()
-                    .px(px(5.))
-                    .py(px(2.))
-                    .rounded(px(5.))
-                    .bg(muted.opacity(0.12))
-                    .child(Label::new(shortcut_search).text_xs().text_color(muted)),
+            .rounded_lg()
+            .bg(cx.theme().muted.opacity(0.8))
+            .border_color(border.opacity(0.6))
+            .prefix(
+                Icon::new(IconName::Search)
+                    .size(px(14.))
+                    .text_color(muted),
             );
 
         let header = if collapsed {
