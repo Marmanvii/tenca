@@ -29,6 +29,7 @@ Tenca records your microphone and system audio, turns conversations into searcha
 - Speaker labels (`Them 1`, `Them 2`) for remote participants on local macOS and Linux engines, with per-speaker filter counts; Deepgram diarization runs on batch transcriptions. Windows local engines keep `Them`.
 - Speaker echo is filtered from the microphone channel, so conversations played through speakers are not attributed to `You`.
 - Live notes while recording, timestamped transcript, searchable meeting library and playback highlight.
+- Right-click a meeting in the sidebar or Meetings list to open it, rename it, reveal its file, copy its Markdown or delete it.
 - Markdown summaries from any OpenAI-compatible chat model, with OpenRouter and Ollama presets and an optional auto-summarize toggle.
 - Native menu bar or tray control, floating recording bar, in-app updates and uninstall.
 - Each meeting is one Markdown file and its WAV recording in `~/Documents/Tenca`.
