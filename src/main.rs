@@ -395,6 +395,7 @@ impl Render for RecordingControl {
                     .child(
                         Label::new(clock(elapsed))
                             .text_xl()
+                            .line_height(rems(1.75))
                             .font_family(cx.theme().mono_font_family.clone())
                             .font_weight(FontWeight::MEDIUM),
                     )
@@ -2921,6 +2922,7 @@ impl Tenca {
                         .child(
                             Label::new("Tenca")
                                 .text_xl()
+                                .line_height(rems(1.75))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(foreground)
                                 .truncate(),
@@ -3605,6 +3607,7 @@ impl Tenca {
                         .child(
                             Label::new(clock(elapsed))
                                 .text_3xl()
+                                .line_height(rems(2.5))
                                 .font_family(cx.theme().mono_font_family.clone())
                                 .font_weight(FontWeight::MEDIUM),
                         )
@@ -3710,6 +3713,7 @@ impl Tenca {
                         .child(
                             Label::new(format!("No meetings match “{query}”"))
                                 .text_2xl()
+                                .line_height(rems(2.1))
                                 .font_weight(FontWeight::SEMIBOLD),
                         )
                         .child(
@@ -3756,6 +3760,7 @@ impl Tenca {
                         .child(
                             Label::new("No recordings yet")
                                 .text_2xl()
+                                .line_height(rems(2.1))
                                 .font_weight(FontWeight::SEMIBOLD),
                         )
                         .child(
@@ -4282,6 +4287,7 @@ impl Tenca {
                     div().flex_1().min_w_0().child(
                         Label::new(title_text)
                             .text_3xl()
+                            .line_height(rems(2.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .truncate(),
                     ),
@@ -4668,6 +4674,7 @@ impl Tenca {
                     .child(
                         Label::new("Welcome to Tenca")
                             .text_3xl()
+                            .line_height(rems(2.5))
                             .font_weight(FontWeight::SEMIBOLD),
                     )
                     .child(
@@ -6295,6 +6302,7 @@ fn settings_section_header(
                 .child(
                     Label::new(title)
                         .text_2xl()
+                        .line_height(rems(2.1))
                         .font_weight(FontWeight::SEMIBOLD),
                 )
                 .child(
@@ -6482,6 +6490,7 @@ fn page_heading(
                         .child(
                             Label::new(title)
                                 .text_3xl()
+                                .line_height(rems(2.5))
                                 .font_weight(FontWeight::SEMIBOLD),
                         )
                         .child(
