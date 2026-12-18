@@ -529,6 +529,8 @@ struct Tenca {
     live_scroll: ScrollHandle,
     checking: bool,
     update: UpdateState,
+    auto_updates_started: bool,
+    update_in_flight: bool,
     confirm_uninstall: bool,
     delete_meetings: bool,
     playback: Option<Playback>,
@@ -978,6 +980,8 @@ impl Tenca {
             live_scroll: ScrollHandle::new(),
             checking: false,
             update: UpdateState::Idle,
+            auto_updates_started: false,
+            update_in_flight: false,
             confirm_uninstall: false,
             delete_meetings: false,
             playback: None,
@@ -1027,6 +1031,7 @@ impl Tenca {
             .unwrap_or(true)
         });
         this.watch_engine(cx);
+        this.start_auto_updates(cx);
         match tray::Tray::new() {
             Ok((tray, actions)) => {
                 this.tray = Some(tray);
@@ -1388,30 +1393,79 @@ impl Tenca {
     }
 
     fn check_for_updates(&mut self, cx: &mut Context<Self>) {
+        if self.update_in_flight || matches!(self.update, UpdateState::Downloading(_)) {
+            return;
+        }
+        self.update_in_flight = true;
+        self.update = UpdateState::Checking;
+        cx.notify();
+        self.spawn_update_check(true, cx);
+    }
+
+    fn start_auto_updates(&mut self, cx: &mut Context<Self>) {
+        if self.auto_updates_started || !updates::supported() {
+            return;
+        }
+        self.auto_updates_started = true;
+        cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let mut cx = cx.clone();
+            async move {
+                cx.background_executor()
+                    .timer(Duration::from_secs(3))
+                    .await;
+                loop {
+                    let alive = this
+                        .update(&mut cx, |this, cx| this.auto_check_updates(false, cx))
+                        .is_ok();
+                    if !alive {
+                        break;
+                    }
+                    cx.background_executor()
+                        .timer(Duration::from_secs(1800))
+                        .await;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn auto_check_updates(&mut self, force: bool, cx: &mut Context<Self>) {
+        if !updates::supported()
+            || self.config.updates.auto_check != Some(true)
+            || self.update_in_flight
+            || self.handle.is_some()
+            || self.finishing.is_some()
+            || self.checking
+            || self.live
+        {
+            return;
+        }
         if matches!(
             self.update,
-            UpdateState::Checking | UpdateState::Downloading(_)
+            UpdateState::Downloading(_) | UpdateState::Ready(_, _) | UpdateState::Available(_)
         ) {
             return;
         }
-        self.update = UpdateState::Checking;
-        cx.notify();
+        if !force && !updates::auto_check_due(self.config.updates.last_checked, updates::now_unix()) {
+            return;
+        }
+        self.update_in_flight = true;
+        self.spawn_update_check(false, cx);
+    }
+
+    fn spawn_update_check(&mut self, manual: bool, cx: &mut Context<Self>) {
         let (tx, rx) = std::sync::mpsc::channel::<Result<Option<updates::Release>, String>>();
         std::thread::spawn(move || {
             let _ = tx.send(updates::check().map_err(|err| err.to_string()));
         });
-        cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
+        cx.spawn(move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let mut cx = cx.clone();
             async move {
                 loop {
                     match rx.try_recv() {
                         Ok(result) => {
                             this.update(&mut cx, |this, cx| {
-                                this.update = match result {
-                                    Ok(Some(release)) => UpdateState::Available(release),
-                                    Ok(None) => UpdateState::Latest,
-                                    Err(err) => UpdateState::Failed(err),
-                                };
+                                this.finish_update_check(result, manual);
                                 cx.notify();
                             })
                             .ok();
@@ -1423,13 +1477,21 @@ impl Tenca {
                                 .await;
                         }
                         Err(TryRecvError::Disconnected) => {
-                            this.update(&mut cx, |this, cx| {
-                                this.update = UpdateState::Failed(
-                                    "The update check stopped unexpectedly.".to_string(),
-                                );
-                                cx.notify();
-                            })
-                            .ok();
+                            if manual {
+                                this.update(&mut cx, |this, cx| {
+                                    this.update_in_flight = false;
+                                    this.update = UpdateState::Failed(
+                                        "The update check stopped unexpectedly.".to_string(),
+                                    );
+                                    cx.notify();
+                                })
+                                .ok();
+                            } else {
+                                this.update(&mut cx, |this, _| {
+                                    this.update_in_flight = false;
+                                })
+                                .ok();
+                            }
                             break;
                         }
                     }
@@ -1437,6 +1499,76 @@ impl Tenca {
             }
         })
         .detach();
+    }
+
+    fn finish_update_check(
+        &mut self,
+        result: Result<Option<updates::Release>, String>,
+        manual: bool,
+    ) {
+        self.update_in_flight = false;
+        let now = updates::now_unix();
+        match result {
+            Ok(Some(release)) => {
+                if !matches!(
+                    self.update,
+                    UpdateState::Downloading(_) | UpdateState::Ready(_, _)
+                ) {
+                    self.update = UpdateState::Available(release.clone());
+                }
+                self.config.updates.last_checked = Some(now);
+                self.config.save();
+                if !manual {
+                    self.announce_update(&release);
+                }
+            }
+            Ok(None) => {
+                if !matches!(
+                    self.update,
+                    UpdateState::Downloading(_) | UpdateState::Ready(_, _)
+                ) {
+                    self.update = UpdateState::Latest;
+                }
+                self.config.updates.last_checked = Some(now);
+                self.config.save();
+            }
+            Err(err) => {
+                if manual {
+                    self.update = UpdateState::Failed(err);
+                } else {
+                    self.config.updates.last_checked = Some(now);
+                    self.config.save();
+                }
+            }
+        }
+    }
+
+    fn announce_update(&mut self, release: &updates::Release) {
+        if self.config.updates.auto_check != Some(true) {
+            return;
+        }
+        if self.config.updates.notified_version.as_deref() == Some(release.version.as_str()) {
+            return;
+        }
+        self.config.updates.notified_version = Some(release.version.clone());
+        self.config.save();
+        platform::notify(
+            "Tenca update available",
+            &format!("Tenca {} is available to download.", release.version),
+        );
+    }
+
+    fn set_auto_updates(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.config.updates.auto_check = Some(enabled);
+        self.config.save();
+        if enabled {
+            if let UpdateState::Available(release) = self.update.clone() {
+                self.announce_update(&release);
+            } else {
+                self.auto_check_updates(true, cx);
+            }
+        }
+        cx.notify();
     }
 
     fn download_update(&mut self, release: updates::Release, cx: &mut Context<Self>) {
@@ -3247,9 +3379,31 @@ impl Tenca {
     }
 
     fn notice_view(&self, cx: &mut Context<Self>) -> Option<Div> {
-        self.notice
-            .as_ref()
-            .map(|notice| notice_banner(notice, cx))
+        let mut banners: Vec<AnyElement> = Vec::new();
+        if !matches!(self.route, Route::Welcome | Route::Settings)
+            && self.handle.is_none()
+            && self.finishing.is_none()
+            && !self.checking
+            && !self.live
+        {
+            if let UpdateState::Available(release) = &self.update {
+                if self.config.updates.dismissed_version.as_deref()
+                    != Some(release.version.as_str())
+                {
+                    banners.push(update_available_banner(release, cx).into_any_element());
+                }
+            }
+            if self.config.updates.auto_check.is_none()
+                && updates::supported()
+                && !matches!(self.update, UpdateState::Available(_))
+            {
+                banners.push(update_consent_banner(cx).into_any_element());
+            }
+        }
+        if let Some(notice) = &self.notice {
+            banners.push(notice_banner(notice, cx).into_any_element());
+        }
+        (!banners.is_empty()).then(|| div().v_flex().gap_3().w_full().children(banners))
     }
 
     fn preparing_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -4873,6 +5027,102 @@ impl Tenca {
             }
         };
 
+        let auto_updates = match self.config.updates.auto_check {
+            None => div()
+                .v_flex()
+                .gap_3()
+                .w_full()
+                .child(
+                    div()
+                        .h_flex()
+                        .items_start()
+                        .gap_3()
+                        .w_full()
+                        .child(
+                            Icon::new(IconName::Bell)
+                                .text_color(cx.theme().primary)
+                                .mt(px(2.)),
+                        )
+                        .child(
+                            div()
+                                .v_flex()
+                                .gap_1()
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    Label::new("Check for updates automatically?")
+                                        .text_base()
+                                        .font_weight(FontWeight::MEDIUM),
+                                )
+                                .child(
+                                    Label::new("Allow Tenca to ask GitHub once a day for new releases and notify you when one is available. Nothing is downloaded unless you choose to update.")
+                                        .text_sm()
+                                        .text_color(cx.theme().muted_foreground),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .h_flex()
+                        .items_center()
+                        .justify_end()
+                        .gap_2()
+                        .w_full()
+                        .child(
+                            Button::new("auto-updates-enable")
+                                .primary()
+                                .compact()
+                                .label("Allow")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.set_auto_updates(true, cx)
+                                })),
+                        )
+                        .child(
+                            Button::new("auto-updates-decline")
+                                .ghost()
+                                .compact()
+                                .label("No thanks")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.set_auto_updates(false, cx)
+                                })),
+                        ),
+                ),
+            Some(enabled) => div()
+                .h_flex()
+                .items_center()
+                .gap_4()
+                .w_full()
+                .child(
+                    div()
+                        .v_flex()
+                        .gap_1()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            Label::new("Automatic update checks")
+                                .text_base()
+                                .font_weight(FontWeight::MEDIUM),
+                        )
+                        .child(
+                            Label::new(if enabled {
+                                "Tenca checks GitHub when it starts and once a day while open, and notifies you when an update is available."
+                            } else {
+                                "Off. Tenca only checks when you press Check for updates."
+                            })
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground),
+                        ),
+                )
+                .child(
+                    Switch::new("auto-updates-toggle")
+                        .checked(enabled)
+                        .accessibility_label("Check for updates automatically")
+                        .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                            this.set_auto_updates(*checked, cx);
+                        })),
+                ),
+        };
+
         settings_surface(cx)
             .gap_3()
             .child(
@@ -4938,6 +5188,8 @@ impl Tenca {
                     )
                     .child(action),
             )
+            .child(divider(cx))
+            .child(auto_updates)
     }
 
     fn uninstall_card(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -6603,6 +6855,121 @@ fn page_heading(
                 ),
         )
         .child(div().flex_shrink_0().child(actions))
+}
+
+fn update_available_banner(release: &updates::Release, cx: &mut Context<Tenca>) -> Div {
+    let version = release.version.clone();
+    let version_label = format!("Tenca {version} is available");
+    let dismiss_version = version.clone();
+    let primary = cx.theme().primary;
+    let muted = cx.theme().muted_foreground;
+    div()
+        .h_flex()
+        .items_center()
+        .gap_3()
+        .w_full()
+        .rounded_lg()
+        .border_1()
+        .border_color(primary.opacity(0.28))
+        .bg(primary.opacity(0.06))
+        .px_4()
+        .py_3()
+        .child(Icon::new(IconName::Download).text_color(primary))
+        .child(
+            div()
+                .v_flex()
+                .gap_1()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    Label::new(version_label)
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM),
+                )
+                .child(
+                    Label::new("Open Settings to download and install it. Nothing changes until you choose to update.")
+                        .text_xs()
+                        .text_color(muted),
+                ),
+        )
+        .child(
+            Button::new("update-banner-open")
+                .primary()
+                .compact()
+                .label("Open Settings")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if this.finishing.is_some() {
+                        this.live = true;
+                    } else {
+                        this.stop_playback();
+                        this.route = Route::Settings;
+                        this.settings_section = SettingsSection::App;
+                        this.live = false;
+                    }
+                    cx.notify();
+                })),
+        )
+        .child(
+            Button::new("update-banner-dismiss")
+                .ghost()
+                .compact()
+                .icon(IconName::X)
+                .tooltip("Dismiss")
+                .accessibility_label("Dismiss update notice")
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.config.updates.dismissed_version = Some(dismiss_version.clone());
+                    this.config.save();
+                    cx.notify();
+                })),
+        )
+}
+
+fn update_consent_banner(cx: &mut Context<Tenca>) -> Div {
+    let primary = cx.theme().primary;
+    let muted = cx.theme().muted_foreground;
+    div()
+        .h_flex()
+        .items_center()
+        .gap_3()
+        .w_full()
+        .rounded_lg()
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().muted.opacity(0.5))
+        .px_4()
+        .py_3()
+        .child(Icon::new(IconName::Bell).text_color(primary))
+        .child(
+            div()
+                .v_flex()
+                .gap_1()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    Label::new("Check for updates automatically?")
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM),
+                )
+                .child(
+                    Label::new("Tenca can ask GitHub once a day and notify you when a new version is available. Nothing is downloaded unless you choose to update.")
+                        .text_xs()
+                        .text_color(muted),
+                ),
+        )
+        .child(
+            Button::new("auto-updates-enable")
+                .primary()
+                .compact()
+                .label("Enable")
+                .on_click(cx.listener(|this, _, _, cx| this.set_auto_updates(true, cx))),
+        )
+        .child(
+            Button::new("auto-updates-decline")
+                .ghost()
+                .compact()
+                .label("Not now")
+                .on_click(cx.listener(|this, _, _, cx| this.set_auto_updates(false, cx))),
+        )
 }
 
 fn notice_banner(notice: &Notice, cx: &mut Context<Tenca>) -> Div {

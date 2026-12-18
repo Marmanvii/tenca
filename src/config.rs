@@ -152,6 +152,19 @@ impl RemoteConfig {
     }
 }
 
+#[derive(Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct UpdatesConfig {
+    /// `None` until the user answers the automatic update check prompt.
+    pub auto_check: Option<bool>,
+    /// Unix timestamp of the last automatic check attempt.
+    pub last_checked: Option<i64>,
+    /// Last version announced with a desktop notification.
+    pub notified_version: Option<String>,
+    /// Version whose in-app update banner the user dismissed.
+    pub dismissed_version: Option<String>,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -161,6 +174,7 @@ pub struct Config {
     pub remote: RemoteConfig,
     pub ui: Ui,
     pub summary: SummaryConfig,
+    pub updates: UpdatesConfig,
     #[serde(default = "already_onboarded")]
     pub onboarded: bool,
 }
@@ -174,6 +188,7 @@ impl Default for Config {
             remote: RemoteConfig::default(),
             ui: Ui::default(),
             summary: SummaryConfig::default(),
+            updates: UpdatesConfig::default(),
             onboarded: false,
         }
     }
@@ -224,6 +239,23 @@ mod tests {
         assert_eq!(config.engine_mode, None);
         assert_eq!(config.remote.provider, RemoteProvider::OpenAiCompatible);
         assert!(config.remote.api_key.is_empty());
+        assert_eq!(config.updates.auto_check, None);
+        assert_eq!(config.updates.last_checked, None);
+    }
+
+    #[test]
+    fn update_preferences_round_trip() {
+        let mut config = Config::default();
+        config.updates.auto_check = Some(true);
+        config.updates.last_checked = Some(1_700_000_000);
+        config.updates.notified_version = Some("0.13.0".to_string());
+        config.updates.dismissed_version = Some("0.12.3".to_string());
+        let text = serde_json::to_string(&config).unwrap();
+        let back: Config = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.updates.auto_check, Some(true));
+        assert_eq!(back.updates.last_checked, Some(1_700_000_000));
+        assert_eq!(back.updates.notified_version.as_deref(), Some("0.13.0"));
+        assert_eq!(back.updates.dismissed_version.as_deref(), Some("0.12.3"));
     }
 
     #[test]

@@ -31,7 +31,7 @@ Tenca records your microphone and system audio, turns conversations into searcha
 - Live notes while recording, timestamped transcript, searchable meeting library and playback highlight.
 - Right-click a meeting in the sidebar or Meetings list to open it, rename it, reveal its file, copy its Markdown or delete it.
 - Markdown summaries from any OpenAI-compatible chat model, with OpenRouter and Ollama presets and an optional auto-summarize toggle.
-- Native menu bar or tray control, floating recording bar, in-app updates and uninstall.
+- Native menu bar or tray control, floating recording bar, in-app updates with optional automatic checks and update notifications, and uninstall.
 - Each meeting is one Markdown file and its WAV recording in `~/Documents/Tenca`.
 
 ## Install

@@ -28,6 +28,17 @@ pub fn current() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
+/// How often automatic update checks contact GitHub.
+pub const AUTO_CHECK_INTERVAL: i64 = 24 * 60 * 60;
+
+pub fn now_unix() -> i64 {
+    time::OffsetDateTime::now_utc().unix_timestamp()
+}
+
+pub fn auto_check_due(last_checked: Option<i64>, now: i64) -> bool {
+    last_checked.map_or(true, |last| now.saturating_sub(last) >= AUTO_CHECK_INTERVAL)
+}
+
 /// Self-update supports macOS app bundles, Linux binaries or AppImages and
 /// Windows folders containing `tenca.exe`.
 pub fn supported() -> bool {
@@ -617,6 +628,14 @@ fn parse(version: &str) -> Option<(u32, u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auto_checks_are_daily() {
+        assert!(auto_check_due(None, 1_000));
+        assert!(!auto_check_due(Some(1_000), 1_000 + AUTO_CHECK_INTERVAL - 1));
+        assert!(auto_check_due(Some(1_000), 1_000 + AUTO_CHECK_INTERVAL));
+        assert!(auto_check_due(Some(1_000), 1_000 + AUTO_CHECK_INTERVAL * 2));
+    }
 
     #[test]
     fn newer_versions_win() {
