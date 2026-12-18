@@ -5,6 +5,7 @@ extern crate gpui_kit as gpui;
 use gpui_kit::component::button::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::label::Label;
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::progress::Progress;
 use gpui_kit::base::{transition, ElementExt, Transition};
 use gpui_kit::component::spinner::Spinner;
@@ -1110,6 +1111,34 @@ impl Tenca {
             });
         self.subscriptions.push(subscription);
         self.title_input = Some(input);
+    }
+
+    fn rename_entry(
+        &mut self,
+        entry: session::Entry,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open(entry, window, cx);
+        self.renaming = true;
+        if let Some(input) = self.title_input.clone() {
+            let handle = input.read(cx).focus_handle(cx);
+            window.focus(&handle, cx);
+            input.update(cx, |input, cx| input.select_all(window, cx));
+        }
+        cx.notify();
+    }
+
+    fn request_delete_entry(
+        &mut self,
+        entry: session::Entry,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open(entry, window, cx);
+        self.confirm_delete = true;
+        self.confirm_audio_delete = false;
+        cx.notify();
     }
 
     fn open(&mut self, entry: session::Entry, window: &mut Window, cx: &mut Context<Self>) {
@@ -3113,6 +3142,7 @@ impl Tenca {
                     let path = entry.path.clone();
                     let active = !self.live && route == Route::Meeting(path.clone());
                     let open_entry = entry.clone();
+                    let delete_disabled = self.summary_target.as_deref() == Some(path.as_path());
                     let row = sidebar_library_row(
                         entry,
                         active,
@@ -3120,7 +3150,12 @@ impl Tenca {
                         cx.listener(move |this, _, window, cx| {
                             this.open(open_entry.clone(), window, cx);
                         }),
-                    );
+                    )
+                    .context_menu(meeting_context_menu(
+                        entry.clone(),
+                        delete_disabled,
+                        cx.entity().downgrade(),
+                    ));
                     library = library.child(row);
                 }
                 if entries.len() > 6 {
@@ -3782,6 +3817,7 @@ impl Tenca {
             let mut list = div().id("meetings-list").v_flex().w_full();
             for (index, entry) in entries.iter().enumerate() {
                 let path = entry.path.clone();
+                let delete_disabled = self.summary_target.as_deref() == Some(path.as_path());
                 let mut row = div()
                     .id(format!("meeting-row-{}", entry.name))
                     .h_flex()
@@ -3801,7 +3837,12 @@ impl Tenca {
                         {
                             this.open(entry, window, cx);
                         }
-                    }));
+                    }))
+                    .context_menu(meeting_context_menu(
+                        entry.clone(),
+                        delete_disabled,
+                        cx.entity().downgrade(),
+                    ));
                 if index > 0 {
                     row = row.border_t_1().border_color(cx.theme().border);
                 }
@@ -6114,6 +6155,69 @@ fn sidebar_nav_row(
                 )
                 .child(div().flex_1())
                 .children(trailing),
+        )
+    }
+}
+
+fn meeting_context_menu(
+    entry: session::Entry,
+    delete_disabled: bool,
+    weak: WeakEntity<Tenca>,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    move |menu, _window, _cx| {
+        let open_entry = entry.clone();
+        let open_weak = weak.clone();
+        let rename_entry = entry.clone();
+        let rename_weak = weak.clone();
+        let reveal_path = entry.path.clone();
+        let copy_path = entry.path.clone();
+        let delete_entry = entry.clone();
+        let delete_weak = weak.clone();
+        menu.item(
+            PopupMenuItem::new("Open")
+                .icon(IconName::FileText)
+                .on_click(move |_, window, cx| {
+                    let entry = open_entry.clone();
+                    let _ = open_weak.update(cx, |this, cx| this.open(entry, window, cx));
+                }),
+        )
+        .separator()
+        .item(
+            PopupMenuItem::new("Rename")
+                .icon(IconName::Pencil)
+                .on_click(move |_, window, cx| {
+                    let entry = rename_entry.clone();
+                    let _ = rename_weak.update(cx, |this, cx| {
+                        this.rename_entry(entry, window, cx);
+                    });
+                }),
+        )
+        .item(
+            PopupMenuItem::new("Reveal")
+                .icon(IconName::FolderOpen)
+                .on_click(move |_, _, _| platform::reveal(&reveal_path)),
+        )
+        .item(
+            PopupMenuItem::new("Copy")
+                .icon(IconName::Copy)
+                .on_click(move |_, _, _| {
+                    if let Ok(text) = std::fs::read_to_string(&copy_path) {
+                        platform::copy(&text);
+                    }
+                }),
+        )
+        .separator()
+        .item(
+            PopupMenuItem::new("Delete")
+                .icon(IconName::Trash)
+                .danger()
+                .disabled(delete_disabled)
+                .on_click(move |_, window, cx| {
+                    let entry = delete_entry.clone();
+                    let _ = delete_weak.update(cx, |this, cx| {
+                        this.request_delete_entry(entry, window, cx);
+                    });
+                }),
         )
     }
 }
