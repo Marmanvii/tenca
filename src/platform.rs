@@ -150,6 +150,60 @@ pub fn reveal(path: &Path) {
     }
 }
 
+/// Best-effort desktop notification for update availability.
+pub fn notify(title: &str, body: &str) {
+    #[cfg(target_os = "macos")]
+    {
+        #[allow(deprecated)]
+        {
+            use objc2_foundation::{NSString, NSUserNotification, NSUserNotificationCenter};
+            let notification = NSUserNotification::new();
+            notification.setTitle(Some(&NSString::from_str(title)));
+            notification.setInformativeText(Some(&NSString::from_str(body)));
+            NSUserNotificationCenter::defaultUserNotificationCenter()
+                .deliverNotification(&notification);
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = Command::new("notify-send")
+            .args(["-a", "Tenca", title, body])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let title = title
+            .replace('\'', "''")
+            .replace(['\r', '\n'], " ");
+        let body = body
+            .replace('\'', "''")
+            .replace(['\r', '\n'], " ");
+        let script = format!(
+            "Add-Type -AssemblyName System.Windows.Forms;              Add-Type -AssemblyName System.Drawing;              $notify = New-Object System.Windows.Forms.NotifyIcon;              $notify.Icon = [System.Drawing.SystemIcons]::Information;              $notify.BalloonTipTitle = '{title}';              $notify.BalloonTipText = '{body}';              $notify.Visible = $true;              $notify.ShowBalloonTip(10000);              Start-Sleep -Seconds 11;              $notify.Dispose();"
+        );
+        let _ = Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &script,
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    {
+        let _ = (title, body);
+    }
+}
+
 /// Copies text to the system clipboard.
 #[cfg(target_os = "linux")]
 const DESKTOP_ICONS: &[(u32, &[u8])] = &[
