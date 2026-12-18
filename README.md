@@ -68,7 +68,7 @@ To remove Tenca and its settings, use **Uninstall** in Settings. On Windows, the
 
 ## How it works
 
-Meetings stay in `~/Documents/Tenca`. Tenca manages a shared local engine through the headless `stt-bridge` library: models load when a meeting starts and release after idle, and Settings can point Tenca at an external endpoint instead. The diarizer loads only when system speech needs speaker labels and unloads with the transcription model.
+Meetings stay in `~/Documents/Tenca`. Tenca manages a shared local engine through the headless `stt-bridge` library: models load when a meeting starts and release after idle, and Settings can point Tenca at an external endpoint instead. Checkpoints already in the Hugging Face cache load offline; the diarizer model used for speaker labels is fetched in the background and used once cached, so a slow Hugging Face connection does not stall a meeting. The diarizer unloads with the transcription model.
 
 ## Build
 

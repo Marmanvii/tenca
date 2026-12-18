@@ -19,7 +19,7 @@ gpui-kit = "1.0.0"
 webrtc-vad = "0.4"
 time = { version = "0.3", features = ["local-offset"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
-stt-bridge = { git = "https://github.com/Marmanvii/stt-bridge", rev = "dba4d6d", default-features = false }
+stt-bridge = { git = "https://github.com/Marmanvii/stt-bridge", rev = "5b2c159", default-features = false }
 
 [profile.release]
 strip = true
