@@ -219,6 +219,18 @@ struct Finishing {
     path: PathBuf,
 }
 
+struct UndoNote {
+    path: PathBuf,
+    index: usize,
+    note: Note,
+}
+
+struct UndoSummary {
+    path: PathBuf,
+    markdown: String,
+    model: Option<String>,
+}
+
 struct RecordingControl {
     main: Entity<Tenca>,
     main_window: AnyWindowHandle,
@@ -535,6 +547,9 @@ struct Tenca {
     delete_meetings: bool,
     playback: Option<Playback>,
     confirm_audio_delete: bool,
+    undo_note: Option<UndoNote>,
+    undo_summary: Option<UndoSummary>,
+    follow_playback: bool,
     audio_bar_bounds: Rc<Cell<Bounds<Pixels>>>,
     download_rates: HashMap<String, DownloadRate>,
     main_window: AnyWindowHandle,
@@ -986,6 +1001,9 @@ impl Tenca {
             delete_meetings: false,
             playback: None,
             confirm_audio_delete: false,
+            undo_note: None,
+            undo_summary: None,
+            follow_playback: true,
             audio_bar_bounds: Rc::new(Cell::new(Bounds::default())),
             download_rates: HashMap::new(),
             main_window: window.window_handle(),
@@ -1167,6 +1185,9 @@ impl Tenca {
         self.speaker = SpeakerFilter::All;
         self.confirm_delete = false;
         self.confirm_audio_delete = false;
+        self.undo_note = None;
+        self.undo_summary = None;
+        self.follow_playback = true;
         self.route = Route::Meeting(entry.path);
         self.live = false;
         cx.notify();
@@ -1181,7 +1202,10 @@ impl Tenca {
         let audio_path = session::audio_path(meeting);
         if let Some(player) = self.playback.as_mut() {
             if player.path() == audio_path && !player.finished() {
-                player.toggle_pause();
+                let paused = player.toggle_pause();
+                if !paused {
+                    self.follow_playback = true;
+                }
                 cx.notify();
                 return;
             }
@@ -1195,11 +1219,49 @@ impl Tenca {
             if player.path() == &audio_path && !player.finished() {
                 player.seek(fraction);
                 self.confirm_audio_delete = false;
+                self.follow_playback = true;
                 cx.notify();
                 return;
             }
         }
         self.start_playback(meeting, fraction, cx);
+    }
+
+    /// Start or move playback to `at` seconds of the meeting's audio.
+    fn seek_to_time(&mut self, meeting: &Path, at: f64, cx: &mut Context<Self>) {
+        let audio_path = session::audio_path(meeting);
+        if !audio_path.is_file() {
+            return;
+        }
+        let duration = self
+            .playback
+            .as_ref()
+            .filter(|player| player.path() == audio_path && !player.finished())
+            .map(|player| player.duration())
+            .unwrap_or_else(|| playback::duration(&audio_path));
+        if duration <= 0.0 {
+            return;
+        }
+        let fraction = (at.max(0.0) / duration).clamp(0.0, 1.0) as f32;
+        self.seek_audio(meeting, fraction, cx);
+    }
+
+    /// Scroll the transcript to the line that is playing now.
+    fn follow_current_line(&mut self, cx: &mut Context<Self>) {
+        self.follow_playback = true;
+        let index = match (self.viewing.as_ref(), self.playback.as_ref()) {
+            (Some(open), Some(player)) if !player.finished() => meeting::active_line(
+                &open.meeting.lines,
+                player.progress() as f64 * player.duration(),
+            ),
+            _ => None,
+        };
+        if let Some(index) = index {
+            self.tab = Tab::Transcript;
+            self.speaker = SpeakerFilter::All;
+            self.transcript_scroll.scroll_to_item(index);
+        }
+        cx.notify();
     }
 
     fn start_playback(&mut self, meeting: &Path, fraction: f32, cx: &mut Context<Self>) {
@@ -1209,6 +1271,7 @@ impl Tenca {
             Ok(player) => {
                 self.playback = Some(player);
                 self.confirm_audio_delete = false;
+                self.follow_playback = true;
                 cx.notify();
                 cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
                     let mut cx = cx.clone();
@@ -1221,8 +1284,6 @@ impl Tenca {
                                 .update(&mut cx, |this, cx| {
                                     if let Some(player) = &this.playback {
                                         if player.finished() {
-                                            this.playback = None;
-                                            this.confirm_audio_delete = false;
                                             cx.notify();
                                             false
                                         } else {
@@ -2278,6 +2339,9 @@ impl Tenca {
         self.notice = None;
         self.confirm_delete = false;
         self.confirm_audio_delete = false;
+        self.undo_note = None;
+        self.undo_summary = None;
+        self.follow_playback = true;
         self.renaming = false;
         self.session = Some(session);
         self.lines.clear();
@@ -2473,16 +2537,71 @@ impl Tenca {
     }
 
     fn delete_note(&mut self, path: &Path, index: usize, cx: &mut Context<Self>) {
+        let removed = meeting::read(path)
+            .ok()
+            .and_then(|meeting| meeting.notes.get(index).cloned());
         if let Err(err) = meeting::remove_note(path, index) {
             eprintln!("note: {err:#}");
             return;
         }
         self.editing_note = None;
         self.note_edit = None;
+        self.undo_note = removed.map(|note| UndoNote {
+            path: path.to_path_buf(),
+            index,
+            note,
+        });
         self.reload_meeting(path, cx);
     }
 
+    fn undo_delete_note(&mut self, cx: &mut Context<Self>) {
+        let Some(undo) = self.undo_note.as_ref() else {
+            return;
+        };
+        let path = undo.path.clone();
+        let index = undo.index;
+        let note = undo.note.clone();
+        if let Err(err) = meeting::insert_note(&path, index, note) {
+            self.notice = Some(Notice::error(
+                format!("Could not restore the note: {err:#}"),
+                None,
+            ));
+            cx.notify();
+            return;
+        }
+        if let Some(editing) = self.editing_note.as_mut() {
+            if index <= *editing {
+                *editing += 1;
+            }
+        }
+        self.undo_note = None;
+        self.reload_meeting(&path, cx);
+    }
+
+    fn undo_summary_replace(&mut self, cx: &mut Context<Self>) {
+        let Some(undo) = self.undo_summary.as_ref() else {
+            return;
+        };
+        let path = undo.path.clone();
+        let markdown = undo.markdown.clone();
+        let model = undo.model.clone().unwrap_or_default();
+        if let Err(err) = meeting::write_summary(&path, &markdown, &model) {
+            self.notice = Some(Notice::error(
+                format!("Could not restore the summary: {err:#}"),
+                None,
+            ));
+            cx.notify();
+            return;
+        }
+        self.undo_summary = None;
+        self.summary_error = None;
+        self.reload_meeting(&path, cx);
+    }
+
     fn jump_to_note_time(&mut self, at: f64, cx: &mut Context<Self>) {
+        if let Route::Meeting(path) = self.route.clone() {
+            self.seek_to_time(&path, at, cx);
+        }
         let Some(open) = self.viewing.as_ref() else {
             return;
         };
@@ -2513,6 +2632,8 @@ impl Tenca {
         let _ = std::fs::remove_file(session::audio_path(path));
         self.confirm_delete = false;
         self.confirm_audio_delete = false;
+        self.undo_note = None;
+        self.undo_summary = None;
         self.notice = None;
         self.viewing = None;
         self.title_input = None;
@@ -2614,6 +2735,10 @@ impl Tenca {
             cx.notify();
             return;
         }
+        let previous = meeting
+            .summary
+            .clone()
+            .filter(|summary| !summary.markdown.trim().is_empty());
         self.summary_error = None;
         self.summary_target = Some(path.clone());
         cx.notify();
@@ -2642,6 +2767,11 @@ impl Tenca {
                                     }
                                 }
                             }
+                            this.undo_summary = previous.clone().map(|previous| UndoSummary {
+                                path: active_path.clone(),
+                                markdown: previous.markdown,
+                                model: previous.model,
+                            });
                             this.refresh_sessions(cx);
                         }
                         Err(err) => {
@@ -3234,7 +3364,7 @@ impl Tenca {
                         .children(count_text.map(|text| {
                             Label::new(text)
                                 .text_xs()
-                                .text_color(muted.opacity(0.75))
+                                .text_color(muted)
                         })),
                 );
 
@@ -3538,6 +3668,8 @@ impl Tenca {
                 &line.text,
                 false,
                 cx,
+                None,
+                None,
             ));
         }
         let status = card(cx)
@@ -3673,6 +3805,8 @@ impl Tenca {
                 &line.text,
                 false,
                 cx,
+                None,
+                None,
             ));
         }
 
@@ -3811,7 +3945,7 @@ impl Tenca {
         )
     }
 
-    fn meetings_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn meetings_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let searching = !self.search_query.trim().is_empty();
         let query = self.search_query.trim().to_string();
         let entries = self.search_results.clone();
@@ -3824,36 +3958,44 @@ impl Tenca {
             }
         } else {
             match count {
-                0 => "No recordings yet".to_string(),
-                1 => "1 recording".to_string(),
-                n => format!("{n} recordings"),
+                0 => "No meetings yet".to_string(),
+                1 => "1 meeting".to_string(),
+                n => format!("{n} meetings"),
             }
         };
 
         let action = if self.handle.is_some() {
-            Button::new("to-live")
-                .outline()
-                .icon(IconName::Mic)
-                .label("Recording in progress")
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.live = true;
-                    cx.notify();
-                }))
+            Some(
+                Button::new("to-live")
+                    .outline()
+                    .icon(IconName::Mic)
+                    .label("Recording in progress")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.live = true;
+                        cx.notify();
+                    })),
+            )
         } else if self.checking {
-            Button::new("to-live")
-                .outline()
-                .icon(IconName::LoaderCircle)
-                .label("Starting meeting")
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.live = true;
-                    cx.notify();
-                }))
+            Some(
+                Button::new("to-live")
+                    .outline()
+                    .icon(IconName::LoaderCircle)
+                    .label("Starting meeting")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.live = true;
+                        cx.notify();
+                    })),
+            )
+        } else if !entries.is_empty() || searching {
+            Some(
+                Button::new("new-meeting")
+                    .primary()
+                    .icon(IconName::Mic)
+                    .label("New meeting")
+                    .on_click(cx.listener(|this, _, _, cx| this.start(cx))),
+            )
         } else {
-            Button::new("new-meeting")
-                .primary()
-                .icon(IconName::Mic)
-                .label("New meeting")
-                .on_click(cx.listener(|this, _, _, cx| this.start(cx)))
+            None
         };
         let actions = div()
             .h_flex()
@@ -3867,7 +4009,7 @@ impl Tenca {
                     .label("Clear search")
                     .on_click(cx.listener(|this, _, window, cx| this.clear_search(window, cx)))
             }))
-            .child(action);
+            .children(action);
 
         let body = if entries.is_empty() {
             if searching {
@@ -3941,7 +4083,7 @@ impl Tenca {
                                 ),
                         )
                         .child(
-                            Label::new("No recordings yet")
+                            Label::new("No meetings yet")
                                 .text_2xl()
                                 .line_height(rems(2.1))
                                 .font_weight(FontWeight::SEMIBOLD),
@@ -3968,6 +4110,14 @@ impl Tenca {
             for (index, entry) in entries.iter().enumerate() {
                 let path = entry.path.clone();
                 let delete_disabled = self.summary_target.as_deref() == Some(path.as_path());
+                let focus = window
+                    .use_keyed_state(
+                        format!("meeting-row-focus-{}", entry.name),
+                        cx,
+                        |_, cx| cx.focus_handle(),
+                    )
+                    .read(cx)
+                    .clone();
                 let mut row = div()
                     .id(format!("meeting-row-{}", entry.name))
                     .h_flex()
@@ -3977,6 +4127,9 @@ impl Tenca {
                     .px_4()
                     .py_3()
                     .cursor_pointer()
+                    .track_focus(&focus)
+                    .tab_index(0)
+                    .focus_visible(|style| style.bg(cx.theme().muted.opacity(0.6)))
                     .hover(|style| style.bg(cx.theme().muted))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if let Some(entry) = this
@@ -4075,8 +4228,8 @@ impl Tenca {
             .to_string();
         let line_label = match lines.len() {
             0 => "no transcript".to_string(),
-            1 => "1 line".to_string(),
-            n => format!("{n} lines"),
+            1 => "1 transcript line".to_string(),
+            n => format!("{n} transcript lines"),
         };
         let subtitle = format!("{} · {line_label}", when(&name));
         let audio_path = session::audio_path(path);
@@ -4094,6 +4247,7 @@ impl Tenca {
         let compact_actions = window.viewport_size().width - px(sidebar_width) < px(700.);
 
         let mut rows: Vec<AnyElement> = Vec::new();
+        let mut active_child: Option<usize> = None;
         match self.tab {
             Tab::Transcript => {
                 let visible = lines
@@ -4103,6 +4257,28 @@ impl Tenca {
                 let mut any = false;
                 for (index, line) in visible {
                     any = true;
+                    let focus = has_audio.then(|| {
+                        window
+                            .use_keyed_state(
+                                format!("line-focus-{name}-{index}"),
+                                cx,
+                                |_, cx| cx.focus_handle(),
+                            )
+                            .read(cx)
+                            .clone()
+                    });
+                    let on_click: Option<
+                        Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>,
+                    > = has_audio.then(|| {
+                        let seek_path = path.to_path_buf();
+                        let seek_at = line.at;
+                        Box::new(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.seek_to_time(&seek_path, seek_at, cx);
+                        })) as Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>
+                    });
+                    if active_line == Some(index) {
+                        active_child = Some(rows.len());
+                    }
                     rows.push(
                         line_row(
                             format!("saved-line-{index}"),
@@ -4112,6 +4288,8 @@ impl Tenca {
                             &line.text,
                             active_line == Some(index),
                             cx,
+                            focus,
+                            on_click,
                         )
                         .into_any_element(),
                     );
@@ -4214,7 +4392,7 @@ impl Tenca {
                         if let Some(model) = entry
                             .model
                             .as_deref()
-                            .map(summarize::model_label)
+                            .map(summarize::model_display)
                             .filter(|label| !label.is_empty())
                         {
                             bar = bar.child(
@@ -4436,7 +4614,7 @@ impl Tenca {
                 .ghost()
                 .compact()
                 .icon(IconName::FolderOpen)
-                .accessibility_label("Reveal")
+                .accessibility_label(reveal_label())
                 .on_click(move |_, _, _| {
                     platform::reveal(&for_reveal);
                 });
@@ -4463,12 +4641,12 @@ impl Tenca {
                 }));
             if compact_actions {
                 rename = rename.tooltip("Rename");
-                reveal = reveal.tooltip("Reveal");
+                reveal = reveal.tooltip(reveal_label());
                 copy = copy.tooltip("Copy");
                 delete = delete.tooltip("Delete");
             } else {
                 rename = rename.label("Rename");
-                reveal = reveal.label("Reveal");
+                reveal = reveal.label(reveal_label());
                 copy = copy.label("Copy");
                 delete = delete.label("Delete");
             }
@@ -4577,6 +4755,17 @@ impl Tenca {
                     },
                 )));
             }
+            if active_line.is_some() && !self.follow_playback {
+                bar = bar.child(
+                    Button::new("current-line")
+                        .outline()
+                        .compact()
+                        .icon(IconName::ArrowDown)
+                        .label("Current line")
+                        .tooltip("Jump to the line being played")
+                        .on_click(cx.listener(|this, _, _, cx| this.follow_current_line(cx))),
+                );
+            }
             let transcript_path = path.to_path_buf();
             bar = bar
                 .child(div().flex_1())
@@ -4613,9 +4802,19 @@ impl Tenca {
             let duration = active
                 .map(|player| player.duration())
                 .unwrap_or_else(|| playback::duration(&audio_path));
-            let progress = active.map(|player| player.progress()).unwrap_or(0.0);
+            let finished = active.is_some_and(|player| player.finished());
+            let progress = active
+                .map(|player| {
+                    if player.finished() {
+                        1.0
+                    } else {
+                        player.progress()
+                    }
+                })
+                .unwrap_or(0.0);
             let paused = active.map(|player| player.is_paused()).unwrap_or(false);
             let (label, icon) = match active {
+                Some(_) if finished => ("Replay", IconName::RotateCcw),
                 Some(_) if paused => ("Resume", IconName::Play),
                 Some(_) => ("Pause", IconName::Pause),
                 None => ("Play", IconName::Play),
@@ -4685,7 +4884,16 @@ impl Tenca {
                             .child({
                                 let bar_bounds = self.audio_bar_bounds.clone();
                                 let bar_path = path.to_path_buf();
+                                let keys_path = path.to_path_buf();
+                                let keys_audio = audio_path.clone();
+                                let key_duration = duration.max(0.001);
                                 let fraction = progress.clamp(0.0, 1.0);
+                                let scrubber_focus = window
+                                    .use_keyed_state("audio-scrubber-focus", cx, |_, cx| {
+                                        cx.focus_handle()
+                                    })
+                                    .read(cx)
+                                    .clone();
                                 div()
                                     .id("audio-scrubber")
                                     .relative()
@@ -4694,6 +4902,44 @@ impl Tenca {
                                     .py(px(5.))
                                     .rounded_full()
                                     .cursor_pointer()
+                                    .track_focus(&scrubber_focus)
+                                    .tab_index(0)
+                                    .role(gpui::Role::Slider)
+                                    .aria_label("Meeting audio position")
+                                    .aria_value(format!(
+                                        "{} of {}",
+                                        clock(fraction as f64 * duration),
+                                        clock(duration)
+                                    ))
+                                    .focus_visible(|style| {
+                                        style.bg(cx.theme().muted.opacity(0.45))
+                                    })
+                                    .on_key_down(cx.listener(
+                                        move |this, event: &KeyDownEvent, _, cx| {
+                                            let key = event.keystroke.key.as_str();
+                                            let current = this
+                                                .playback
+                                                .as_ref()
+                                                .filter(|player| {
+                                                    player.path() == keys_audio.as_path()
+                                                })
+                                                .map(|player| player.progress() as f64)
+                                                .unwrap_or(0.0);
+                                            let next = match key {
+                                                "left" => current - 5.0 / key_duration,
+                                                "right" => current + 5.0 / key_duration,
+                                                "home" => 0.0,
+                                                "end" => 1.0,
+                                                _ => return,
+                                            };
+                                            cx.stop_propagation();
+                                            this.seek_audio(
+                                                &keys_path,
+                                                next.clamp(0.0, 1.0) as f32,
+                                                cx,
+                                            );
+                                        },
+                                    ))
                                     .hover(|style| style.bg(cx.theme().muted.opacity(0.45)))
                                     .on_prepaint(move |bounds, _, _| bar_bounds.set(bounds))
                                     .on_mouse_down(
@@ -4843,6 +5089,95 @@ impl Tenca {
             None
         };
 
+        let note_undo_banner = self
+            .undo_note
+            .as_ref()
+            .filter(|undo| undo.path.as_path() == path)
+            .map(|undo| {
+                let snippet = undo
+                    .note
+                    .text
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                div()
+                    .h_flex()
+                    .items_center()
+                    .gap_3()
+                    .w_full()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .bg(cx.theme().muted)
+                    .px_4()
+                    .py_2()
+                    .child(Icon::new(IconName::Info).text_color(cx.theme().muted_foreground))
+                    .child(
+                        Label::new(format!("Note deleted: “{snippet}”"))
+                            .text_sm()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate(),
+                    )
+                    .child(
+                        Button::new("undo-delete-note")
+                            .outline()
+                            .compact()
+                            .label("Undo")
+                            .on_click(cx.listener(|this, _, _, cx| this.undo_delete_note(cx))),
+                    )
+            });
+
+        let summary_undo_banner = self
+            .undo_summary
+            .as_ref()
+            .filter(|undo| undo.path.as_path() == path)
+            .map(|_| {
+                div()
+                    .h_flex()
+                    .items_center()
+                    .gap_3()
+                    .w_full()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .bg(cx.theme().muted)
+                    .px_4()
+                    .py_2()
+                    .child(Icon::new(IconName::Info).text_color(cx.theme().muted_foreground))
+                    .child(
+                        Label::new("The previous summary was replaced.")
+                            .text_sm()
+                            .flex_1()
+                            .min_w_0(),
+                    )
+                    .child(
+                        Button::new("undo-replace-summary")
+                            .outline()
+                            .compact()
+                            .label("Undo")
+                            .on_click(cx.listener(|this, _, _, cx| this.undo_summary_replace(cx))),
+                    )
+            });
+
+        let playing = self.playback.as_ref().is_some_and(|player| {
+            player.path() == audio_path && !player.is_paused() && !player.finished()
+        });
+        if self.tab == Tab::Transcript && playing && self.follow_playback {
+            if let Some(child) = active_child {
+                let handle = &self.transcript_scroll;
+                let offset_y = handle.offset().y;
+                let viewport = handle.bounds();
+                let visible = handle.bounds_for_item(child).is_some_and(|bounds| {
+                    bounds.top() + offset_y >= viewport.top()
+                        && bounds.bottom() + offset_y <= viewport.bottom()
+                });
+                if !visible {
+                    handle.scroll_to_item(child);
+                }
+            }
+        }
+
         centered(
             column(760.)
                 .children(self.recording_banner(cx))
@@ -4852,6 +5187,8 @@ impl Tenca {
                 .child(tabs_row)
                 .children(delete_banner)
                 .children(audio_delete_banner)
+                .children(note_undo_banner)
+                .children(summary_undo_banner)
                 .children(filter_bar)
                 .child(
                     div()
@@ -4862,6 +5199,12 @@ impl Tenca {
                         .w_full()
                         .overflow_y_scroll()
                         .track_scroll(&self.transcript_scroll)
+                        .on_scroll(cx.listener(|this, _: &ScrollEvent, _, cx| {
+                            if this.follow_playback {
+                                this.follow_playback = false;
+                                cx.notify();
+                            }
+                        }))
                         .children(rows),
                 ),
         )
@@ -4948,6 +5291,8 @@ impl Tenca {
                 .child(
                     Label::new(if platform::MACOS {
                         "macOS asks the first time Tenca checks or starts a meeting."
+                    } else if platform::WINDOWS {
+                        "Windows grants microphone and system audio access without a prompt."
                     } else {
                         "Linux has no per-app audio permission; devices are checked when a meeting starts."
                     })
@@ -5420,11 +5765,6 @@ impl Tenca {
                             .v_flex()
                             .gap_2()
                             .w_full()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(cx.theme().border)
-                            .bg(cx.theme().background)
-                            .p_4()
                             .child(
                                 div()
                                     .h_flex()
@@ -5478,11 +5818,6 @@ impl Tenca {
                         let model_list = div()
                             .v_flex()
                             .w_full()
-                            .rounded_lg()
-                            .border_1()
-                            .border_color(cx.theme().border)
-                            .overflow_hidden()
-                            .bg(cx.theme().background)
                             .children(self.engine_models.iter().enumerate().map(
                                 |(index, model)| {
                                     let cached =
@@ -5522,19 +5857,7 @@ impl Tenca {
                                                 EngineState::Starting
                                             ));
                                     let busy = self.engine_applying || self.checking;
-                                    let download_label = if let Some(download) = &row_download {
-                                        if download.total == 0 {
-                                            "Downloading…".to_string()
-                                        } else {
-                                            format!("{}%", download.percent())
-                                        }
-                                    } else if cached {
-                                        "Downloaded".to_string()
-                                    } else {
-                                        "Download".to_string()
-                                    };
-                                    let download_disabled =
-                                        cached || row_download.is_some() || busy;
+                                    let show_download = !cached && row_download.is_none();
                                     let delete_disabled =
                                         !cached || row_download.is_some() || in_use || busy;
                                     let row_id = id.clone();
@@ -5571,11 +5894,11 @@ impl Tenca {
                                         .px_3()
                                         .py_3()
                                         .bg(if selected {
-                                            cx.theme().primary.opacity(0.06)
+                                            cx.theme().primary.opacity(0.08)
                                         } else if cached {
                                             cx.theme().background
                                         } else {
-                                            cx.theme().muted.opacity(0.3)
+                                            cx.theme().background.opacity(0.0)
                                         });
                                     if index > 0 {
                                         row = row.border_t_1().border_color(cx.theme().border);
@@ -5670,22 +5993,44 @@ impl Tenca {
                                                     .text_xs()
                                                     .text_color(cx.theme().muted_foreground),
                                             )
-                                            .child(
+                                            .children(cached.then(|| {
+                                                div()
+                                                    .h_flex()
+                                                    .items_center()
+                                                    .gap_1()
+                                                    .child(
+                                                        Icon::new(IconName::Check)
+                                                            .size(px(14.))
+                                                            .text_color(
+                                                                cx.theme().muted_foreground,
+                                                            ),
+                                                    )
+                                                    .child(
+                                                        Label::new("Downloaded")
+                                                            .text_xs()
+                                                            .text_color(
+                                                                cx.theme().muted_foreground,
+                                                            ),
+                                                    )
+                                            }))
+                                            .children(show_download.then(|| {
+                                                let download_id = download_id.clone();
+                                                let label = download_label_for_click.clone();
                                                 Button::new(format!("engine-download-{index}"))
                                                     .outline()
                                                     .compact()
-                                                    .label(download_label)
-                                                    .disabled(download_disabled)
+                                                    .label("Download")
+                                                    .disabled(busy)
                                                     .on_click(cx.listener(
                                                         move |this, _, _, cx| {
                                                             this.download_model(
                                                                 download_id.clone(),
-                                                                download_label_for_click.clone(),
+                                                                label.clone(),
                                                                 cx,
                                                             );
                                                         },
-                                                    )),
-                                            )
+                                                    ))
+                                            }))
                                             .child(
                                                 Button::new(format!("engine-delete-{index}"))
                                                     .custom(danger_ghost(cx))
@@ -6464,7 +6809,7 @@ fn meeting_context_menu(
                 }),
         )
         .item(
-            PopupMenuItem::new("Reveal")
+            PopupMenuItem::new(reveal_label())
                 .icon(IconName::FolderOpen)
                 .on_click(move |_, _, _| platform::reveal(&reveal_path)),
         )
@@ -6574,7 +6919,7 @@ fn sidebar_library_row(
                     .child(
                         Label::new(date)
                             .text_xs()
-                            .text_color(muted.opacity(0.85))
+                            .text_color(muted)
                             .truncate(),
                     ),
             ),
@@ -6606,6 +6951,16 @@ fn icon_tile(icon: IconName, cx: &mut Context<Tenca>) -> Div {
         .rounded_md()
         .bg(cx.theme().muted)
         .child(Icon::new(icon).text_color(cx.theme().muted_foreground))
+}
+
+fn reveal_label() -> &'static str {
+    if platform::MACOS {
+        "Reveal in Finder"
+    } else if platform::WINDOWS {
+        "Show in File Explorer"
+    } else {
+        "Show in Folder"
+    }
 }
 
 fn danger_ghost(cx: &mut Context<Tenca>) -> ButtonCustomVariant {
@@ -7112,8 +7467,9 @@ fn line_row(
     text: &str,
     active: bool,
     cx: &mut Context<Tenca>,
+    focus: Option<FocusHandle>,
+    on_click: Option<Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>>,
 ) -> impl IntoElement {
-    let you = channel == 0;
     let who = meeting::speaker_name(channel, speaker);
     let row_bg = if active {
         cx.theme().primary.opacity(0.08)
@@ -7125,7 +7481,7 @@ fn line_row(
     } else {
         cx.theme().muted_foreground
     };
-    div()
+    let mut row = div()
         .id(id)
         .h_flex()
         .items_start()
@@ -7135,34 +7491,39 @@ fn line_row(
         .px(px(8.))
         .py(px(6.))
         .rounded_md()
-        .bg(row_bg)
-        .child(
-            div().w(px(44.)).flex_shrink_0().child(
-                Label::new(clock(at))
-                    .text_xs()
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .text_color(time_color),
-            ),
-        )
-        .child(
-            div().w(px(44.)).flex_shrink_0().child(
-                Label::new(who)
-                    .text_xs()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(if you {
-                        cx.theme().foreground
-                    } else {
-                        cx.theme().muted_foreground
-                    }),
-            ),
-        )
-        .child(
-            div().flex_1().min_w_0().child(
-                Label::new(text.to_string())
-                    .text_base()
-                    .line_height(rems(1.5)),
-            ),
-        )
+        .bg(row_bg);
+    if let (Some(focus), Some(on_click)) = (focus, on_click) {
+        row = row
+            .track_focus(&focus)
+            .tab_index(0)
+            .cursor_pointer()
+            .focus_visible(|style| style.bg(cx.theme().muted.opacity(0.6)))
+            .hover(|style| style.bg(cx.theme().muted.opacity(0.5)))
+            .on_click(on_click);
+    }
+    row.child(
+        div().w(px(44.)).flex_shrink_0().child(
+            Label::new(clock(at))
+                .text_xs()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_color(time_color),
+        ),
+    )
+    .child(
+        div().w(px(44.)).flex_shrink_0().child(
+            Label::new(who)
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(cx.theme().muted_foreground),
+        ),
+    )
+    .child(
+        div().flex_1().min_w_0().child(
+            Label::new(text.to_string())
+                .text_base()
+                .line_height(rems(1.5)),
+        ),
+    )
 }
 
 fn field_block(
@@ -7423,7 +7784,7 @@ impl Render for Tenca {
         } else {
             match route {
                 Route::Welcome => unreachable!(),
-                Route::Meetings => self.meetings_view(cx).into_any_element(),
+                Route::Meetings => self.meetings_view(window, cx).into_any_element(),
                 Route::Meeting(path) => self.meeting_view(&path, window, cx).into_any_element(),
                 Route::Settings => self.settings_view(window, cx).into_any_element(),
             }
