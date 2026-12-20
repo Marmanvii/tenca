@@ -2555,10 +2555,13 @@ impl Tenca {
     }
 
     fn undo_delete_note(&mut self, cx: &mut Context<Self>) {
-        let Some(undo) = self.undo_note.take() else {
+        let Some(undo) = self.undo_note.as_ref() else {
             return;
         };
-        if let Err(err) = meeting::insert_note(&undo.path, undo.index, undo.note) {
+        let path = undo.path.clone();
+        let index = undo.index;
+        let note = undo.note.clone();
+        if let Err(err) = meeting::insert_note(&path, index, note) {
             self.notice = Some(Notice::error(
                 format!("Could not restore the note: {err:#}"),
                 None,
@@ -2566,15 +2569,23 @@ impl Tenca {
             cx.notify();
             return;
         }
-        self.reload_meeting(&undo.path, cx);
+        if let Some(editing) = self.editing_note.as_mut() {
+            if index <= *editing {
+                *editing += 1;
+            }
+        }
+        self.undo_note = None;
+        self.reload_meeting(&path, cx);
     }
 
     fn undo_summary_replace(&mut self, cx: &mut Context<Self>) {
-        let Some(undo) = self.undo_summary.take() else {
+        let Some(undo) = self.undo_summary.as_ref() else {
             return;
         };
-        let model = undo.model.unwrap_or_default();
-        if let Err(err) = meeting::write_summary(&undo.path, &undo.markdown, &model) {
+        let path = undo.path.clone();
+        let markdown = undo.markdown.clone();
+        let model = undo.model.clone().unwrap_or_default();
+        if let Err(err) = meeting::write_summary(&path, &markdown, &model) {
             self.notice = Some(Notice::error(
                 format!("Could not restore the summary: {err:#}"),
                 None,
@@ -2582,8 +2593,9 @@ impl Tenca {
             cx.notify();
             return;
         }
+        self.undo_summary = None;
         self.summary_error = None;
-        self.reload_meeting(&undo.path, cx);
+        self.reload_meeting(&path, cx);
     }
 
     fn jump_to_note_time(&mut self, at: f64, cx: &mut Context<Self>) {
@@ -2728,7 +2740,6 @@ impl Tenca {
             .clone()
             .filter(|summary| !summary.markdown.trim().is_empty());
         self.summary_error = None;
-        self.undo_summary = None;
         self.summary_target = Some(path.clone());
         cx.notify();
         let active_path = path.clone();
@@ -2756,13 +2767,11 @@ impl Tenca {
                                     }
                                 }
                             }
-                            if let Some(previous) = previous.clone() {
-                                this.undo_summary = Some(UndoSummary {
-                                    path: active_path.clone(),
-                                    markdown: previous.markdown,
-                                    model: previous.model,
-                                });
-                            }
+                            this.undo_summary = previous.clone().map(|previous| UndoSummary {
+                                path: active_path.clone(),
+                                markdown: previous.markdown,
+                                model: previous.model,
+                            });
                             this.refresh_sessions(cx);
                         }
                         Err(err) => {
