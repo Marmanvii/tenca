@@ -322,6 +322,13 @@ pub fn remove_note(path: &Path, index: usize) -> Result<()> {
     write_notes(path, &notes)
 }
 
+/// Put a note back at `index`; restores a removed note for undo.
+pub fn insert_note(path: &Path, index: usize, note: Note) -> Result<()> {
+    let mut notes = read(path)?.notes;
+    notes.insert(index.min(notes.len()), note);
+    write_notes(path, &notes)
+}
+
 
 /// Write the Summary section and record which model produced it.
 pub fn write_summary(path: &Path, markdown: &str, model: &str) -> Result<()> {
@@ -350,11 +357,13 @@ pub fn write_summary(path: &Path, markdown: &str, model: &str) -> Result<()> {
     }
 
     if let Some(start) = lines.iter().position(|line| line.trim() == "## Summary") {
+        // Summaries have their own ## subheadings (Overview, Decisions, ...),
+        // so only the fixed meeting sections end the Summary section.
         let end = lines
             .iter()
             .enumerate()
             .skip(start + 1)
-            .find(|(_, line)| line.trim_start().starts_with("## "))
+            .find(|(_, line)| matches!(line.trim(), "## Notes" | "## Transcript"))
             .map(|(index, _)| index)
             .unwrap_or(lines.len());
         let mut replacement = vec![String::new()];
@@ -602,6 +611,92 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert_eq!(text.matches("summary_model:").count(), 1);
         assert_eq!(text.matches("## Summary").count(), 1);
+    }
+
+    #[test]
+    fn summary_rewrite_replaces_all_of_its_subheadings() {
+        let dir = std::env::temp_dir().join("tenca-summary-headings-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("meeting.md");
+        std::fs::write(
+            &path,
+            "---\ntitle: Budget\nstarted: 2026-12-10 15:50\n---\n\n\
+             ## Notes\n- `00:30` note\n\n## Transcript\n**You** `00:01` · hi\n",
+        )
+        .unwrap();
+
+        write_summary(
+            &path,
+            "## Overview\nOld overview\n\n## Decisions\n- Old decision\n",
+            "m1",
+        )
+        .unwrap();
+        write_summary(
+            &path,
+            "## Overview\nNew overview\n\n## Follow-ups\n- [ ] New task\n",
+            "m2",
+        )
+        .unwrap();
+        let meeting = read(&path).unwrap();
+        let summary = meeting.summary.unwrap();
+        assert!(summary.markdown.contains("New overview"));
+        assert!(summary.markdown.contains("New task"));
+        assert!(!summary.markdown.contains("Old overview"));
+        assert!(!summary.markdown.contains("Old decision"));
+        assert_eq!(meeting.notes.len(), 1);
+        assert_eq!(meeting.lines.len(), 1);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text.matches("## Summary").count(), 1);
+        assert_eq!(text.matches("## Overview").count(), 1);
+    }
+
+    #[test]
+    fn summary_rewrite_before_another_section_leaves_it_intact() {
+        let dir = std::env::temp_dir().join("tenca-summary-reordered-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("meeting.md");
+        std::fs::write(
+            &path,
+            "---\ntitle: Reordered\n---\n\n## Summary\n## Overview\nOld.\n\n\
+             ## Transcript\n**You** `01:00` · hi\n\n## Notes\n- `00:10` note\n",
+        )
+        .unwrap();
+        write_summary(&path, "## Overview\nNew.", "m").unwrap();
+        let meeting = read(&path).unwrap();
+        let summary = meeting.summary.unwrap();
+        assert!(summary.markdown.contains("New."));
+        assert!(!summary.markdown.contains("Old."));
+        assert_eq!(meeting.lines.len(), 1);
+        assert_eq!(meeting.notes.len(), 1);
+    }
+
+    #[test]
+    fn insert_note_restores_a_removed_note_at_its_index() {
+        let dir = std::env::temp_dir().join("tenca-insert-note-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("note.md");
+        std::fs::write(
+            &path,
+            "---\ntitle: Notes test\nstarted: 2026-12-10 15:50\n---\n\n## Notes\n\n## Transcript\n**You** `00:01` · hi\n",
+        )
+        .unwrap();
+
+        add_note(&path, 10.0, "first").unwrap();
+        add_note(&path, 20.0, "second").unwrap();
+        let removed = read(&path).unwrap().notes[0].clone();
+        remove_note(&path, 0).unwrap();
+        insert_note(&path, 0, removed.clone()).unwrap();
+        let meeting = read(&path).unwrap();
+        assert_eq!(meeting.notes.len(), 2);
+        assert_eq!(meeting.notes[0], removed);
+        assert_eq!(meeting.notes[1].text, "second");
+
+        // An index past the end appends instead of panicking.
+        insert_note(&path, 99, Note { at: 30.0, text: "third".to_string() }).unwrap();
+        assert_eq!(read(&path).unwrap().notes.last().unwrap().text, "third");
     }
 
 }

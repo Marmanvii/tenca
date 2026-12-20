@@ -7,6 +7,7 @@ use std::time::Duration;
 
 const SYSTEM: &str = "You summarize meeting transcripts and notes. Reply with markdown only. \
 Use short sections such as Overview, Decisions and Follow-ups when they fit the content. \
+Write action items as Markdown task list items (`- [ ]`), with an owner or due date when the meeting states one. \
 Always include the user's notes in the summary, even when they add details the transcript does not mention. \
 Use only facts present in the meeting, do not invent details, keep the language of the meeting, \
 and do not use em dashes.";
@@ -51,15 +52,28 @@ pub fn model_label(model: &str) -> String {
     label
 }
 
+/// Label for the summary footer, keeping the stored value when the id has no
+/// readable tail (for example `openai/`).
+pub fn model_display(model: &str) -> String {
+    let label = model_label(model);
+    if label.is_empty() {
+        model.trim().to_string()
+    } else {
+        label
+    }
+}
+
 fn model_words(base: &str) -> Vec<String> {
     let mut words = Vec::new();
     for part in base.split(['-', '_']) {
         if part.is_empty() {
             continue;
         }
+        // Keep a one-letter prefix with its digits (`r1` stays `R1`); split
+        // longer names like `llama3.2` into `Llama 3.2`.
         let split = part
             .find(|ch: char| ch.is_ascii_digit())
-            .filter(|index| *index > 0)
+            .filter(|index| *index > 1)
             .unwrap_or(part.len());
         if split < part.len() {
             words.push(title_word(&part[..split]));
@@ -364,6 +378,18 @@ mod tests {
             model_label("meta-llama/llama-3.1-70b-instruct"),
             "Llama 3.1 70B Instruct"
         );
+        assert_eq!(model_label("deepseek/deepseek-r1"), "DeepSeek R1");
+        assert_eq!(
+            model_label("qwen/qwen2.5-72b-instruct"),
+            "Qwen 2.5 72B Instruct"
+        );
+    }
+
+    #[test]
+    fn model_display_keeps_unreadable_ids() {
+        assert_eq!(model_display("openai/"), "openai/");
+        assert_eq!(model_display("openai/gpt-4o-mini"), "GPT-4o mini");
+        assert_eq!(model_display("  "), "");
     }
 
     #[test]
