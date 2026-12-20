@@ -1,6 +1,7 @@
 //! Plays saved meeting audio through the default output device.
 
-use anyhow::{anyhow, Context, Result};
+use crate::errors;
+use anyhow::{anyhow, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SizedSample};
 use std::path::{Path, PathBuf};
@@ -84,7 +85,7 @@ impl Playback {
             Err(_) => {
                 stop.store(true, Ordering::SeqCst);
                 let _ = thread.join();
-                Err(anyhow!("timed out opening the audio output"))
+                Err(anyhow!("The audio output device didn't respond. Check your sound output and try again."))
             }
         }
     }
@@ -139,17 +140,27 @@ struct Clip {
 }
 
 fn read_clip(path: &Path) -> Result<Clip> {
-    let mut reader = hound::WavReader::open(path)
-        .with_context(|| format!("could not open {}", path.display()))?;
+    let mut reader = hound::WavReader::open(path).map_err(|err| match err {
+        hound::Error::IoError(io) => anyhow!(
+            "Couldn't open the recording: {}.",
+            errors::io_problem(&io)
+        ),
+        other => anyhow!("Couldn't read the recording: {other}."),
+    })?;
     let spec = reader.spec();
     if spec.sample_format != hound::SampleFormat::Int || spec.bits_per_sample != 16 {
-        return Err(anyhow!("audio file is not 16-bit PCM"));
+        return Err(anyhow!("The recording isn't a 16-bit WAV file Tenca can play."));
     }
     let channels = spec.channels.max(1) as usize;
     let raw: Vec<i16> = reader
         .samples::<i16>()
         .collect::<std::result::Result<Vec<_>, _>>()
-        .context("could not read audio samples")?;
+        .map_err(|err| match err {
+            hound::Error::IoError(io) => {
+                anyhow!("Couldn't read the recording: {}.", errors::io_problem(&io))
+            }
+            other => anyhow!("The recording is damaged or incomplete: {other}."),
+        })?;
     let samples = if channels == 1 {
         raw
     } else {
@@ -162,7 +173,7 @@ fn read_clip(path: &Path) -> Result<Clip> {
     };
     let rate = spec.sample_rate;
     if rate == 0 || samples.is_empty() {
-        return Err(anyhow!("audio file has no samples"));
+        return Err(anyhow!("The recording is empty."));
     }
     let duration = samples.len() as f64 / rate as f64;
     Ok(Clip {
@@ -198,10 +209,10 @@ fn run_output(
     let host = cpal::default_host();
     let device = host
         .default_output_device()
-        .ok_or_else(|| anyhow!("no output device"))?;
+        .ok_or_else(|| anyhow!("No audio output device is available."))?;
     let supported = device
         .default_output_config()
-        .context("output config")?;
+        .map_err(|_| anyhow!("The audio output device didn't offer a playback format Tenca can use."))?;
     let format = supported.sample_format();
     let config: cpal::StreamConfig = supported.into();
 
@@ -278,9 +289,15 @@ fn run_output(
             seek.clone(),
             initial,
         )?,
-        other => return Err(anyhow!("unsupported output sample format {other:?}")),
+        other => {
+            return Err(anyhow!(
+                "The audio output device uses an unsupported sample format ({other:?})."
+            ));
+        }
     };
-    stream.play().context("could not start output stream")?;
+    stream
+        .play()
+        .map_err(|_| anyhow!("The audio output device couldn't start playback."))?;
     let _ = ready_tx.send(Ok(()));
     while !stop.load(Ordering::SeqCst) && !finished.load(Ordering::SeqCst) {
         thread::sleep(Duration::from_millis(30));
@@ -338,7 +355,7 @@ where
             err_fn,
             None,
         )
-        .context("could not build output stream")?;
+        .map_err(|_| anyhow!("Tenca couldn't open the audio output device."))?;
     Ok(stream)
 }
 

@@ -5,6 +5,7 @@
 //! apps. If a bridge is already answering on the configured port, Tenca uses
 //! it without taking ownership; otherwise it starts one and stops it on exit.
 
+use crate::errors;
 use anyhow::{anyhow, Context, Result};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
@@ -139,10 +140,10 @@ fn unpack_archive(url: &str, dest: &Path, name: &str) -> Result<()> {
     let response = download_agent()
         .get(url)
         .call()
-        .with_context(|| format!("could not download {url}"))?;
+        .map_err(|_| anyhow!("Couldn't download llama.cpp from {url}. Check your internet connection."))?;
     let mut reader = response.into_body().into_reader();
-    let mut file = File::create(&archive).context("could not save the llama.cpp archive")?;
-    std::io::copy(&mut reader, &mut file).context("could not save the llama.cpp archive")?;
+    let mut file = File::create(&archive).context("Couldn't save the llama.cpp archive.")?;
+    std::io::copy(&mut reader, &mut file).context("Couldn't save the llama.cpp archive.")?;
     drop(file);
     let script = format!(
         "Expand-Archive -Force -Path '{}' -DestinationPath '{}'",
@@ -153,9 +154,9 @@ fn unpack_archive(url: &str, dest: &Path, name: &str) -> Result<()> {
     command.args(["-NoProfile", "-Command", &script]);
     let status = no_window(&mut command)
         .status()
-        .context("could not unpack llama.cpp")?;
+        .context("Couldn't unpack llama.cpp.")?;
     let _ = std::fs::remove_file(&archive);
-    anyhow::ensure!(status.success(), "could not unpack llama.cpp");
+    anyhow::ensure!(status.success(), "Couldn't unpack llama.cpp.");
     Ok(())
 }
 
@@ -171,7 +172,7 @@ fn spawn_llama(
         .create(true)
         .append(true)
         .open(llama_log())
-        .context("could not open the llama.cpp log")?;
+        .context("Couldn't open the llama.cpp log.")?;
     let mut command = Command::new(server);
     command.arg("-m").arg(main);
     if let Some(mmproj) = mmproj {
@@ -189,7 +190,7 @@ fn spawn_llama(
         .stderr(Stdio::from(log));
     no_window(&mut command)
         .spawn()
-        .context("could not start llama-server")
+        .context("Couldn't start llama-server.")
 }
 
 /// Downloads and unpacks llama-server for one variant when it is not there yet.
@@ -199,7 +200,7 @@ fn ensure_llama_server(variant: LlamaVariant) -> Result<PathBuf> {
     if server.is_file() {
         return Ok(server);
     }
-    std::fs::create_dir_all(&dir).context("could not create the llama.cpp folder")?;
+    std::fs::create_dir_all(&dir).context("Couldn't create the llama.cpp folder.")?;
     let base = format!(
         "https://github.com/ggml-org/llama.cpp/releases/download/{build}/",
         build = LLAMA_BUILD
@@ -215,14 +216,14 @@ fn ensure_llama_server(variant: LlamaVariant) -> Result<PathBuf> {
     }
     anyhow::ensure!(
         server.is_file(),
-        "llama-server.exe is missing from the llama.cpp archive"
+        "The llama.cpp archive doesn't contain llama-server.exe."
     );
     Ok(server)
 }
 
 fn download_llama_files(engine: &Engine, model: &str, files: &[String]) -> Result<()> {
     let dir = llama_model_dir(model);
-    std::fs::create_dir_all(&dir).context("could not create the model folder")?;
+    std::fs::create_dir_all(&dir).context("Couldn't create the model folder.")?;
     for file in files {
         let dest = dir.join(file);
         if dest.metadata().map(|meta| meta.len() > 1_000_000).unwrap_or(false) {
@@ -232,7 +233,7 @@ fn download_llama_files(engine: &Engine, model: &str, files: &[String]) -> Resul
         let response = download_agent()
             .get(&url)
             .call()
-            .with_context(|| format!("could not download {file}"))?;
+            .map_err(|_| anyhow!("Couldn't download {file}. Check your internet connection."))?;
         let total = response
             .headers()
             .get("content-length")
@@ -241,7 +242,7 @@ fn download_llama_files(engine: &Engine, model: &str, files: &[String]) -> Resul
             .unwrap_or(0);
         let mut reader = response.into_body().into_reader();
         let partial = dest.with_extension("part");
-        let mut out = File::create(&partial).context("could not write the model file")?;
+        let mut out = File::create(&partial).context("Couldn't write the model file.")?;
         let mut buffer = vec![0u8; 64 * 1024];
         let mut downloaded = 0u64;
         loop {
@@ -711,7 +712,7 @@ impl Engine {
     pub fn apply_model(&self, base: &str, model: &str) -> Result<()> {
         let model = config::normalize_model(model);
         if model.is_empty() {
-            return self.fail("Model is required.".to_string());
+            return self.fail("Choose a model or type a model ID first.".to_string());
         }
         let current = self.shared_config();
         if !self.is_managed_with(&current, base) {
@@ -732,7 +733,7 @@ impl Engine {
         }
         config
             .save()
-            .context("could not save STT Bridge config")?;
+            .map_err(|err| anyhow!("Couldn't save the STT Bridge settings: {err}."))?;
         let port = config.port;
         if let Ok(mut shared) = self.inner.lock() {
             shared.config = Some(config.clone());
@@ -782,7 +783,7 @@ impl Engine {
                 let shared = self
                     .inner
                     .lock()
-                    .map_err(|_| anyhow!("engine state unavailable"))?;
+                    .map_err(|_| anyhow!("The local engine is busy. Wait a moment and try again."))?;
                 if shared.downloads.contains_key(&model) {
                     return Err(anyhow!("{model} is already downloading"));
                 }
@@ -807,14 +808,14 @@ impl Engine {
                     shared.downloads.remove(&worker_model);
                     shared
                         .download_results
-                        .insert(worker_model, result.map_err(|err| format!("{err:#}")));
+                        .insert(worker_model, result.map_err(|err| format!("{err}")));
                 }
             });
             return Ok(());
         }
         if stt_bridge::uninstall::model_dir(&model).is_none() {
             return Err(anyhow!(
-                "{model:?} is not a Hugging Face repo id that can be downloaded"
+                "{model:?} isn't a Hugging Face model ID Tenca can download. Use a repo ID like org/model."
             ));
         }
         if model_is_cached(&model) {
@@ -824,13 +825,13 @@ impl Engine {
             let shared = self
                 .inner
                 .lock()
-                .map_err(|_| anyhow!("engine state unavailable"))?;
+                .map_err(|_| anyhow!("The local engine is busy. Wait a moment and try again."))?;
             if shared.downloads.contains_key(&model) {
                 return Err(anyhow!("{model} is already downloading"));
             }
         }
         let script = stt_bridge::supervisor::downloader_script()
-            .context("could not write the model downloader")?;
+            .map_err(|_| anyhow!("Tenca couldn't prepare the model downloader. Check that the STT Bridge folder is writable."))?;
         let dir = config::data_dir();
         let progress_path = dir.join(format!(
             "download-progress-row-{:016x}.json",
@@ -868,7 +869,7 @@ impl Engine {
                 shared.downloads.remove(&worker_model);
                 shared
                     .download_results
-                    .insert(worker_model, result.map_err(|err| format!("{err:#}")));
+                    .insert(worker_model, result.map_err(|err| format!("{err}")));
             }
         });
         Ok(())
@@ -883,7 +884,7 @@ impl Engine {
                 let shared = self
                     .inner
                     .lock()
-                    .map_err(|_| anyhow!("engine state unavailable"))?;
+                    .map_err(|_| anyhow!("The local engine is busy. Wait a moment and try again."))?;
                 if shared.downloads.contains_key(&model) {
                     return Err(anyhow!(
                         "Wait for the download to finish before deleting {model}."
@@ -907,8 +908,13 @@ impl Engine {
                 }
             }
             if dir.exists() {
-                std::fs::remove_dir_all(&dir)
-                    .with_context(|| format!("could not delete {}", dir.display()))?;
+                std::fs::remove_dir_all(&dir).map_err(|err| {
+                    anyhow!(
+                        "Couldn't delete the cached model at {}: {}.",
+                        dir.display(),
+                        errors::io_problem(&err)
+                    )
+                })?;
             }
             let data = config::data_dir();
             remove_line(&data.join("models-ready.txt"), &model);
@@ -917,14 +923,14 @@ impl Engine {
         }
         if stt_bridge::uninstall::model_dir(&model).is_none() {
             return Err(anyhow!(
-                "{model:?} is not a cached Hugging Face repo id"
+                "{model:?} isn't in Tenca's Hugging Face cache."
             ));
         }
         {
             let shared = self
                 .inner
                 .lock()
-                .map_err(|_| anyhow!("engine state unavailable"))?;
+                .map_err(|_| anyhow!("The local engine is busy. Wait a moment and try again."))?;
             if shared.downloads.contains_key(&model) {
                 return Err(anyhow!(
                     "Wait for the download to finish before deleting {model}."
@@ -955,8 +961,13 @@ impl Engine {
         let mut freed = 0u64;
         for entry in &cached {
             freed += entry.size;
-            std::fs::remove_dir_all(&entry.dir)
-                .with_context(|| format!("could not delete {}", entry.dir.display()))?;
+            std::fs::remove_dir_all(&entry.dir).map_err(|err| {
+                anyhow!(
+                    "Couldn't delete the cached model at {}: {}.",
+                    entry.dir.display(),
+                    errors::io_problem(&err)
+                )
+            })?;
             for blob in &entry.exclusive_blobs {
                 let _ = std::fs::remove_file(blob);
             }
@@ -986,7 +997,7 @@ impl Engine {
 
     fn acquire_lock(&self) -> Result<()> {
         let dir = config::data_dir();
-        std::fs::create_dir_all(&dir).context("could not create the STT Bridge data directory")?;
+        std::fs::create_dir_all(&dir).context("Couldn't create the STT Bridge data folder.")?;
         let path = dir.join("engine.lock");
         let file = OpenOptions::new()
             .create(true)
@@ -994,8 +1005,13 @@ impl Engine {
             .read(true)
             .write(true)
             .open(&path)
-            .with_context(|| format!("could not open {}", path.display()))?;
-        if file.try_lock().is_err() {
+            .map_err(|err| {
+                anyhow!(
+                    "Couldn't open the engine lock file at {}: {}.",
+                    path.display(),
+                    errors::io_problem(&err)
+                )
+            })?;        if file.try_lock().is_err() {
             // Another process is starting or owning the engine. Give it a
             // moment to answer, then use it if it comes up.
             let deadline = Instant::now() + Duration::from_secs(15);
@@ -1030,7 +1046,7 @@ impl Engine {
     fn start_llama(&self, config: EngineConfig) -> Result<()> {
         let model = config.model.clone();
         let files = llama_files(&model)
-            .ok_or_else(|| anyhow!("{model} has no llama.cpp files in the registry"))?;
+            .ok_or_else(|| anyhow!("{model} doesn't have downloadable llama.cpp files in the registry."))?;
         let dir = llama_model_dir(&model);
         let main = dir.join(&files[0]);
         anyhow::ensure!(
@@ -1160,7 +1176,7 @@ impl Engine {
             });
             if let Some(status) = &owned_status {
                 if let Some(error) = &status.error {
-                    let message = format!("Could not start the local engine: {error}");
+                    let message = format!("Couldn't start the local engine: {error}");
                     return self.fail_owned(message);
                 }
             }
@@ -1172,7 +1188,7 @@ impl Engine {
             });
             if let Some(status) = llama_exit {
                 let message = format!(
-                    "llama.cpp exited ({status}). See {}.",
+                    "llama.cpp exited ({status}). See the log at {}.",
                     llama_log().display()
                 );
                 return self.fail_owned(message);
@@ -1195,7 +1211,7 @@ impl Engine {
                     config::data_dir().join("bridge.log")
                 };
                 let message =
-                    format!("Timed out waiting for the local engine. See {}.", log.display());
+                    format!("The local engine didn't start in time. See the log at {}.", log.display());
                 return self.fail_owned(message);
             }
             std::thread::sleep(Duration::from_millis(200));
@@ -1240,7 +1256,7 @@ impl Engine {
                     shared.custom_phase = None;
                 }
                 let message = format!(
-                    "The local engine is running, but the speech model could not be loaded: {err:#}"
+                    "The local engine is running, but the speech model couldn't be loaded: {err}"
                 );
                 if self.owns_engine() {
                     self.fail_owned(message)
@@ -1326,12 +1342,12 @@ fn prime_model(base: &str) -> Result<()> {
 /// create the venv and install those packages here; the engine setup later
 /// adds the rest of its dependencies to the same venv.
 fn ensure_download_python(dir: &Path) -> Result<PathBuf> {
-    std::fs::create_dir_all(dir).context("could not create the STT Bridge data directory")?;
+    std::fs::create_dir_all(dir).context("Couldn't create the STT Bridge data folder.")?;
     let python = stt_bridge::supervisor::venv_python();
     let venv = dir.join("venv");
     if venv.exists() && !interpreter_works(&python) {
         std::fs::remove_dir_all(&venv)
-            .context("could not replace the unusable local engine environment")?;
+            .context("Couldn't replace the local engine environment.")?;
     }
     if python.exists() && download_deps_ready(&python) {
         return Ok(python);
@@ -1350,7 +1366,7 @@ fn ensure_download_python(dir: &Path) -> Result<PathBuf> {
                         Err(err) => uv_error = Some(err),
                     }
                 }
-                None => uv_error = Some(anyhow!("could not find Python 3.11 with uv")),
+                None => uv_error = Some(anyhow!("Couldn't find Python 3.11 with uv.")),
             }
         }
         if !python.exists() {
@@ -1358,12 +1374,12 @@ fn ensure_download_python(dir: &Path) -> Result<PathBuf> {
                 let mut command = Command::new(&python3);
                 command.args(&prefix).args(["-m", "venv", "--clear"]).arg(&venv);
                 run_setup_command(command, "python -m venv")
-                    .context("could not create the local engine environment")?;
+                    .context("Couldn't create the local engine environment.")?;
             } else {
                 return match uv_error {
-                    Some(err) => Err(err.context("could not create the local engine environment")),
+                    Some(err) => Err(err.context("Couldn't create the local engine environment.")),
                     None => Err(anyhow!(
-                        "uv or python3 is required to set up the local engine environment"
+                        "Install uv or Python 3 to set up the local engine environment."
                     )),
                 };
             }
@@ -1371,7 +1387,7 @@ fn ensure_download_python(dir: &Path) -> Result<PathBuf> {
     }
     if !python.exists() {
         return Err(anyhow!(
-            "the local engine environment has no Python at {}",
+            "The local engine environment has no Python at {}.",
             python.display()
         ));
     }
@@ -1392,12 +1408,12 @@ fn ensure_download_python(dir: &Path) -> Result<PathBuf> {
             command
                 .args(["-m", "pip", "install", "--quiet", "huggingface_hub", "tqdm"]);
             run_setup_command(command, "pip install")
-                .context("could not install the model downloader packages")?;
+                .context("Couldn't install the model downloader packages.")?;
         }
     }
     if !download_deps_ready(&python) {
         return Err(anyhow!(
-            "the local engine environment is missing huggingface_hub or tqdm"
+            "The local engine environment is missing huggingface_hub or tqdm."
         ));
     }
     Ok(python)
@@ -1540,7 +1556,7 @@ fn run_setup_command(mut command: Command, what: &str) -> Result<()> {
     command.stdin(Stdio::null());
     let output = command
         .output()
-        .with_context(|| format!("could not start {what}"))?;
+        .with_context(|| format!("Couldn't start {what}."))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let detail: String = stderr
@@ -1551,7 +1567,7 @@ fn run_setup_command(mut command: Command, what: &str) -> Result<()> {
             .chars()
             .take(300)
             .collect();
-        return Err(anyhow!("{what} failed: {detail}"));
+        return Err(anyhow!("Local engine setup failed while running {what}: {detail}"));
     }
     Ok(())
 }
@@ -1572,7 +1588,7 @@ fn run_row_download(
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .context("could not start the model downloader")?;
+        .context("Tenca couldn't start the model downloader.")?;
     loop {
         if let Ok(text) = std::fs::read_to_string(progress_path) {
             if let Ok(download) =
@@ -1591,9 +1607,12 @@ fn run_row_download(
             }
         }
         match child.try_wait()? {
+            Some(status) if status.success() => return Ok(()),
             Some(status) => {
-                anyhow::ensure!(status.success(), "download failed with {status}");
-                return Ok(());
+                eprintln!("download: {model} exited with {status}");
+                return Err(anyhow!(
+                    "The download stopped before finishing. Check your internet connection and try again."
+                ));
             }
             None => std::thread::sleep(Duration::from_millis(150)),
         }

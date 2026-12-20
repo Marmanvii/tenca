@@ -1,6 +1,7 @@
 //! One markdown file per listening session, flushed as lines arrive.
 
-use anyhow::Result;
+use crate::errors;
+use anyhow::{anyhow, Result};
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -61,7 +62,8 @@ pub fn title_of(path: &Path) -> String {
 }
 
 pub fn set_title(path: &Path, title: &str) -> Result<()> {
-    let text = std::fs::read_to_string(path)?;
+    let text = std::fs::read_to_string(path)
+        .map_err(|err| anyhow!("Couldn't read the meeting file: {}.", errors::io_problem(&err)))?;
     let mut out = String::with_capacity(text.len());
     let mut replaced = false;
     for line in text.lines() {
@@ -74,7 +76,8 @@ pub fn set_title(path: &Path, title: &str) -> Result<()> {
         }
         out.push('\n');
     }
-    std::fs::write(path, out)?;
+    std::fs::write(path, out)
+        .map_err(|err| anyhow!("Couldn't save the title: {}.", errors::io_problem(&err)))?;
     Ok(())
 }
 
@@ -129,7 +132,13 @@ impl Session {
     }
 
     pub fn create_in(dir: PathBuf) -> Result<Self> {
-        std::fs::create_dir_all(&dir)?;
+        std::fs::create_dir_all(&dir).map_err(|err| {
+            anyhow!(
+                "Couldn't create the meeting folder at {}: {}.",
+                dir.display(),
+                errors::io_problem(&err)
+            )
+        })?;
         let started = OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc());
         let stem = format!(
             "{:04}-{:02}-{:02}-{:02}{:02}{:02}",
@@ -146,7 +155,13 @@ impl Session {
             path = dir.join(format!("{stem}-{attempt}.md"));
             attempt += 1;
         }
-        let mut file = File::create(&path)?;
+        let mut file = File::create(&path).map_err(|err| {
+            anyhow!(
+                "Couldn't create the meeting file at {}: {}.",
+                path.display(),
+                errors::io_problem(&err)
+            )
+        })?;
         writeln!(
             file,
             "---\ntitle: Meeting {:02}:{:02}\nstarted: {:04}-{:02}-{:02} {:02}:{:02}\n---\n\n## Notes\n\n## Transcript",
@@ -157,7 +172,14 @@ impl Session {
             started.day(),
             started.hour(),
             started.minute()
-        )?;
+        )
+        .map_err(|err| {
+            anyhow!(
+                "Couldn't write the meeting file at {}: {}.",
+                path.display(),
+                errors::io_problem(&err)
+            )
+        })?;
         Ok(Self { path, started })
     }
 
@@ -183,15 +205,37 @@ impl Session {
         let wall = self.started + time::Duration::milliseconds((at * 1000.0) as i64);
         // Open per line: adding a note rewrites the file, so a long-lived handle
         // would keep writing at its old offset.
-        let mut file = OpenOptions::new().append(true).open(&self.path)?;
+        let mut file = OpenOptions::new()
+            .append(true)
+            .open(&self.path)
+            .map_err(|err| {
+                anyhow!(
+                    "Couldn't write the transcript to {}: {}.",
+                    self.path.display(),
+                    errors::io_problem(&err)
+                )
+            })?;
         writeln!(
             file,
             "**{who}** `{}` · {:02}:{:02} · {text}",
             clock(at),
             wall.hour(),
             wall.minute()
-        )?;
-        file.flush()?;
+        )
+        .map_err(|err| {
+            anyhow!(
+                "Couldn't write the transcript to {}: {}.",
+                self.path.display(),
+                errors::io_problem(&err)
+            )
+        })?;
+        file.flush().map_err(|err| {
+            anyhow!(
+                "Couldn't save the transcript to {}: {}.",
+                self.path.display(),
+                errors::io_problem(&err)
+            )
+        })?;
         Ok(())
     }
 }

@@ -1,8 +1,9 @@
 //! Remote transcription adapters: OpenAI compatible, OpenAI and Deepgram.
 
 use crate::bridge::{Piece, Transcript};
+use crate::errors;
 use crate::config::{RemoteConfig, RemoteProvider};
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, Result};
 use std::time::Duration;
 
 const MULTIPART_BOUNDARY: &str = "----tenca-boundary";
@@ -20,6 +21,14 @@ pub fn validate(base: &str, remote: &RemoteConfig) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+fn service_name(provider: RemoteProvider) -> &'static str {
+    match provider {
+        RemoteProvider::OpenAiCompatible => "The transcription server",
+        RemoteProvider::OpenAi => "OpenAI",
+        RemoteProvider::Deepgram => "Deepgram",
+    }
 }
 
 fn agent(timeout: Duration) -> ureq::Agent {
@@ -120,15 +129,17 @@ pub fn check(base: &str, remote: &RemoteConfig) -> Result<()> {
     if let Some(auth) = auth_header(provider, &remote.api_key) {
         request = request.header("Authorization", &auth);
     }
-    let mut response = request
-        .call()
-        .with_context(|| format!("{} did not answer", provider.label()))?;
+    let service = service_name(provider);
+    let mut response = request.call().map_err(|_| {
+        anyhow!(
+            "{service} didn't answer. Check the endpoint URL and your internet connection."
+        )
+    })?;
     let (status, text) = response_text(&mut response);
     if !(200..300).contains(&status) {
         return Err(anyhow!(
-            "{} returned HTTP {status}: {}",
-            provider.label(),
-            error_detail(&text)
+            "{}",
+            errors::http_status_message(service, status, &error_detail(&text))
         ));
     }
     Ok(())
@@ -148,6 +159,7 @@ pub fn transcribe_rich(
 ) -> Result<Transcript> {
     validate(base, remote)?;
     let provider = remote.provider;
+    let service = service_name(provider);
     let url = endpoint(base, provider);
     let model = remote.model_name();
     let language = remote.language_code();
@@ -168,17 +180,19 @@ pub fn transcribe_rich(
             if let Some(auth) = auth_header(provider, &remote.api_key) {
                 request = request.header("Authorization", &auth);
             }
-            let mut response = request.send(&body).context("remote transcription failed")?;
+            let mut response = request.send(&body).map_err(|_| {
+                anyhow!("{service} didn't answer. Check your internet connection and try again.")
+            })?;
             let (status, text) = response_text(&mut response);
             if !(200..300).contains(&status) {
                 return Err(anyhow!(
-                    "{} returned HTTP {status}: {}",
-                    provider.label(),
-                    error_detail(&text)
+                    "{}",
+                    errors::http_status_message(service, status, &error_detail(&text))
                 ));
             }
-            let json: serde_json::Value =
-                serde_json::from_str(&text).context("transcription response is not JSON")?;
+            let json: serde_json::Value = serde_json::from_str(&text).map_err(|_| {
+                anyhow!("{service} returned a response Tenca couldn't read.")
+            })?;
             Ok(parse_openai_transcript(&json))
         }
         RemoteProvider::Deepgram => {
@@ -196,16 +210,19 @@ pub fn transcribe_rich(
             if let Some(auth) = auth_header(provider, &remote.api_key) {
                 request = request.header("Authorization", &auth);
             }
-            let mut response = request.send(wav).context("remote transcription failed")?;
+            let mut response = request.send(wav).map_err(|_| {
+                anyhow!("{service} didn't answer. Check your internet connection and try again.")
+            })?;
             let (status, text) = response_text(&mut response);
             if !(200..300).contains(&status) {
                 return Err(anyhow!(
-                    "Deepgram returned HTTP {status}: {}",
-                    error_detail(&text)
+                    "{}",
+                    errors::http_status_message(service, status, &error_detail(&text))
                 ));
             }
-            let json: serde_json::Value =
-                serde_json::from_str(&text).context("transcription response is not JSON")?;
+            let json: serde_json::Value = serde_json::from_str(&text).map_err(|_| {
+                anyhow!("{service} returned a response Tenca couldn't read.")
+            })?;
             parse_deepgram_transcript(&json, diarize)
         }
     }
@@ -252,7 +269,7 @@ fn parse_deepgram_transcript(json: &serde_json::Value, diarize: bool) -> Result<
     let alternative = &json["results"]["channels"][0]["alternatives"][0];
     let text = alternative["transcript"]
         .as_str()
-        .ok_or_else(|| anyhow!("Deepgram response has no transcript"))?
+        .ok_or_else(|| anyhow!("Deepgram returned a response without a transcript."))?
         .trim()
         .to_string();
     let mut pieces = Vec::new();

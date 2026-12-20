@@ -159,7 +159,7 @@ fn create_tap() -> Result<(AudioObjectID, String)> {
     let status = unsafe { AudioHardwareCreateProcessTap(Some(&description), &mut tap_id) };
     if status != 0 {
         return Err(anyhow!(
-            "AudioHardwareCreateProcessTap failed with OSStatus {status}"
+            "System audio is blocked: macOS couldn't create the audio tap (OSStatus {status}). Check System Audio Recording permission."
         ));
     }
     let tap = AudioObject::<Tap>::from(tap_id);
@@ -169,7 +169,7 @@ fn create_tap() -> Result<(AudioObjectID, String)> {
             unsafe {
                 AudioHardwareDestroyProcessTap(tap_id);
             }
-            Err(anyhow!("could not read the tap UID: {err}"))
+            Err(anyhow!("System audio is blocked: macOS couldn't read the audio tap ({err})."))
         }
     }
 }
@@ -238,7 +238,7 @@ fn create_aggregate(tap_uid: &str, output_uid: &str) -> Result<AudioObjectID> {
     };
     if status != 0 {
         return Err(anyhow!(
-            "AudioHardwareCreateAggregateDevice failed with OSStatus {status}"
+            "System audio is blocked: macOS couldn't create the audio mix (OSStatus {status})."
         ));
     }
     Ok(aggregate_id)
@@ -289,10 +289,10 @@ fn current_output_signature() -> Result<(String, u32)> {
     let system = AudioObject::<System>::default();
     let output = system
         .current_device(Scope::Output)
-        .map_err(|err| anyhow!("no default output device: {err}"))?;
+        .map_err(|err| anyhow!("System audio isn't available: no default output device was found ({err})."))?;
     let uid: String = output
         .get_property(DEVICE_UID)
-        .map_err(|err| anyhow!("could not read the output device UID: {err}"))?;
+        .map_err(|err| anyhow!("System audio isn't available: the output device couldn't be read ({err})."))?;
     let rate = output
         .get_property(DEVICE_NOMINAL_SAMPLE_RATE)
         .ok()
@@ -333,13 +333,13 @@ pub fn start(sink: SampleSink) -> Result<Stream> {
         Ok(proc) => proc,
         Err(err) => {
             cleanup(tap_id, aggregate_id);
-            return Err(anyhow!("could not create the audio IO proc: {err}"));
+            return Err(anyhow!("System audio is blocked: macOS couldn't listen to system audio ({err})."));
         }
     };
     if let Err(err) = proc.play() {
         drop(proc);
         cleanup(tap_id, aggregate_id);
-        return Err(anyhow!("could not start the audio IO proc: {err}"));
+        return Err(anyhow!("System audio is blocked: macOS couldn't start system audio capture ({err})."));
     }
 
     Ok(Stream {
