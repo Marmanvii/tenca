@@ -322,6 +322,13 @@ pub fn remove_note(path: &Path, index: usize) -> Result<()> {
     write_notes(path, &notes)
 }
 
+/// Put a note back at `index`; restores a removed note for undo.
+pub fn insert_note(path: &Path, index: usize, note: Note) -> Result<()> {
+    let mut notes = read(path)?.notes;
+    notes.insert(index.min(notes.len()), note);
+    write_notes(path, &notes)
+}
+
 
 /// Write the Summary section and record which model produced it.
 pub fn write_summary(path: &Path, markdown: &str, model: &str) -> Result<()> {
@@ -602,6 +609,33 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert_eq!(text.matches("summary_model:").count(), 1);
         assert_eq!(text.matches("## Summary").count(), 1);
+    }
+
+    #[test]
+    fn insert_note_restores_a_removed_note_at_its_index() {
+        let dir = std::env::temp_dir().join("tenca-insert-note-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("note.md");
+        std::fs::write(
+            &path,
+            "---\ntitle: Notes test\nstarted: 2026-12-10 15:50\n---\n\n## Notes\n\n## Transcript\n**You** `00:01` · hi\n",
+        )
+        .unwrap();
+
+        add_note(&path, 10.0, "first").unwrap();
+        add_note(&path, 20.0, "second").unwrap();
+        let removed = read(&path).unwrap().notes[0].clone();
+        remove_note(&path, 0).unwrap();
+        insert_note(&path, 0, removed.clone()).unwrap();
+        let meeting = read(&path).unwrap();
+        assert_eq!(meeting.notes.len(), 2);
+        assert_eq!(meeting.notes[0], removed);
+        assert_eq!(meeting.notes[1].text, "second");
+
+        // An index past the end appends instead of panicking.
+        insert_note(&path, 99, Note { at: 30.0, text: "third".to_string() }).unwrap();
+        assert_eq!(read(&path).unwrap().notes.last().unwrap().text, "third");
     }
 
 }
