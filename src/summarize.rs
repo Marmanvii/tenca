@@ -15,6 +15,89 @@ pub fn configured(settings: &SummaryConfig) -> bool {
     !settings.base_url.trim().is_empty() && !settings.model.trim().is_empty()
 }
 
+/// Short display name for a provider model id, e.g.
+/// `openai/gpt-4o-mini` becomes `GPT-4o mini`.
+pub fn model_label(model: &str) -> String {
+    let id = model.trim().rsplit('/').next().unwrap_or("").trim();
+    if id.is_empty() {
+        return String::new();
+    }
+    let (base, tag) = match id.split_once(':') {
+        Some((base, tag)) if !base.is_empty() && !tag.is_empty() => (base, Some(tag)),
+        _ => (id, None),
+    };
+    let base = base.to_ascii_lowercase();
+    let mut label = if let Some(rest) = base.strip_prefix("gpt-") {
+        let words: Vec<String> = rest
+            .split('-')
+            .enumerate()
+            .map(|(index, word)| {
+                if index > 0 && matches!(word, "mini" | "nano" | "chat") {
+                    word.to_string()
+                } else {
+                    title_word(word)
+                }
+            })
+            .collect();
+        format!("GPT-{}", words.join(" "))
+    } else if base.starts_with("o1") || base.starts_with("o3") || base.starts_with("o4") {
+        base.clone()
+    } else {
+        model_words(&base).join(" ")
+    };
+    if let Some(tag) = tag.filter(|tag| *tag != "latest") {
+        label.push_str(&format!(" ({tag})"));
+    }
+    label
+}
+
+fn model_words(base: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    for part in base.split(['-', '_']) {
+        if part.is_empty() {
+            continue;
+        }
+        let split = part
+            .find(|ch: char| ch.is_ascii_digit())
+            .filter(|index| *index > 0)
+            .unwrap_or(part.len());
+        if split < part.len() {
+            words.push(title_word(&part[..split]));
+            words.push(part[split..].to_string());
+        } else {
+            words.push(title_word(part));
+        }
+    }
+    words
+}
+
+fn title_word(word: &str) -> String {
+    let mut chars = word.chars();
+    let Some(first) = chars.next() else {
+        return String::new();
+    };
+    let mut out = String::new();
+    out.extend(first.to_uppercase());
+    out.push_str(chars.as_str());
+    let brand = match out.as_str() {
+        "Gpt" => Some("GPT"),
+        "Ai" => Some("AI"),
+        "Tts" => Some("TTS"),
+        "Deepseek" => Some("DeepSeek"),
+        "Openai" => Some("OpenAI"),
+        _ => None,
+    };
+    if let Some(brand) = brand {
+        return brand.to_string();
+    }
+    if let Some(digits) = out.strip_suffix('b') {
+        if !digits.is_empty() && digits.chars().all(|ch| ch.is_ascii_digit()) {
+            return format!("{digits}B");
+        }
+    }
+    out
+}
+
 fn clock(seconds: f64) -> String {
     let total = seconds.max(0.0) as u64;
     format!("{:02}:{:02}", total / 60, total % 60)
@@ -265,5 +348,29 @@ mod tests {
         let summary = summarize(&settings, &sample()).unwrap();
         assert!(summary.contains("Freeze hiring"));
         server.join().unwrap();
+    }
+
+    #[test]
+    fn model_labels_are_friendly_and_keep_brands() {
+        assert_eq!(model_label("openai/gpt-4o-mini"), "GPT-4o mini");
+        assert_eq!(model_label("openai/gpt-4.1-mini"), "GPT-4.1 mini");
+        assert_eq!(model_label("openai/gpt-4-turbo"), "GPT-4 Turbo");
+        assert_eq!(model_label("openai/gpt-4o-mini-tts"), "GPT-4o mini TTS");
+        assert_eq!(model_label("openai/o3-mini"), "o3-mini");
+        assert_eq!(model_label("anthropic/claude-3.5-sonnet"), "Claude 3.5 Sonnet");
+        assert_eq!(model_label("google/gemini-2.0-flash"), "Gemini 2.0 Flash");
+        assert_eq!(model_label("deepseek/deepseek-chat"), "DeepSeek Chat");
+        assert_eq!(
+            model_label("meta-llama/llama-3.1-70b-instruct"),
+            "Llama 3.1 70B Instruct"
+        );
+    }
+
+    #[test]
+    fn model_labels_handle_local_tags_and_blanks() {
+        assert_eq!(model_label("llama3.2:8b"), "Llama 3.2 (8b)");
+        assert_eq!(model_label("llama3.2:latest"), "Llama 3.2");
+        assert_eq!(model_label("gpt-4o"), "GPT-4o");
+        assert_eq!(model_label("  "), "");
     }
 }
