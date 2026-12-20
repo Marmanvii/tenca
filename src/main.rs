@@ -1494,16 +1494,24 @@ impl Tenca {
                 cx.background_executor()
                     .timer(Duration::from_secs(3))
                     .await;
+                // Check on every launch so a release published since the last
+                // run is found even when it is within the daily interval.
+                let alive = this
+                    .update(&mut cx, |this, cx| this.auto_check_updates(true, cx))
+                    .is_ok();
+                if !alive {
+                    return;
+                }
                 loop {
+                    cx.background_executor()
+                        .timer(Duration::from_secs(1800))
+                        .await;
                     let alive = this
                         .update(&mut cx, |this, cx| this.auto_check_updates(false, cx))
                         .is_ok();
                     if !alive {
                         break;
                     }
-                    cx.background_executor()
-                        .timer(Duration::from_secs(1800))
-                        .await;
                 }
             }
         })
@@ -1616,10 +1624,9 @@ impl Tenca {
             Err(err) => {
                 if manual {
                     self.update = UpdateState::Failed(err);
-                } else {
-                    self.config.updates.last_checked = Some(now);
-                    self.config.save();
                 }
+                // Leave `last_checked` alone for automatic checks so the
+                // periodic loop retries after a transient network failure.
             }
         }
     }
