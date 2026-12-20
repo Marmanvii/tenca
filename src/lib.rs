@@ -2,6 +2,7 @@ pub mod audio;
 pub mod bridge;
 pub mod config;
 pub mod engine;
+pub mod errors;
 pub mod export;
 pub mod legacy;
 pub mod meeting;

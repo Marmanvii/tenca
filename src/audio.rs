@@ -1,6 +1,7 @@
 //! Capture, stereo recording and resampling helpers.
 
-use anyhow::{anyhow, Context, Result};
+use crate::errors;
+use anyhow::{anyhow, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -91,8 +92,10 @@ pub fn open_mic(sink: Arc<Mutex<Vec<f32>>>) -> Result<(Mic, u32)> {
     activate_default_input();
     let device = host
         .default_input_device()
-        .ok_or_else(|| anyhow!("no input device"))?;
-    let supported = device.default_input_config().context("input config")?;
+        .ok_or_else(|| anyhow!("No microphone was found. Check that one is connected and enabled."))?;
+    let supported = device
+        .default_input_config()
+        .map_err(|_| anyhow!("The microphone didn't offer a recording format Tenca can use."))?;
     let rate = supported.sample_rate();
     let config: cpal::StreamConfig = supported.into();
     let channels = config.channels as usize;
@@ -110,7 +113,8 @@ pub fn open_mic(sink: Arc<Mutex<Vec<f32>>>) -> Result<(Mic, u32)> {
                 },
                 on_error,
                 None,
-            )?
+            )
+            .map_err(|_| anyhow!("The microphone couldn't be opened."))?
         }
         cpal::SampleFormat::I16 => {
             let sink = sink.clone();
@@ -123,9 +127,14 @@ pub fn open_mic(sink: Arc<Mutex<Vec<f32>>>) -> Result<(Mic, u32)> {
                 },
                 on_error,
                 None,
-            )?
+            )
+            .map_err(|_| anyhow!("The microphone couldn't be opened."))?
         }
-        other => return Err(anyhow!("unsupported sample format {other:?}")),
+        other => {
+            return Err(anyhow!(
+                "The microphone uses an unsupported sample format ({other:?})."
+            ));
+        }
     };
     let hold = output_hold(&host, &device);
 
@@ -303,17 +312,27 @@ pub fn wav_16k(recording: &Recording) -> Result<Vec<u8>> {
 
 /// Reads a saved 16 kHz WAV into microphone (left) and system (right) channels.
 pub fn read_stereo(path: &Path) -> Result<(Recording, Recording)> {
-    let mut reader = hound::WavReader::open(path)
-        .with_context(|| format!("could not open {}", path.display()))?;
+    let mut reader = hound::WavReader::open(path).map_err(|err| match err {
+        hound::Error::IoError(io) => anyhow!(
+            "Couldn't open the recording: {}.",
+            errors::io_problem(&io)
+        ),
+        other => anyhow!("Couldn't read the recording: {other}."),
+    })?;
     let spec = reader.spec();
     if spec.sample_format != hound::SampleFormat::Int || spec.bits_per_sample != 16 {
-        return Err(anyhow!("audio file is not 16-bit PCM"));
+        return Err(anyhow!("The recording isn't a 16-bit WAV file Tenca can use."));
     }
     let channels = spec.channels.max(1) as usize;
     let raw: Vec<i16> = reader
         .samples::<i16>()
         .collect::<std::result::Result<Vec<_>, _>>()
-        .context("could not read audio samples")?;
+        .map_err(|err| match err {
+            hound::Error::IoError(io) => {
+                anyhow!("Couldn't read the recording: {}.", errors::io_problem(&io))
+            }
+            other => anyhow!("The recording is damaged or incomplete: {other}."),
+        })?;
     let mut mic = Vec::new();
     let mut sys = Vec::new();
     if channels == 1 {

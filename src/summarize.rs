@@ -1,8 +1,9 @@
 //! End-of-meeting summaries through an OpenAI-compatible chat endpoint.
 
 use crate::config::SummaryConfig;
+use crate::errors;
 use crate::meeting::{Meeting, Note};
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, Result};
 use std::time::Duration;
 
 const SYSTEM: &str = "You summarize meeting transcripts and notes. Reply with markdown only. \
@@ -203,9 +204,11 @@ pub fn summarize(settings: &SummaryConfig, meeting: &Meeting) -> Result<String> 
         request = request.header("Authorization", &format!("Bearer {key}"));
     }
 
-    let mut response = request
-        .send(&payload)
-        .context("summary endpoint did not answer")?;
+    let mut response = request.send(&payload).map_err(|_| {
+        anyhow!(
+            "The summary endpoint didn't answer. Check the endpoint URL and your internet connection."
+        )
+    })?;
     let status = response.status().as_u16();
     let text = response
         .body_mut()
@@ -213,20 +216,24 @@ pub fn summarize(settings: &SummaryConfig, meeting: &Meeting) -> Result<String> 
         .unwrap_or_default();
     if !(200..300).contains(&status) {
         return Err(anyhow!(
-            "summary endpoint returned HTTP {status}: {}",
-            error_detail(&text)
+            "{}",
+            errors::http_status_message("The summary endpoint", status, &error_detail(&text))
         ));
     }
 
-    let json: serde_json::Value =
-        serde_json::from_str(&text).context("summary response is not JSON")?;
+    let json: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|_| anyhow!("The summary endpoint returned a response Tenca couldn't read."))?;
     let content = json["choices"][0]["message"]["content"]
         .as_str()
-        .ok_or_else(|| anyhow!("summary response has no message content"))?
+        .ok_or_else(|| {
+            anyhow!("The summary endpoint returned a response without a summary. Check the model in Settings.")
+        })?
         .trim()
         .to_string();
     if content.is_empty() {
-        return Err(anyhow!("summary endpoint returned an empty summary"));
+        return Err(anyhow!(
+            "The summary endpoint returned an empty summary. Try again."
+        ));
     }
     Ok(content)
 }

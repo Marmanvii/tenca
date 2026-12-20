@@ -1,6 +1,6 @@
 //! Talks to stt-bridge over its OpenAI-compatible route.
 
-use anyhow::{Context, Result};
+use anyhow::{anyhow, Result};
 use std::time::Duration;
 
 pub const DEFAULT_BASE: &str = "http://127.0.0.1:8477/v1";
@@ -13,8 +13,29 @@ fn agent_with_timeout(timeout: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
         .timeout_connect(Some(Duration::from_secs(5)))
+        .http_status_as_error(false)
         .build()
         .into()
+}
+
+fn error_detail(text: &str) -> String {
+    if let Ok(json) = serde_json::from_str::<serde_json::Value>(text) {
+        if let Some(message) = json["error"]["message"].as_str() {
+            return message.to_string();
+        }
+        if let Some(message) = json["error"].as_str() {
+            return message.to_string();
+        }
+        if let Some(message) = json["message"].as_str() {
+            return message.to_string();
+        }
+    }
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        "empty response".to_string()
+    } else {
+        trimmed.chars().take(300).collect()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -94,15 +115,28 @@ fn request(
     }
     body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
 
-    let response = agent_with_timeout(timeout)
+    let mut response = agent_with_timeout(timeout)
         .post(&format!("{}/audio/transcriptions", base.trim_end_matches('/')))
         .header(
             "Content-Type",
             &format!("multipart/form-data; boundary={BOUNDARY}"),
         )
         .send(&body)
-        .context("bridge request failed")?;
-    let json: serde_json::Value = response.into_body().read_json().context("bridge json")?;
+        .map_err(|_| {
+            anyhow!(
+                "The local transcription engine didn't answer. Check that it is running, then try again."
+            )
+        })?;
+    let status = response.status().as_u16();
+    let text = response.body_mut().read_to_string().unwrap_or_default();
+    if !(200..300).contains(&status) {
+        return Err(anyhow!(
+            "The local engine couldn't transcribe this clip (HTTP {status}): {}.",
+            error_detail(&text)
+        ));
+    }
+    let json: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|_| anyhow!("The local engine returned a response Tenca couldn't read."))?;
     Ok(parse_transcript_json(&json))
 }
 
@@ -145,15 +179,28 @@ pub fn parse_transcript_json(json: &serde_json::Value) -> Transcript {
 
 /// One transcript per channel, in file order.
 pub fn listen_channels(wav: &[u8], base: &str) -> Result<Vec<String>> {
-    let response = agent()
+    let mut response = agent()
         .post(&format!("{}/listen", base.trim_end_matches('/')))
         .header("Content-Type", "audio/wav")
         .send(wav)
-        .context("bridge request failed")?;
-    let json: serde_json::Value = response.into_body().read_json().context("bridge json")?;
+        .map_err(|_| {
+            anyhow!(
+                "The local transcription engine didn't answer. Check that it is running, then try again."
+            )
+        })?;
+    let status = response.status().as_u16();
+    let text = response.body_mut().read_to_string().unwrap_or_default();
+    if !(200..300).contains(&status) {
+        return Err(anyhow!(
+            "The local engine couldn't transcribe this clip (HTTP {status}): {}.",
+            error_detail(&text)
+        ));
+    }
+    let json: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|_| anyhow!("The local engine returned a response Tenca couldn't read."))?;
     let channels = json["results"]["channels"]
         .as_array()
-        .context("bridge response has no channels")?;
+        .ok_or_else(|| anyhow!("The local engine returned a response without channels."))?;
     Ok(channels
         .iter()
         .map(|channel| {
@@ -169,8 +216,11 @@ pub fn health(base: &str) -> Result<serde_json::Value> {
     let response = agent()
         .get(&format!("{}/health", base.trim_end_matches("/v1")))
         .call()
-        .context("bridge unreachable")?;
-    Ok(response.into_body().read_json()?)
+        .map_err(|_| anyhow!("The local transcription engine didn't answer."))?;
+    response
+        .into_body()
+        .read_json()
+        .map_err(|_| anyhow!("The local engine returned a health response Tenca couldn't read."))
 }
 
 #[cfg(test)]

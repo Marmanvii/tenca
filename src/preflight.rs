@@ -32,17 +32,13 @@ impl Report {
 
     pub fn summary(&self) -> String {
         if let Some(reason) = &self.bridge {
-            return format!("The endpoint did not answer. {reason}");
+            return reason.clone();
         }
         if let Some(reason) = &self.audio {
-            return if crate::platform::MACOS {
-                format!("System audio is blocked. {reason}")
-            } else {
-                format!("System audio is not available. {reason}")
-            };
+            return reason.clone();
         }
         if let Some(reason) = &self.mic {
-            return format!("The microphone is not sending audio. {reason}");
+            return reason.clone();
         }
         "Ready".to_string()
     }
@@ -62,7 +58,12 @@ fn bridge_ok(base: &str) -> Result<()> {
         .get(&format!("{}/models", base.trim_end_matches('/')))
         .call()
         .map(|_| ())
-        .map_err(|err| anyhow!("{err}"))
+        .map_err(|_| {
+            anyhow!(
+                "Couldn't reach the transcription endpoint at {}. Check that the server is running and that the URL in Settings is correct.",
+                base.trim_end_matches('/')
+            )
+        })
 }
 
 fn system_audio_ok() -> Result<()> {
@@ -94,7 +95,9 @@ fn mic_ok() -> Result<()> {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    Err(anyhow!("No signal arrived. Check the input device."))
+    Err(anyhow!(
+        "No sound reached the microphone. Check that it is connected, unmuted, and selected in your system's input settings."
+    ))
 }
 
 fn log(line: &str) {
@@ -113,14 +116,29 @@ fn log(line: &str) {
 fn check_audio_and_mic(report: &mut Report) {
     if let Err(err) = system_audio_ok() {
         log(&format!("preflight audio failed: {err:#}"));
-        report.audio = Some(err.to_string());
+        let message = err.to_string();
+        report.audio = Some(if message.to_ascii_lowercase().starts_with("system audio") {
+            message
+        } else if crate::platform::MACOS {
+            format!("System audio is blocked. {message}")
+        } else {
+            format!("System audio isn't available. {message}")
+        });
         report.settings = AUDIO_SETTINGS;
         return;
     }
     log("preflight audio ok");
     if let Err(err) = mic_ok() {
         log(&format!("preflight mic failed: {err:#}"));
-        report.mic = Some(err.to_string());
+        let message = err.to_string();
+        report.mic = Some(if message.starts_with("No microphone")
+            || message.starts_with("No sound")
+            || message.starts_with("The microphone")
+        {
+            message
+        } else {
+            format!("The microphone isn't sending audio. {message}")
+        });
         report.settings = MIC_SETTINGS;
     }
 }

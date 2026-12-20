@@ -106,7 +106,7 @@ fn spawn(sink: SampleSink) -> Result<Stream> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .context("parec is required for system audio (install pulseaudio-utils or pipewire-pulse)")?;
+        .context("System audio isn't available: `parec` is required (install pulseaudio-utils or pipewire-pulse).")?;
     let mut stdout = child.stdout.take().expect("parec stdout");
 
     thread::spawn(move || {
@@ -160,7 +160,7 @@ pub fn probe() -> Result<()> {
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
-        .context("parec is required for system audio (install pulseaudio-utils or pipewire-pulse)")?;
+        .context("System audio isn't available: `parec` is required (install pulseaudio-utils or pipewire-pulse).")?;
     std::thread::sleep(Duration::from_millis(250));
     if let Some(status) = child.try_wait()? {
         let mut stderr = String::new();
@@ -169,9 +169,11 @@ pub fn probe() -> Result<()> {
         }
         let detail = stderr.trim();
         return Err(if detail.is_empty() {
-            anyhow!("Could not open the default audio monitor (parec exited with {status}).")
+            anyhow!(
+                "System audio isn't available: the default audio monitor couldn't be opened (parec exited with {status})."
+            )
         } else {
-            anyhow!("Could not open the default audio monitor: {detail}")
+            anyhow!("System audio isn't available: {detail}")
         });
     }
     let _ = child.kill();

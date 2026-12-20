@@ -2,9 +2,10 @@
 //! finished utterance is transcribed and reported on the returned channel.
 
 use crate::config::RemoteConfig;
+use crate::errors;
 use std::collections::HashMap;
 use crate::{audio, bridge, remote, system};
-use anyhow::{Context, Result};
+use anyhow::{anyhow, Result};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -250,7 +251,17 @@ impl Recorder {
                 sample_format: hound::SampleFormat::Int,
             },
         )
-        .with_context(|| format!("could not create {}", path.display()))?;
+        .map_err(|err| match err {
+            hound::Error::IoError(io) => anyhow!(
+                "Couldn't create the meeting recording at {}: {}.",
+                path.display(),
+                errors::io_problem(&io)
+            ),
+            other => anyhow!(
+                "Couldn't create the meeting recording at {}: {other}.",
+                path.display()
+            ),
+        })?;
         Ok(Self {
             writer,
             mic: None,
@@ -817,8 +828,8 @@ pub fn start_batch(
                 }
             }
             Err(err) => {
-                let message = format!("{err:#}");
-                eprintln!("batch: {message}");
+                eprintln!("batch: {err:#}");
+                let message = format!("{err}");
                 if let Ok(mut error) = error.lock() {
                     *error = Some(message);
                 }
