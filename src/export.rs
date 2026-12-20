@@ -1,4 +1,4 @@
-//! Plain-text copies and exports of a meeting.
+//! Clipboard copies and file exports of a meeting.
 
 use crate::meeting::Meeting;
 use std::path::{Path, PathBuf};
@@ -24,10 +24,24 @@ impl ExportKind {
         }
     }
 
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Transcript => "txt",
+            Self::Summary => "md",
+        }
+    }
+
+    pub fn save_label(self) -> &'static str {
+        match self {
+            Self::Transcript => "Save .txt",
+            Self::Summary => "Save .md",
+        }
+    }
+
     pub fn text(self, meeting: &Meeting) -> String {
         match self {
             Self::Transcript => transcript_text(meeting),
-            Self::Summary => summary_text(meeting),
+            Self::Summary => summary_markdown(meeting),
         }
     }
 }
@@ -55,40 +69,26 @@ pub fn transcript_text(meeting: &Meeting) -> String {
     }
 }
 
-pub fn summary_text(meeting: &Meeting) -> String {
+/// The summary as Markdown, with the meeting title as its top heading.
+pub fn summary_markdown(meeting: &Meeting) -> String {
     let markdown = meeting
         .summary
         .as_ref()
-        .map(|summary| summary.markdown.as_str())
+        .map(|summary| summary.markdown.trim())
         .unwrap_or("");
+    if markdown.is_empty() {
+        return String::new();
+    }
     let mut out = String::new();
     let title = meeting.title.trim();
-    if !title.is_empty() && !markdown.trim().is_empty() {
+    if !title.is_empty() {
+        out.push_str("# ");
         out.push_str(title);
         out.push_str("\n\n");
     }
-    for line in markdown.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            if !out.is_empty() && !out.ends_with("\n\n") {
-                out.push('\n');
-            }
-            continue;
-        }
-        let plain = trimmed
-            .trim_start_matches('#')
-            .trim_start()
-            .replace("**", "")
-            .replace("__", "");
-        out.push_str(&plain);
-        out.push('\n');
-    }
-    let out = out.trim_end().to_string();
-    if out.is_empty() {
-        out
-    } else {
-        format!("{out}\n")
-    }
+    out.push_str(markdown);
+    out.push('\n');
+    out
 }
 
 pub fn path(meeting: &Path, kind: ExportKind) -> PathBuf {
@@ -96,7 +96,11 @@ pub fn path(meeting: &Path, kind: ExportKind) -> PathBuf {
         .file_stem()
         .map(|stem| stem.to_string_lossy().to_string())
         .unwrap_or_else(|| "meeting".to_string());
-    meeting.with_file_name(format!("{stem}.{}.txt", kind.suffix()))
+    meeting.with_file_name(format!(
+        "{stem}.{}.{}",
+        kind.suffix(),
+        kind.extension()
+    ))
 }
 
 fn clock(seconds: f64) -> String {
@@ -160,14 +164,12 @@ mod tests {
     }
 
     #[test]
-    fn summary_is_plain_text() {
-        let text = summary_text(&sample());
+    fn summary_export_is_markdown() {
+        let text = summary_markdown(&sample());
         assert_eq!(
             text,
-            "Budget review\n\nDecisions\n\nFreeze hiring.\n- Update the sheet\n"
+            "# Budget review\n\n## Decisions\n\n**Freeze** hiring.\n- Update the sheet\n"
         );
-        assert!(!text.contains('#'));
-        assert!(!text.contains("**"));
     }
 
     #[test]
@@ -179,14 +181,21 @@ mod tests {
         );
         assert_eq!(
             path(meeting, ExportKind::Summary),
-            Path::new("/tmp/2026-12-15-1437.summary.txt")
+            Path::new("/tmp/2026-12-15-1437.summary.md")
         );
     }
 
     #[test]
-    fn headings_are_stripped_without_touching_body_text() {
-        let text = summary_text(&sample());
-        assert!(text.contains("Decisions"));
-        assert!(!text.contains("##"));
+    fn markdown_headings_and_emphasis_survive() {
+        let text = summary_markdown(&sample());
+        assert!(text.contains("## Decisions"));
+        assert!(text.contains("**Freeze** hiring."));
+    }
+
+    #[test]
+    fn empty_summary_exports_nothing() {
+        let mut meeting = sample();
+        meeting.summary = None;
+        assert_eq!(summary_markdown(&meeting), "");
     }
 }
