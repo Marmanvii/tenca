@@ -357,11 +357,13 @@ pub fn write_summary(path: &Path, markdown: &str, model: &str) -> Result<()> {
     }
 
     if let Some(start) = lines.iter().position(|line| line.trim() == "## Summary") {
+        // Summaries have their own ## subheadings (Overview, Decisions, ...),
+        // so only the fixed meeting sections end the Summary section.
         let end = lines
             .iter()
             .enumerate()
             .skip(start + 1)
-            .find(|(_, line)| line.trim_start().starts_with("## "))
+            .find(|(_, line)| matches!(line.trim(), "## Notes" | "## Transcript"))
             .map(|(index, _)| index)
             .unwrap_or(lines.len());
         let mut replacement = vec![String::new()];
@@ -609,6 +611,65 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert_eq!(text.matches("summary_model:").count(), 1);
         assert_eq!(text.matches("## Summary").count(), 1);
+    }
+
+    #[test]
+    fn summary_rewrite_replaces_all_of_its_subheadings() {
+        let dir = std::env::temp_dir().join("tenca-summary-headings-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("meeting.md");
+        std::fs::write(
+            &path,
+            "---\ntitle: Budget\nstarted: 2026-12-10 15:50\n---\n\n\
+             ## Notes\n- `00:30` note\n\n## Transcript\n**You** `00:01` · hi\n",
+        )
+        .unwrap();
+
+        write_summary(
+            &path,
+            "## Overview\nOld overview\n\n## Decisions\n- Old decision\n",
+            "m1",
+        )
+        .unwrap();
+        write_summary(
+            &path,
+            "## Overview\nNew overview\n\n## Follow-ups\n- [ ] New task\n",
+            "m2",
+        )
+        .unwrap();
+        let meeting = read(&path).unwrap();
+        let summary = meeting.summary.unwrap();
+        assert!(summary.markdown.contains("New overview"));
+        assert!(summary.markdown.contains("New task"));
+        assert!(!summary.markdown.contains("Old overview"));
+        assert!(!summary.markdown.contains("Old decision"));
+        assert_eq!(meeting.notes.len(), 1);
+        assert_eq!(meeting.lines.len(), 1);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text.matches("## Summary").count(), 1);
+        assert_eq!(text.matches("## Overview").count(), 1);
+    }
+
+    #[test]
+    fn summary_rewrite_before_another_section_leaves_it_intact() {
+        let dir = std::env::temp_dir().join("tenca-summary-reordered-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("meeting.md");
+        std::fs::write(
+            &path,
+            "---\ntitle: Reordered\n---\n\n## Summary\n## Overview\nOld.\n\n\
+             ## Transcript\n**You** `01:00` · hi\n\n## Notes\n- `00:10` note\n",
+        )
+        .unwrap();
+        write_summary(&path, "## Overview\nNew.", "m").unwrap();
+        let meeting = read(&path).unwrap();
+        let summary = meeting.summary.unwrap();
+        assert!(summary.markdown.contains("New."));
+        assert!(!summary.markdown.contains("Old."));
+        assert_eq!(meeting.lines.len(), 1);
+        assert_eq!(meeting.notes.len(), 1);
     }
 
     #[test]
