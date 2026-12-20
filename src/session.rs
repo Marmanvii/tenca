@@ -29,6 +29,11 @@ pub fn list_in(dir: &Path) -> Vec<Entry> {
                 .file_stem()
                 .map(|stem| stem.to_string_lossy().to_string())
                 .unwrap_or_default();
+            // Saved summary exports (`<meeting>.summary.md`) sit beside the
+            // meeting file; they are not meetings.
+            if name.ends_with(".summary") {
+                continue;
+            }
             let title = title_of(&path);
             entries.push(Entry {
                 name,
@@ -261,5 +266,21 @@ mod tests {
         assert_eq!(meeting.lines.len(), 2);
         assert_eq!(meeting.notes.len(), 1);
         assert_eq!(meeting.lines[1].text, "two");
+    }
+
+    #[test]
+    fn summary_exports_are_not_listed_or_searched() {
+        let dir = std::env::temp_dir().join("tenca-summary-export-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut meeting = Session::create_in(dir.clone()).unwrap();
+        meeting.append(0, None, 1.0, "budget notes").unwrap();
+        let export = dir.join(format!(
+            "{}.summary.md",
+            meeting.path().file_stem().unwrap().to_string_lossy()
+        ));
+        std::fs::write(&export, "# Budget\n\n## Decisions\n- Freeze hiring.\n").unwrap();
+        assert_eq!(list_in(&dir).len(), 1);
+        assert_eq!(search_in(&dir, "hiring").len(), 0);
+        assert_eq!(search_in(&dir, "budget").len(), 1);
     }
 }

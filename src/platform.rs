@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 pub const MACOS: bool = cfg!(target_os = "macos");
+pub const WINDOWS: bool = cfg!(target_os = "windows");
 
 pub fn home() -> PathBuf {
     #[cfg(target_os = "windows")]
