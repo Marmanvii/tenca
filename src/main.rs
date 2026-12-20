@@ -1305,7 +1305,7 @@ impl Tenca {
         let suggested = export::path(meeting_path, kind)
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_else(|| format!("meeting.{}.txt", kind.suffix()));
+            .unwrap_or_else(|| format!("meeting.{}.{}", kind.suffix(), kind.extension()));
         let receiver = cx.prompt_for_new_path(&directory, Some(&suggested));
         cx.spawn(move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let mut cx = cx.clone();
@@ -3210,12 +3210,8 @@ impl Tenca {
             } else {
                 self.sessions.clone()
             };
-            let heading = if searching { "Search results" } else { "Library" };
-            let count_text = if searching {
-                format!("{} found", entries.len())
-            } else {
-                entries.len().to_string()
-            };
+            let heading = if searching { "Search results" } else { "Recent" };
+            let count_text = searching.then(|| format!("{} found", entries.len()));
             let mut library = div()
                 .v_flex()
                 .gap_1()
@@ -3235,11 +3231,11 @@ impl Tenca {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(muted),
                         )
-                        .child(
-                            Label::new(count_text)
+                        .children(count_text.map(|text| {
+                            Label::new(text)
                                 .text_xs()
-                                .text_color(muted.opacity(0.75)),
-                        ),
+                                .text_color(muted.opacity(0.75))
+                        })),
                 );
 
             if searching && entries.is_empty() {
@@ -4215,7 +4211,12 @@ impl Tenca {
                     Some(entry) if !entry.markdown.trim().is_empty() => {
                         let generate_path = path.to_path_buf();
                         let mut bar = toolbar(cx);
-                        if let Some(model) = entry.model.clone() {
+                        if let Some(model) = entry
+                            .model
+                            .as_deref()
+                            .map(summarize::model_label)
+                            .filter(|label| !label.is_empty())
+                        {
                             bar = bar.child(
                                 div()
                                     .h_flex()
@@ -4257,7 +4258,7 @@ impl Tenca {
                                     .compact()
                                     .flex_shrink_0()
                                     .icon(IconName::FileDown)
-                                    .label("Save .txt")
+                                    .label(ExportKind::Summary.save_label())
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.save_export(&summary_path, ExportKind::Summary, cx)
                                     })),
@@ -4450,7 +4451,7 @@ impl Tenca {
                     }
                 });
             let mut delete = Button::new("delete")
-                .ghost()
+                .custom(danger_ghost(cx))
                 .compact()
                 .icon(IconName::Trash)
                 .accessibility_label("Delete")
@@ -4594,7 +4595,7 @@ impl Tenca {
                         .outline()
                         .compact()
                         .icon(IconName::FileDown)
-                        .label("Save .txt")
+                        .label(ExportKind::Transcript.save_label())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.save_export(&transcript_path, ExportKind::Transcript, cx)
                         })),
@@ -4663,7 +4664,7 @@ impl Tenca {
                             )
                             .child(
                                 Button::new("audio-delete")
-                                    .ghost()
+                                    .custom(danger_ghost(cx))
                                     .compact()
                                     .icon(IconName::Trash)
                                     .label("Delete audio")
@@ -4684,11 +4685,16 @@ impl Tenca {
                             .child({
                                 let bar_bounds = self.audio_bar_bounds.clone();
                                 let bar_path = path.to_path_buf();
+                                let fraction = progress.clamp(0.0, 1.0);
                                 div()
+                                    .id("audio-scrubber")
+                                    .relative()
                                     .flex_1()
                                     .min_w_0()
                                     .py(px(5.))
+                                    .rounded_full()
                                     .cursor_pointer()
+                                    .hover(|style| style.bg(cx.theme().muted.opacity(0.45)))
                                     .on_prepaint(move |bounds, _, _| bar_bounds.set(bounds))
                                     .on_mouse_down(
                                         MouseButton::Left,
@@ -4709,10 +4715,23 @@ impl Tenca {
                                     .child(progress_bar(
                                         "audio-progress",
                                         "Meeting audio progress",
-                                        progress,
+                                        fraction,
                                         false,
                                         cx,
                                     ))
+                                    .child(
+                                        div()
+                                            .absolute()
+                                            .top(px(2.))
+                                            .left(relative(fraction))
+                                            .ml(px(-6.))
+                                            .size(px(12.))
+                                            .rounded_full()
+                                            .bg(cx.theme().background)
+                                            .border_2()
+                                            .border_color(cx.theme().primary)
+                                            .shadow_sm(),
+                                    )
                             })
                             .child(
                                 Label::new(format!(
@@ -5669,7 +5688,7 @@ impl Tenca {
                                             )
                                             .child(
                                                 Button::new(format!("engine-delete-{index}"))
-                                                    .ghost()
+                                                    .custom(danger_ghost(cx))
                                                     .compact()
                                                     .label("Delete")
                                                     .disabled(delete_disabled)
@@ -6589,6 +6608,15 @@ fn icon_tile(icon: IconName, cx: &mut Context<Tenca>) -> Div {
         .child(Icon::new(icon).text_color(cx.theme().muted_foreground))
 }
 
+fn danger_ghost(cx: &mut Context<Tenca>) -> ButtonCustomVariant {
+    let danger = cx.theme().danger;
+    ButtonCustomVariant::new(cx)
+        .foreground(danger)
+        .hover_foreground(danger)
+        .hover(danger.opacity(0.12))
+        .active(danger.opacity(0.18))
+}
+
 fn toolbar(cx: &mut Context<Tenca>) -> Div {
     div()
         .h_flex()
@@ -7239,7 +7267,7 @@ fn saved_note_row(
         )
         .child(
             Button::new(format!("note-delete-{index}"))
-                .ghost()
+                .custom(danger_ghost(cx))
                 .compact()
                 .icon(IconName::Trash)
                 .label("Delete")
