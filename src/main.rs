@@ -6682,6 +6682,8 @@ impl Tenca {
                                     .ghost()
                                     .flex_1()
                                     .min_w_0()
+                                    .h_auto()
+                                    .min_h(px(52.))
                                     .px_2()
                                     .py_1()
                                     .selected(selected)
@@ -6705,21 +6707,29 @@ impl Tenca {
                                                     .w_full()
                                                     .min_w_0()
                                                     .child(
-                                                        Label::new(name)
-                                                            .text_sm()
-                                                            .font_weight(if selected {
-                                                                FontWeight::SEMIBOLD
-                                                            } else {
-                                                                FontWeight::MEDIUM
-                                                            }),
+                                                        div()
+                                                            .flex_1()
+                                                            .min_w_0()
+                                                            .child(
+                                                                Label::new(name)
+                                                                    .text_sm()
+                                                                    .font_weight(if selected {
+                                                                        FontWeight::SEMIBOLD
+                                                                    } else {
+                                                                        FontWeight::MEDIUM
+                                                                    })
+                                                                    .truncate(),
+                                                            ),
                                                     )
                                                     .children(custom_index.is_some().then(|| {
                                                         Label::new("Custom")
+                                                            .flex_shrink_0()
                                                             .text_xs()
                                                             .text_color(muted)
                                                     }))
                                                     .children(selected.then(|| {
                                                         Icon::new(IconName::Check)
+                                                            .flex_shrink_0()
                                                             .size(px(14.))
                                                             .text_color(primary)
                                                     })),
@@ -6728,6 +6738,7 @@ impl Tenca {
                                                 Label::new(instructions)
                                                     .text_xs()
                                                     .text_color(muted)
+                                                    .w_full()
                                                     .truncate(),
                                             ),
                                     ),
