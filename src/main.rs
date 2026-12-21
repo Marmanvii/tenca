@@ -3,9 +3,11 @@
 extern crate gpui_kit as gpui;
 
 use gpui_kit::component::button::*;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::label::Label;
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{
+    ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem,
+};
 use gpui_kit::component::progress::Progress;
 use gpui_kit::base::{transition, ElementExt, Transition};
 use gpui_kit::component::spinner::Spinner;
@@ -16,7 +18,7 @@ use gpui_kit::component::TitleBar;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::*;
 use gpui_kit::*;
-use tenca::config::{Config, EngineMode, RemoteProvider, TranscriptionMode};
+use tenca::config::{Config, EngineMode, RemoteProvider, TranscriptionMode, DEFAULT_SUMMARY_PRESET};
 use tenca::engine::{DownloadState, Engine, EngineState, EngineStatus, ModelInfo};
 use tenca::errors;
 use tenca::export::{self, ExportKind};
@@ -154,7 +156,7 @@ impl SettingsSection {
     fn description(self) -> &'static str {
         match self {
             Self::Transcription => "Engine, models and timing",
-            Self::Summary => "Model and auto summary",
+            Self::Summary => "Model, presets and auto summary",
             Self::Recordings => "Meeting folder and files",
             Self::App => "Updates and uninstall",
         }
@@ -230,6 +232,13 @@ struct UndoSummary {
     path: PathBuf,
     markdown: String,
     model: Option<String>,
+}
+
+struct PresetDraft {
+    index: Option<usize>,
+    name: Entity<InputState>,
+    instructions: Entity<TextareaState>,
+    error: Option<String>,
 }
 
 struct RecordingControl {
@@ -536,6 +545,7 @@ struct Tenca {
     summary_key: Entity<InputState>,
     summary_target: Option<PathBuf>,
     summary_error: Option<(PathBuf, String)>,
+    summary_preset_draft: Option<PresetDraft>,
     focus_handle: FocusHandle,
     speaker: SpeakerFilter,
     confirm_delete: bool,
@@ -1001,6 +1011,7 @@ impl Tenca {
             summary_key,
             summary_target: None,
             summary_error: None,
+            summary_preset_draft: None,
             focus_handle: cx.focus_handle(),
             speaker: SpeakerFilter::All,
             confirm_delete: false,
@@ -2744,6 +2755,180 @@ impl Tenca {
         cx.notify();
     }
 
+    fn select_summary_preset(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.config.summary.preset = id.to_string();
+        self.config.save();
+        cx.notify();
+    }
+
+    fn open_summary_preset_editor(
+        &mut self,
+        index: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (name, instructions) = match index {
+            Some(index) => match self.config.summary.presets.get(index) {
+                Some(preset) => (preset.name.clone(), preset.instructions.clone()),
+                None => return,
+            },
+            None => (String::new(), String::new()),
+        };
+        let name_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(name)
+                .placeholder("e.g. Client update")
+        });
+        let instructions_input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .default_value(instructions)
+                .placeholder("Describe the sections, tone and length for the summary")
+                .auto_grow(3, 8)
+        });
+        let focus = name_input.read(cx).focus_handle(cx);
+        self.summary_preset_draft = Some(PresetDraft {
+            index,
+            name: name_input,
+            instructions: instructions_input,
+            error: None,
+        });
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    fn save_summary_preset_editor(&mut self, cx: &mut Context<Self>) {
+        let Some((index, name, instructions)) = self.summary_preset_draft.as_ref().map(|draft| {
+            (
+                draft.index,
+                draft.name.read(cx).value().trim().to_string(),
+                draft.instructions.read(cx).value().trim().to_string(),
+            )
+        }) else {
+            return;
+        };
+        if name.is_empty() {
+            if let Some(draft) = self.summary_preset_draft.as_mut() {
+                draft.error = Some("Give the preset a name.".to_string());
+            }
+            cx.notify();
+            return;
+        }
+        if instructions.is_empty() {
+            if let Some(draft) = self.summary_preset_draft.as_mut() {
+                draft.error = Some("Describe how the summary should be written.".to_string());
+            }
+            cx.notify();
+            return;
+        }
+        let duplicate = summarize::builtin_presets()
+            .iter()
+            .any(|preset| preset.name.eq_ignore_ascii_case(&name))
+            || self
+                .config
+                .summary
+                .presets
+                .iter()
+                .enumerate()
+                .any(|(i, preset)| Some(i) != index && preset.name.eq_ignore_ascii_case(&name));
+        if duplicate {
+            if let Some(draft) = self.summary_preset_draft.as_mut() {
+                draft.error = Some("A preset with that name already exists.".to_string());
+            }
+            cx.notify();
+            return;
+        }
+        match index {
+            Some(index) if index < self.config.summary.presets.len() => {
+                let preset = &mut self.config.summary.presets[index];
+                preset.name = name;
+                preset.instructions = instructions;
+            }
+            _ => {
+                let Some(preset) = summarize::custom_preset(
+                    &name,
+                    &instructions,
+                    &self.config.summary.presets,
+                ) else {
+                    return;
+                };
+                self.config.summary.preset = preset.id.clone();
+                self.config.summary.presets.push(preset);
+            }
+        }
+        self.config.save();
+        self.summary_preset_draft = None;
+        cx.notify();
+    }
+
+    fn delete_summary_preset(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index >= self.config.summary.presets.len() {
+            return;
+        }
+        let removed = self.config.summary.presets.remove(index);
+        if self.config.summary.preset == removed.id {
+            self.config.summary.preset = DEFAULT_SUMMARY_PRESET.to_string();
+        }
+        if self
+            .summary_preset_draft
+            .as_ref()
+            .and_then(|draft| draft.index)
+            == Some(index)
+        {
+            self.summary_preset_draft = None;
+        } else if let Some(draft) = self.summary_preset_draft.as_mut() {
+            if let Some(current) = draft.index {
+                if current > index {
+                    draft.index = Some(current - 1);
+                }
+            }
+        }
+        self.config.save();
+        cx.notify();
+    }
+
+    fn summary_preset_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        let active = summarize::active_preset(&self.config.summary);
+        let active_id = active.id.clone();
+        let presets = summarize::presets(&self.config.summary);
+        let weak = cx.weak_entity();
+        Button::new("summary-preset-menu")
+            .ghost()
+            .compact()
+            .flex_shrink_0()
+            .dropdown_caret(true)
+            .label(format!("Preset: {}", active.name))
+            .tooltip("Choose how the summary is written")
+            .dropdown_menu(move |mut menu, _, _| {
+                for preset in &presets {
+                    let id = preset.id.clone();
+                    let weak = weak.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(preset.name.clone())
+                            .checked(preset.id == active_id)
+                            .on_click(move |_, _, cx| {
+                                let id = id.clone();
+                                let _ = weak.update(cx, |this, cx| {
+                                    this.select_summary_preset(&id, cx);
+                                });
+                            }),
+                    );
+                }
+                let weak = weak.clone();
+                menu.separator().item(
+                    PopupMenuItem::new("Manage presets…")
+                        .icon(IconName::Settings)
+                        .on_click(move |_, _, cx| {
+                            let _ = weak.update(cx, |this, cx| {
+                                this.route = Route::Settings;
+                                this.settings_section = SettingsSection::Summary;
+                                cx.notify();
+                            });
+                        }),
+                )
+            })
+            .into_any_element()
+    }
+
     fn generate_summary(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if self.summary_target.is_some() {
             return;
@@ -4426,7 +4611,7 @@ impl Tenca {
                 match &summary {
                     Some(entry) if !entry.markdown.trim().is_empty() => {
                         let generate_path = path.to_path_buf();
-                        let mut bar = toolbar(cx);
+                        let mut bar = toolbar(cx).flex_wrap();
                         if let Some(model) = entry
                             .model
                             .as_deref()
@@ -4457,6 +4642,7 @@ impl Tenca {
                         }
                         let summary_path = path.to_path_buf();
                         bar = bar
+                            .child(self.summary_preset_button(cx))
                             .child(
                                 Button::new("copy-summary")
                                     .ghost()
@@ -4563,6 +4749,7 @@ impl Tenca {
                                                 this.generate_summary(generate_path.clone(), cx)
                                             })),
                                     )
+                                    .child(self.summary_preset_button(cx))
                                     .into_any_element(),
                             );
                         }
@@ -6457,6 +6644,214 @@ impl Tenca {
                             .text_xs()
                             .text_color(cx.theme().muted_foreground),
                     );
+                let active_preset = summarize::active_preset(&self.config.summary);
+                let preset_items = summarize::presets(&self.config.summary);
+                let primary = cx.theme().primary;
+                let border_color = cx.theme().border;
+                let muted = cx.theme().muted_foreground;
+                let background = cx.theme().background;
+                let preset_rows = preset_items
+                    .iter()
+                    .map(|preset| {
+                        let selected = preset.id == active_preset.id;
+                        let custom_index = self
+                            .config
+                            .summary
+                            .presets
+                            .iter()
+                            .position(|candidate| candidate.id == preset.id);
+                        let preset_id = preset.id.clone();
+                        let name = preset.name.clone();
+                        let instructions = preset.instructions.clone();
+                        let mut row = div()
+                            .h_flex()
+                            .items_center()
+                            .gap_2()
+                            .w_full()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(if selected { primary } else { border_color })
+                            .bg(if selected {
+                                primary.opacity(0.07)
+                            } else {
+                                background
+                            })
+                            .p_2()
+                            .child(
+                                Button::new(format!("summary-preset-{}", preset.id))
+                                    .ghost()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .px_2()
+                                    .py_1()
+                                    .selected(selected)
+                                    .toggled(selected)
+                                    .accessibility_label(format!("Use {}", preset.name))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.select_summary_preset(&preset_id, cx);
+                                    }))
+                                    .child(
+                                        div()
+                                            .v_flex()
+                                            .items_start()
+                                            .gap(px(2.))
+                                            .w_full()
+                                            .min_w_0()
+                                            .child(
+                                                div()
+                                                    .h_flex()
+                                                    .items_center()
+                                                    .gap_2()
+                                                    .w_full()
+                                                    .min_w_0()
+                                                    .child(
+                                                        Label::new(name)
+                                                            .text_sm()
+                                                            .font_weight(if selected {
+                                                                FontWeight::SEMIBOLD
+                                                            } else {
+                                                                FontWeight::MEDIUM
+                                                            }),
+                                                    )
+                                                    .children(custom_index.is_some().then(|| {
+                                                        Label::new("Custom")
+                                                            .text_xs()
+                                                            .text_color(muted)
+                                                    }))
+                                                    .children(selected.then(|| {
+                                                        Icon::new(IconName::Check)
+                                                            .size(px(14.))
+                                                            .text_color(primary)
+                                                    })),
+                                            )
+                                            .child(
+                                                Label::new(instructions)
+                                                    .text_xs()
+                                                    .text_color(muted)
+                                                    .truncate(),
+                                            ),
+                                    ),
+                            );
+                        if let Some(index) = custom_index {
+                            row = row
+                                .child(
+                                    Button::new(format!("summary-preset-edit-{index}"))
+                                        .ghost()
+                                        .compact()
+                                        .icon(IconName::Pencil)
+                                        .accessibility_label("Edit preset")
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.open_summary_preset_editor(Some(index), window, cx)
+                                        })),
+                                )
+                                .child(
+                                    Button::new(format!("summary-preset-delete-{index}"))
+                                        .custom(danger_ghost(cx))
+                                        .compact()
+                                        .icon(IconName::Trash)
+                                        .accessibility_label("Delete preset")
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.delete_summary_preset(index, cx)
+                                        })),
+                                );
+                        }
+                        row.into_any_element()
+                    })
+                    .collect::<Vec<_>>();
+                let preset_editor = self.summary_preset_draft.as_ref().map(|draft| {
+                    let index = draft.index;
+                    let name = draft.name.clone();
+                    let instructions = draft.instructions.clone();
+                    let error = draft.error.clone();
+                    div()
+                        .v_flex()
+                        .gap_3()
+                        .w_full()
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(border_color)
+                        .bg(background)
+                        .p_3()
+                        .child(
+                            Label::new(if index.is_some() {
+                                "Edit preset"
+                            } else {
+                                "New preset"
+                            })
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD),
+                        )
+                        .child(field_block(
+                            "Name",
+                            None,
+                            Input::new(&name).aria_label("Summary preset name"),
+                            cx,
+                        ))
+                        .child(field_block(
+                            "Instructions",
+                            Some("Shapes the summary style. Transcript, notes and language rules still apply."),
+                            Textarea::new(&instructions)
+                                .aria_label("Summary preset instructions")
+                                .w_full(),
+                            cx,
+                        ))
+                        .children(error.map(|message| {
+                            Label::new(message)
+                                .text_sm()
+                                .text_color(cx.theme().danger)
+                        }))
+                        .child(
+                            div()
+                                .h_flex()
+                                .items_center()
+                                .gap_2()
+                                .w_full()
+                                .child(
+                                    Button::new("summary-preset-save")
+                                        .primary()
+                                        .compact()
+                                        .label(if index.is_some() {
+                                            "Save changes"
+                                        } else {
+                                            "Create preset"
+                                        })
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.save_summary_preset_editor(cx)
+                                        })),
+                                )
+                                .child(
+                                    Button::new("summary-preset-cancel")
+                                        .ghost()
+                                        .compact()
+                                        .label("Cancel")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.summary_preset_draft = None;
+                                            cx.notify();
+                                        })),
+                                ),
+                        )
+                        .into_any_element()
+                });
+                let mut presets_surface = settings_surface(cx)
+                    .child(settings_group_heading(
+                        "Summary preset",
+                        "Choose how summaries are written, or create a custom style.",
+                        cx,
+                    ))
+                    .child(div().v_flex().gap_2().w_full().children(preset_rows))
+                    .children(preset_editor);
+                if self.summary_preset_draft.is_none() {
+                    presets_surface = presets_surface.child(
+                        Button::new("summary-preset-new")
+                            .outline()
+                            .compact()
+                            .icon(IconName::Plus)
+                            .label("New preset")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_summary_preset_editor(None, window, cx)
+                            })),
+                    );
+                }
                 let automation = settings_surface(cx).child(
                     div()
                         .h_flex()
@@ -6496,6 +6891,7 @@ impl Tenca {
                     .gap_5()
                     .w_full()
                     .child(summary_surface)
+                    .child(presets_surface)
                     .child(automation)
                     .into_any_element()
             }

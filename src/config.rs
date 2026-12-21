@@ -9,6 +9,15 @@ pub struct Ui {
     pub sidebar_collapsed: bool,
 }
 
+pub const DEFAULT_SUMMARY_PRESET: &str = "standard";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SummaryPreset {
+    pub id: String,
+    pub name: String,
+    pub instructions: String,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SummaryConfig {
@@ -16,6 +25,8 @@ pub struct SummaryConfig {
     pub model: String,
     pub api_key: String,
     pub auto: bool,
+    pub preset: String,
+    pub presets: Vec<SummaryPreset>,
 }
 
 impl Default for SummaryConfig {
@@ -25,6 +36,8 @@ impl Default for SummaryConfig {
             model: String::new(),
             api_key: String::new(),
             auto: false,
+            preset: DEFAULT_SUMMARY_PRESET.to_string(),
+            presets: Vec::new(),
         }
     }
 }
@@ -235,6 +248,8 @@ mod tests {
         assert!(!config.ui.sidebar_collapsed);
         assert!(!config.summary.auto);
         assert!(config.summary.model.is_empty());
+        assert_eq!(config.summary.preset, DEFAULT_SUMMARY_PRESET);
+        assert!(config.summary.presets.is_empty());
         assert!(config.onboarded);
         assert_eq!(config.engine_mode, None);
         assert_eq!(config.remote.provider, RemoteProvider::OpenAiCompatible);
@@ -332,10 +347,20 @@ mod tests {
         config.summary.base_url = "https://openrouter.ai/api/v1".to_string();
         config.summary.model = "test/model".to_string();
         config.summary.auto = true;
+        config.summary.preset = "custom-brief".to_string();
+        config.summary.presets.push(SummaryPreset {
+            id: "custom-brief".to_string(),
+            name: "Client brief".to_string(),
+            instructions: "Keep it short.".to_string(),
+        });
         let text = serde_json::to_string(&config).unwrap();
         let back: Config = serde_json::from_str(&text).unwrap();
         assert!(back.ui.sidebar_collapsed);
         assert_eq!(back.summary.model, "test/model");
         assert!(back.summary.auto);
+        assert_eq!(back.summary.preset, "custom-brief");
+        assert_eq!(back.summary.presets.len(), 1);
+        assert_eq!(back.summary.presets[0].name, "Client brief");
+        assert_eq!(back.summary.presets[0].instructions, "Keep it short.");
     }
 }
