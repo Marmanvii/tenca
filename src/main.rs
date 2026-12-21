@@ -20,6 +20,7 @@ use gpui_kit::component::*;
 use gpui_kit::*;
 use tenca::config::{Config, EngineMode, RemoteProvider, TranscriptionMode, DEFAULT_SUMMARY_PRESET};
 use tenca::engine::{DownloadState, Engine, EngineState, EngineStatus, ModelInfo};
+use tenca::errors;
 use tenca::export::{self, ExportKind};
 use tenca::meeting::{self, Meeting, Note};
 use tenca::playback::{self, Playback};
@@ -730,7 +731,18 @@ fn download_status(download: &DownloadState, speed: f64, include_file: bool) -> 
 
 fn engine_notice(status: &EngineStatus, speed: f64) -> (String, Option<f32>) {
     if let Some(error) = &status.error {
-        return (format!("Local engine: {error}"), None);
+        let message = if error.starts_with("Local engine")
+            || error.starts_with("The local engine")
+            || error.starts_with("Couldn't start the local engine")
+            || error.starts_with("llama.cpp")
+            || error.starts_with("Download ")
+            || error.starts_with("Choose a model")
+        {
+            error.clone()
+        } else {
+            format!("Local engine: {error}")
+        };
+        return (message, None);
     }
     if let Some(download) = &status.download {
         return (
@@ -1138,6 +1150,7 @@ impl Tenca {
                         .unwrap_or_default();
                     if let Err(err) = session::set_title(&path, &title) {
                         eprintln!("title: {err:#}");
+                        this.notice = Some(Notice::error(err.to_string(), None));
                     }
                     this.refresh_sessions(cx);
                     cx.notify();
@@ -1315,8 +1328,7 @@ impl Tenca {
                 .detach();
             }
             Err(err) => {
-                self.notice =
-                    Some(Notice::error(format!("Could not play audio: {err:#}"), None));
+                self.notice = Some(Notice::error(err.to_string(), None));
                 cx.notify();
             }
         }
@@ -1342,7 +1354,10 @@ impl Tenca {
             Err(err) => {
                 self.confirm_audio_delete = false;
                 self.notice = Some(Notice::error(
-                    format!("Could not delete the audio: {err}"),
+                    format!(
+                        "Couldn't delete the recording: {}.",
+                        errors::io_problem(&err)
+                    ),
                     None,
                 ));
             }
@@ -1395,21 +1410,26 @@ impl Tenca {
                             }
                             Err(err) => {
                                 this.notice = Some(Notice::error(
-                                    format!("Could not save the {label}: {err}"),
+                                    format!(
+                                        "Couldn't save the {label} to {}: {}.",
+                                        target.display(),
+                                        errors::io_problem(&err)
+                                    ),
                                     None,
                                 ));
                             }
                         },
                         Ok(Ok(None)) => {}
                         Ok(Err(err)) => {
+                            eprintln!("save dialog: {err:#}");
                             this.notice = Some(Notice::error(
-                                format!("Could not open the save dialog: {err:#}"),
+                                "Couldn't open the save dialog. Check that a system file picker is available, then try again.",
                                 None,
                             ));
                         }
                         Err(_) => {
                             this.notice = Some(Notice::error(
-                                "The save dialog closed unexpectedly.",
+                                "The save dialog closed before a file was chosen.",
                                 None,
                             ));
                         }
@@ -1485,16 +1505,24 @@ impl Tenca {
                 cx.background_executor()
                     .timer(Duration::from_secs(3))
                     .await;
+                // Check on every launch so a release published since the last
+                // run is found even when it is within the daily interval.
+                let alive = this
+                    .update(&mut cx, |this, cx| this.auto_check_updates(true, cx))
+                    .is_ok();
+                if !alive {
+                    return;
+                }
                 loop {
+                    cx.background_executor()
+                        .timer(Duration::from_secs(1800))
+                        .await;
                     let alive = this
                         .update(&mut cx, |this, cx| this.auto_check_updates(false, cx))
                         .is_ok();
                     if !alive {
                         break;
                     }
-                    cx.background_executor()
-                        .timer(Duration::from_secs(1800))
-                        .await;
                 }
             }
         })
@@ -1553,7 +1581,7 @@ impl Tenca {
                                 this.update(&mut cx, |this, cx| {
                                     this.update_in_flight = false;
                                     this.update = UpdateState::Failed(
-                                        "The update check stopped unexpectedly.".to_string(),
+                                        "Couldn't check for updates. Try again.".to_string(),
                                     );
                                     cx.notify();
                                 })
@@ -1607,10 +1635,9 @@ impl Tenca {
             Err(err) => {
                 if manual {
                     self.update = UpdateState::Failed(err);
-                } else {
-                    self.config.updates.last_checked = Some(now);
-                    self.config.save();
                 }
+                // Leave `last_checked` alone for automatic checks so the
+                // periodic loop retries after a transient network failure.
             }
         }
     }
@@ -1682,7 +1709,7 @@ impl Tenca {
                         Err(TryRecvError::Disconnected) => {
                             this.update(&mut cx, |this, cx| {
                                 this.update = UpdateState::Failed(
-                                    "The download stopped unexpectedly.".to_string(),
+                                    "The update download stopped unexpectedly. Try again.".to_string(),
                                 );
                                 cx.notify();
                             })
@@ -1701,7 +1728,7 @@ impl Tenca {
             Ok(()) => cx.quit(),
             Err(err) => {
                 self.update =
-                    UpdateState::Failed(format!("Could not install version {version}: {err}"));
+                    UpdateState::Failed(format!("Couldn't install version {version}. {err}"));
                 cx.notify();
             }
         }
@@ -1721,7 +1748,10 @@ impl Tenca {
             Err(err) => {
                 self.confirm_uninstall = false;
                 self.notice = Some(Notice::error(
-                    format!("Could not start the uninstall: {err}"),
+                    format!(
+                        "Couldn't start the uninstall: {}.",
+                        errors::io_problem(&err)
+                    ),
                     None,
                 ));
                 cx.notify();
@@ -1905,7 +1935,7 @@ impl Tenca {
             return;
         }
         if let Err(err) = self.engine.start_model_download(&model) {
-            self.notice = Some(Notice::error(format!("{err:#}"), None));
+            self.notice = Some(Notice::error(err.to_string(), None));
             cx.notify();
             return;
         }
@@ -1958,7 +1988,7 @@ impl Tenca {
                                 }
                                 Err(err) => {
                                     this.notice = Some(Notice::error(
-                                        format!("Could not download {label}: {err}"),
+                                        format!("Couldn't download {label}. {err}"),
                                         None,
                                     ));
                                 }
@@ -1999,7 +2029,7 @@ impl Tenca {
                 cx.notify();
             }
             Err(err) => {
-                self.notice = Some(Notice::error(format!("{err:#}"), None));
+                self.notice = Some(Notice::error(err.to_string(), None));
                 cx.notify();
             }
         }
@@ -2018,7 +2048,10 @@ impl Tenca {
             .trim()
             .to_string();
         if model.is_empty() {
-            self.notice = Some(Notice::error("Model is required.", None));
+            self.notice = Some(Notice::error(
+                "Choose a model or type a model ID first.",
+                None,
+            ));
             cx.notify();
             return;
         }
@@ -2051,7 +2084,7 @@ impl Tenca {
             let _ = tx.send(
                 engine
                     .apply_model(&work_base, &model)
-                    .map_err(|err| format!("{err:#}")),
+                    .map_err(|err| format!("{err}")),
             );
         });
 
@@ -2113,7 +2146,7 @@ impl Tenca {
                                 this.engine_applying = false;
                                 this.engine_status = this.engine.status(&base);
                                 this.notice = Some(Notice::error(
-                                    "The engine setup stopped unexpectedly.",
+                                    "Local engine setup stopped unexpectedly. Try again.",
                                     None,
                                 ));
                                 cx.notify();
@@ -2203,7 +2236,7 @@ impl Tenca {
                         None => preflight::run(&work_base),
                     })
                 }
-                Err(err) => Err(format!("{err:#}")),
+                Err(err) => Err(err.to_string()),
             };
             let _ = tx.send(Prep::Done(result));
         });
@@ -2290,7 +2323,7 @@ impl Tenca {
                                 this.checking = false;
                                 this.engine_status = this.engine.status(&base);
                                 this.notice = Some(Notice::error(
-                                    "The local engine setup stopped unexpectedly.",
+                                    "The local engine stopped unexpectedly. Try again.",
                                     None,
                                 ));
                                 this.sync_tray();
@@ -2311,10 +2344,7 @@ impl Tenca {
         let session = match Session::create() {
             Ok(session) => session,
             Err(err) => {
-                self.notice = Some(Notice::error(
-                    format!("Could not create the note: {err:#}"),
-                    None,
-                ));
+                self.notice = Some(Notice::error(err.to_string(), None));
                 cx.notify();
                 return;
             }
@@ -2337,7 +2367,10 @@ impl Tenca {
             Ok(pair) => pair,
             Err(err) => {
                 let _ = std::fs::remove_file(session.path());
-                self.notice = Some(Notice::error(format!("Could not start: {err:#}"), None));
+                self.notice = Some(Notice::error(
+                    format!("Couldn't start recording. {err}"),
+                    None,
+                ));
                 cx.notify();
                 return;
             }
@@ -2426,11 +2459,12 @@ impl Tenca {
                     pump(lines, batch_handle, cx);
                 }
                 Err(err) => {
+                    self.finish_meeting(path, cx);
                     self.notice = Some(Notice::error(
-                        format!("Could not start batch transcription: {err:#}"),
+                        format!("Couldn't start batch transcription. {err}"),
                         None,
                     ));
-                    self.finish_meeting(path, cx);
+                    cx.notify();
                 }
             }
             return;
@@ -2512,7 +2546,7 @@ impl Tenca {
             .map(|started| started.elapsed().as_secs_f64())
             .unwrap_or(0.0);
         if let Err(err) = meeting::add_note(&session_path, at, &text) {
-            self.notice = Some(Notice::error(format!("Could not save the note: {err:#}"), None));
+            self.notice = Some(Notice::error(err.to_string(), None));
             cx.notify();
             return;
         }
@@ -2540,6 +2574,8 @@ impl Tenca {
         }
         if let Err(err) = meeting::update_note(path, index, &text) {
             eprintln!("note: {err:#}");
+            self.notice = Some(Notice::error(err.to_string(), None));
+            cx.notify();
             return;
         }
         self.editing_note = None;
@@ -2553,6 +2589,8 @@ impl Tenca {
             .and_then(|meeting| meeting.notes.get(index).cloned());
         if let Err(err) = meeting::remove_note(path, index) {
             eprintln!("note: {err:#}");
+            self.notice = Some(Notice::error(err.to_string(), None));
+            cx.notify();
             return;
         }
         self.editing_note = None;
@@ -2573,10 +2611,7 @@ impl Tenca {
         let index = undo.index;
         let note = undo.note.clone();
         if let Err(err) = meeting::insert_note(&path, index, note) {
-            self.notice = Some(Notice::error(
-                format!("Could not restore the note: {err:#}"),
-                None,
-            ));
+            self.notice = Some(Notice::error(err.to_string(), None));
             cx.notify();
             return;
         }
@@ -2597,10 +2632,7 @@ impl Tenca {
         let markdown = undo.markdown.clone();
         let model = undo.model.clone().unwrap_or_default();
         if let Err(err) = meeting::write_summary(&path, &markdown, &model) {
-            self.notice = Some(Notice::error(
-                format!("Could not restore the summary: {err:#}"),
-                None,
-            ));
+            self.notice = Some(Notice::error(err.to_string(), None));
             cx.notify();
             return;
         }
@@ -2635,7 +2667,13 @@ impl Tenca {
         self.stop_playback();
         if let Err(err) = std::fs::remove_file(path) {
             if err.kind() != std::io::ErrorKind::NotFound {
-                self.notice = Some(Notice::error(format!("Could not delete: {err}"), None));
+                self.notice = Some(Notice::error(
+                    format!(
+                        "Couldn't delete the meeting: {}.",
+                        errors::io_problem(&err)
+                    ),
+                    None,
+                ));
                 cx.notify();
                 return;
             }
@@ -2907,7 +2945,7 @@ impl Tenca {
         let meeting = match meeting::read(&path) {
             Ok(meeting) => meeting,
             Err(err) => {
-                self.summary_error = Some((path, format!("{err:#}")));
+                self.summary_error = Some((path, err.to_string()));
                 cx.notify();
                 return;
             }
@@ -2960,7 +2998,7 @@ impl Tenca {
                             this.refresh_sessions(cx);
                         }
                         Err(err) => {
-                            this.summary_error = Some((active_path, format!("{err:#}")));
+                            this.summary_error = Some((active_path, err.to_string()));
                         }
                     }
                     cx.notify();
@@ -5566,7 +5604,7 @@ impl Tenca {
                 )
             }
             UpdateState::Failed(err) => (
-                format!("Update check failed. {err}"),
+                err,
                 true,
                 Button::new("retry-updates")
                     .outline()
@@ -8050,6 +8088,7 @@ fn pump(lines: Receiver<Line>, handle: Handle, cx: &mut Context<Tenca>) {
                                     session.append(line.channel, line.speaker, line.at, &line.text)
                                 {
                                     eprintln!("session: {err:#}");
+                                    this.notice = Some(Notice::error(err.to_string(), None));
                                 }
                             }
                             this.lines.push(line);
@@ -8073,7 +8112,7 @@ fn pump(lines: Receiver<Line>, handle: Handle, cx: &mut Context<Tenca>) {
                                 this.finish_meeting(finishing.path, cx);
                                 if let Some(message) = error {
                                     this.notice = Some(Notice::error(
-                                        format!("Transcription failed: {message}"),
+                                        format!("Transcription failed. {message}"),
                                         None,
                                     ));
                                     cx.notify();

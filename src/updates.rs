@@ -1,6 +1,7 @@
 //! Version check and self-update against GitHub releases. Requests go through
 //! `curl`, available on macOS, Linux and Windows 10+.
 
+use crate::errors;
 use anyhow::{anyhow, Context, Result};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -81,7 +82,7 @@ fn appimage_path() -> Option<PathBuf> {
 
 /// `Some` only when the published tag is newer than the running build.
 pub fn check() -> Result<Option<Release>> {
-    anyhow::ensure!(supported(), "updates are not available in this build");
+    anyhow::ensure!(supported(), "Automatic updates aren't available in this build.");
     let json = latest_json()?;
     let Some(release) = release_from(&json, target_asset())? else {
         return Ok(None);
@@ -96,7 +97,8 @@ fn latest_json() -> Result<serde_json::Value> {
     let body = curl(&format!(
         "https://api.github.com/repos/{REPO}/releases/latest"
     ))?;
-    serde_json::from_slice(&body).context("release json")
+    serde_json::from_slice(&body)
+        .map_err(|_| anyhow!("GitHub's response couldn't be read. Try again in a moment."))
 }
 
 fn checked_asset_name(name: &str) -> Result<&str> {
@@ -106,7 +108,7 @@ fn checked_asset_name(name: &str) -> Result<&str> {
             && !name.contains('\\')
             && name != "."
             && name != "..",
-        "invalid release asset name"
+        "The release has an invalid update file name."
     );
     Ok(name)
 }
@@ -130,9 +132,15 @@ fn release_from(json: &serde_json::Value, asset_name: &str) -> Result<Option<Rel
     };
     Ok(Some(Release {
         asset: asset_url(asset_name)
-            .ok_or_else(|| anyhow!("{asset_name} missing from the release"))?,
+            .ok_or_else(|| {
+                anyhow!(
+                    "This release doesn't include {asset_name} yet. Try again once publishing finishes."
+                )
+            })?,
         asset_name: asset_name.to_string(),
-        sums: asset_url("sha256sums.txt").ok_or_else(|| anyhow!("sha256sums.txt missing"))?,
+        sums: asset_url("sha256sums.txt").ok_or_else(|| {
+            anyhow!("This release is missing its checksum file. Try again once publishing finishes.")
+        })?,
         page: json["html_url"].as_str().unwrap_or_default().to_string(),
         version,
     }))
@@ -144,7 +152,11 @@ fn expected_checksum(sums: &str, asset_name: &str) -> Result<String> {
             let (hash, name) = line.split_once("  ")?;
             (name.trim() == asset_name).then(|| hash.trim().to_ascii_lowercase())
         })
-        .ok_or_else(|| anyhow!("no checksum for {asset_name}"))
+        .ok_or_else(|| {
+            anyhow!(
+                "The release checksum file doesn't list {asset_name}. Try again once publishing finishes."
+            )
+        })
 }
 
 fn sha256_file(path: &Path) -> Result<String> {
@@ -155,13 +167,14 @@ fn sha256_file(path: &Path) -> Result<String> {
             .arg(path)
             .arg("SHA256")
             .output()
-            .context("certutil is required to verify updates")?;
+            .context("certutil is required to verify updates. Install it and try again.")?;
         anyhow::ensure!(
             output.status.success(),
-            "certutil could not hash the update"
+            "certutil couldn't hash the update."
         );
         let text = String::from_utf8_lossy(&output.stdout);
-        return certutil_sha256(&text).ok_or_else(|| anyhow!("certutil returned no SHA-256 hash"));
+        return certutil_sha256(&text)
+            .ok_or_else(|| anyhow!("certutil couldn't read the update's SHA-256 hash."));
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -186,7 +199,9 @@ fn sha256_file(path: &Path) -> Result<String> {
                 return Ok(hash);
             }
         }
-        Err(anyhow!("sha256sum or shasum is required to verify updates"))
+        Err(anyhow!(
+            "Couldn't verify the update because sha256sum or shasum isn't installed."
+        ))
     }
 }
 
@@ -201,28 +216,46 @@ fn certutil_sha256(output: &str) -> Option<String> {
 
 /// Download the archive and check it against the release checksum list.
 pub fn download(release: &Release) -> Result<PathBuf> {
-    anyhow::ensure!(supported(), "updates are not available in this build");
+    anyhow::ensure!(supported(), "Automatic updates aren't available in this build.");
     let asset_name = checked_asset_name(&release.asset_name)?;
     let dir = std::env::temp_dir().join(format!("tenca-update-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir)?;
+    std::fs::create_dir_all(&dir).map_err(|err| {
+        anyhow!(
+            "Couldn't prepare the update folder: {}.",
+            errors::io_problem(&err)
+        )
+    })?;
     let archive = dir.join(asset_name);
 
-    std::fs::write(&archive, curl(&release.asset)?).context("download failed")?;
-    let sums = String::from_utf8(curl(&release.sums)?).context("checksum list")?;
+    let archive_bytes = curl(&release.asset)?;
+    std::fs::write(&archive, archive_bytes).map_err(|err| {
+        anyhow!(
+            "Couldn't save the update download: {}.",
+            errors::io_problem(&err)
+        )
+    })?;
+    let sums_bytes = curl(&release.sums)?;
+    let sums = String::from_utf8(sums_bytes)
+        .map_err(|_| anyhow!("The release checksum file couldn't be read."))?;
     let expected = expected_checksum(&sums, asset_name)?;
     let actual = sha256_file(&archive)?;
-    anyhow::ensure!(actual == expected, "checksum mismatch, not installing");
+    anyhow::ensure!(
+        actual == expected,
+        "The downloaded update failed verification and wasn't installed. Try again."
+    );
     Ok(archive)
 }
 
 /// Replace the installed copy and reopen it once this process is gone.
 pub fn apply(archive: &Path) -> Result<()> {
-    anyhow::ensure!(supported(), "updates are not available in this build");
+    anyhow::ensure!(supported(), "Automatic updates aren't available in this build.");
     #[cfg(target_os = "macos")]
     {
         let bundle =
-            crate::uninstall::bundle_path().ok_or_else(|| anyhow!("not running from a bundle"))?;
+            crate::uninstall::bundle_path().ok_or_else(|| {
+                anyhow!("Tenca isn't running from an app bundle, so it can't update itself.")
+            })?;
         apply_to(archive, &bundle, true)
     }
     #[cfg(target_os = "linux")]
@@ -236,7 +269,7 @@ pub fn apply(archive: &Path) -> Result<()> {
     #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         let _ = archive;
-        Err(anyhow!("updates are not available in this build"))
+        Err(anyhow!("Automatic updates aren't available in this build."))
     }
 }
 
@@ -244,7 +277,7 @@ pub fn apply(archive: &Path) -> Result<()> {
 fn apply_to(archive: &Path, bundle: &Path, relaunch: bool) -> Result<()> {
     let parent = bundle
         .parent()
-        .ok_or_else(|| anyhow!("bundle has no parent"))?;
+        .ok_or_else(|| anyhow!("Tenca couldn't locate its app bundle folder."))?;
     let mut script = format!(
         "sleep 1; rm -rf {bundle}; ditto -x -k {archive} {parent}; \
          xattr -dr com.apple.quarantine {bundle}",
@@ -272,7 +305,9 @@ fn apply_linux(archive: &Path) -> Result<()> {
         let exe = std::env::current_exe().context("could not locate the running Tenca binary")?;
         apply_binary_archive(archive, &exe)
     } else {
-        Err(anyhow!("unexpected Linux update asset: {name}"))
+        Err(anyhow!(
+            "The update file doesn't match this Linux installation: {name}."
+        ))
     }
 }
 
@@ -285,7 +320,12 @@ fn apply_binary_archive(archive: &Path, exe: &Path) -> Result<()> {
 fn apply_binary_archive_to(archive: &Path, exe: &Path, relaunch: bool) -> Result<()> {
     let work = std::env::temp_dir().join(format!("tenca-update-{}-unpack", std::process::id()));
     let _ = std::fs::remove_dir_all(&work);
-    std::fs::create_dir_all(&work).context("could not create update directory")?;
+    std::fs::create_dir_all(&work).map_err(|err| {
+        anyhow!(
+            "Couldn't prepare the update folder: {}.",
+            errors::io_problem(&err)
+        )
+    })?;
     let result = (|| -> Result<()> {
         let status = Command::new("tar")
             .args(["-xzf"])
@@ -296,10 +336,13 @@ fn apply_binary_archive_to(archive: &Path, exe: &Path, relaunch: bool) -> Result
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
-            .context("tar is required to unpack Linux updates")?;
-        anyhow::ensure!(status.success(), "could not unpack the update archive");
+            .context("tar is required to unpack Linux updates. Install tar and try again.")?;
+        anyhow::ensure!(
+            status.success(),
+            "The update archive couldn't be unpacked."
+        );
         let binary = find_update_binary(&work)
-            .ok_or_else(|| anyhow!("Tenca binary missing from the update archive"))?;
+            .ok_or_else(|| anyhow!("The update archive doesn't contain the Tenca binary."))?;
         stage_and_replace(&binary, exe, relaunch)
     })();
     let _ = std::fs::remove_dir_all(&work);
@@ -332,7 +375,12 @@ fn stage_and_replace(source: &Path, target: &Path, relaunch: bool) -> Result<()>
     let target = std::fs::canonicalize(target).unwrap_or_else(|_| target.to_path_buf());
     let parent = target
         .parent()
-        .ok_or_else(|| anyhow!("{} has no parent directory", target.display()))?;
+        .ok_or_else(|| {
+            anyhow!(
+                "Tenca couldn't locate the folder for its binary at {}.",
+                target.display()
+            )
+        })?;
     let name = target
         .file_name()
         .and_then(|name| name.to_str())
@@ -342,13 +390,13 @@ fn stage_and_replace(source: &Path, target: &Path, relaunch: bool) -> Result<()>
     if let Err(err) = std::fs::copy(source, &staged) {
         let _ = std::fs::remove_file(&staged);
         return Err(anyhow!(
-            "could not replace {}: {err}. If Tenca is installed system-wide, update it with sudo or reinstall.",
+            "Couldn't replace {}: {err}. If Tenca is installed system-wide, update it with sudo or reinstall.",
             target.display()
         ));
     }
     if let Err(err) = set_executable(&staged) {
         let _ = std::fs::remove_file(&staged);
-        return Err(anyhow!("could not mark the update executable: {err}"));
+        return Err(anyhow!("Couldn't mark the update executable: {err}."));
     }
     let mut script = format!("sleep 1; mv -f {} {}", quote(&staged), quote(&target));
     if relaunch {
@@ -581,8 +629,11 @@ fn curl(url: &str) -> Result<Vec<u8>> {
         .arg(url)
         .stderr(Stdio::null())
         .output()
-        .context("curl is required to check for updates")?;
-    anyhow::ensure!(out.status.success(), "request failed: {url}");
+        .context("curl is required to check for updates. Install curl and try again.")?;
+    anyhow::ensure!(
+        out.status.success(),
+        "Couldn't reach GitHub. Check your internet connection and try again."
+    );
     Ok(out.stdout)
 }
 

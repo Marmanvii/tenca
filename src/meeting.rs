@@ -1,6 +1,7 @@
 //! Reading a meeting file back. One markdown file, sections found by heading.
 
-use anyhow::{Context, Result};
+use crate::errors;
+use anyhow::{anyhow, Result};
 use std::path::Path;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -192,7 +193,13 @@ pub fn parse(text: &str) -> Meeting {
 }
 
 pub fn read(path: &Path) -> Result<Meeting> {
-    let text = std::fs::read_to_string(path).with_context(|| format!("read {path:?}"))?;
+    let text = std::fs::read_to_string(path).map_err(|err| {
+        anyhow!(
+            "Couldn't read the meeting file at {}: {}.",
+            path.display(),
+            errors::io_problem(&err)
+        )
+    })?;
     Ok(parse(&text))
 }
 
@@ -226,7 +233,13 @@ pub fn transcript_line(line: &Line) -> String {
 
 /// Rewrite the Notes section in place, leaving front matter and other sections alone.
 pub fn write_notes(path: &Path, notes: &[Note]) -> Result<()> {
-    let text = std::fs::read_to_string(path).with_context(|| format!("read {path:?}"))?;
+    let text = std::fs::read_to_string(path).map_err(|err| {
+        anyhow!(
+            "Couldn't read the meeting file at {}: {}.",
+            path.display(),
+            errors::io_problem(&err)
+        )
+    })?;
     let lines: Vec<&str> = text.lines().collect();
     let body = notes
         .iter()
@@ -292,7 +305,13 @@ pub fn write_notes(path: &Path, notes: &[Note]) -> Result<()> {
             }
         },
     }
-    std::fs::write(path, out).with_context(|| format!("write {path:?}"))?;
+    std::fs::write(path, out).map_err(|err| {
+        anyhow!(
+            "Couldn't save the meeting file at {}: {}.",
+            path.display(),
+            errors::io_problem(&err)
+        )
+    })?;
     Ok(())
 }
 
@@ -332,7 +351,13 @@ pub fn insert_note(path: &Path, index: usize, note: Note) -> Result<()> {
 
 /// Write the Summary section and record which model produced it.
 pub fn write_summary(path: &Path, markdown: &str, model: &str) -> Result<()> {
-    let text = std::fs::read_to_string(path).with_context(|| format!("read {path:?}"))?;
+    let text = std::fs::read_to_string(path).map_err(|err| {
+        anyhow!(
+            "Couldn't read the meeting file at {}: {}.",
+            path.display(),
+            errors::io_problem(&err)
+        )
+    })?;
     let mut lines: Vec<String> = text.lines().map(|line| line.to_string()).collect();
     let body = markdown.trim();
 
@@ -384,7 +409,13 @@ pub fn write_summary(path: &Path, markdown: &str, model: &str) -> Result<()> {
 
     let mut out = lines.join("\n");
     out.push('\n');
-    std::fs::write(path, out).with_context(|| format!("write {path:?}"))?;
+    std::fs::write(path, out).map_err(|err| {
+        anyhow!(
+            "Couldn't save the meeting file at {}: {}.",
+            path.display(),
+            errors::io_problem(&err)
+        )
+    })?;
     Ok(())
 }
 
