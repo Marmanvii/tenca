@@ -6682,6 +6682,7 @@ impl Tenca {
                                     .ghost()
                                     .flex_1()
                                     .min_w_0()
+                                    .h(px(52.))
                                     .px_2()
                                     .py_1()
                                     .selected(selected)
@@ -6728,6 +6729,7 @@ impl Tenca {
                                                 Label::new(instructions)
                                                     .text_xs()
                                                     .text_color(muted)
+                                                    .w_full()
                                                     .truncate(),
                                             ),
                                     ),
