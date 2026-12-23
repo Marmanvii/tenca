@@ -1,0 +1,282 @@
+use crate::app::prelude::*;
+use crate::app::*;
+use crate::app::util::*;
+use crate::app::views::*;
+
+impl Tenca {
+    pub(crate) fn meeting_tabs(
+        &mut self,
+        notes: &[Note],
+        cx: &mut Context<Self>,
+    ) -> TabBar {
+let notes_label = if notes.is_empty() {
+    "Notes".to_string()
+} else {
+    format!("Notes ({})", notes.len())
+};
+let tabs = TabBar::new("meeting-tabs")
+    .segmented()
+    .selected_index(match self.tab {
+        Tab::Transcript => 0,
+        Tab::Notes => 1,
+        Tab::Summary => 2,
+    })
+    .on_click(cx.listener(|this, index: &usize, _window, cx| {
+        this.tab = match *index {
+            0 => Tab::Transcript,
+            1 => Tab::Notes,
+            _ => Tab::Summary,
+        };
+        cx.notify();
+    }))
+    .children(vec![
+        UiTab::new().label("Transcript"),
+        UiTab::new().label(notes_label),
+        UiTab::new().label("Summary"),
+    ]);
+        tabs
+    }
+
+    pub(crate) fn meeting_heading(
+        &mut self,
+        path: &Path,
+        subtitle: String,
+        compact_actions: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+let for_reveal = path.to_path_buf();
+let for_copy = path.to_path_buf();
+let title_text = self
+    .sessions
+    .iter()
+    .find(|entry| entry.path == path)
+    .map(title_of)
+    .unwrap_or_else(|| "Meeting".to_string());
+let title_row = if self.renaming {
+    div()
+        .h_flex()
+        .items_center()
+        .gap_3()
+        .w_full()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .children(self.title_input.as_ref().map(|input| {
+                    Input::new(input).aria_label("Meeting title")
+                })),
+        )
+        .child(
+            Button::new("rename-done")
+                .compact()
+                .icon(IconName::Check)
+                .label("Done")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.renaming = false;
+                    this.refresh_sessions(cx);
+                    cx.notify();
+                })),
+        )
+} else {
+    let mut rename = Button::new("rename")
+        .ghost()
+        .compact()
+        .icon(IconName::Pencil)
+        .accessibility_label("Rename")
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.renaming = true;
+            cx.notify();
+        }));
+    let mut reveal = Button::new("reveal")
+        .ghost()
+        .compact()
+        .icon(IconName::FolderOpen)
+        .accessibility_label(reveal_label())
+        .on_click(move |_, _, _| {
+            platform::reveal(&for_reveal);
+        });
+    let mut copy = Button::new("copy")
+        .ghost()
+        .compact()
+        .icon(IconName::Copy)
+        .accessibility_label("Copy")
+        .on_click(move |_, _, _| {
+            if let Ok(text) = std::fs::read_to_string(&for_copy) {
+                platform::copy(&text);
+            }
+        });
+    let mut delete = Button::new("delete")
+        .custom(danger_ghost(cx))
+        .compact()
+        .icon(IconName::Trash)
+        .accessibility_label("Delete")
+        .disabled(self.summary_target.as_deref() == Some(path))
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.confirm_delete = true;
+            this.confirm_audio_delete = false;
+            cx.notify();
+        }));
+    if compact_actions {
+        rename = rename.tooltip("Rename");
+        reveal = reveal.tooltip(reveal_label());
+        copy = copy.tooltip("Copy");
+        delete = delete.tooltip("Delete");
+    } else {
+        rename = rename.label("Rename");
+        reveal = reveal.label(reveal_label());
+        copy = copy.label("Copy");
+        delete = delete.label("Delete");
+    }
+    div()
+        .h_flex()
+        .items_center()
+        .gap(if compact_actions { px(4.) } else { px(12.) })
+        .w_full()
+        .child(
+            div().flex_1().min_w_0().child(
+                Label::new(title_text)
+                    .text_3xl()
+                    .line_height(rems(2.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .truncate(),
+            ),
+        )
+        .child(rename)
+        .child(reveal)
+        .child(copy)
+        .child(delete)
+};
+let heading = div()
+    .h_flex()
+    .items_start()
+    .gap_3()
+    .w_full()
+    .child(page_icon(IconName::FileText, cx))
+    .child(
+        div()
+            .v_flex()
+            .gap_2()
+            .flex_1()
+            .min_w_0()
+            .child(title_row)
+            .child(
+                Label::new(subtitle)
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground),
+            ),
+    );
+
+let top = div()
+    .v_flex()
+    .gap_4()
+    .w_full()
+    .child(heading)
+    .child(divider(cx));
+        top
+    }
+
+    pub(crate) fn meeting_filter_bar(
+        &mut self,
+        path: &Path,
+        lines: &[meeting::Line],
+        active_line: Option<usize>,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        if self.tab == Tab::Transcript && !lines.is_empty() {
+            let you = lines.iter().filter(|line| line.channel == 0).count();
+            let mut remote_speakers: Vec<Option<usize>> = Vec::new();
+            for line in lines {
+                if line.channel != 0 && !remote_speakers.contains(&line.speaker) {
+                    remote_speakers.push(line.speaker);
+                }
+            }
+            remote_speakers.sort_by_key(|speaker| speaker.map(|n| n as isize).unwrap_or(-1).max(0));
+            let mut filters = vec![
+                (
+                    SpeakerFilter::All,
+                    "speaker-all".to_string(),
+                    format!("All ({})", lines.len()),
+                ),
+                (
+                    SpeakerFilter::You,
+                    "speaker-you".to_string(),
+                    format!("You ({you})"),
+                ),
+            ];
+            for speaker in remote_speakers {
+                let count = lines
+                    .iter()
+                    .filter(|line| line.channel != 0 && line.speaker == speaker)
+                    .count();
+                let id = match speaker {
+                    Some(number) => format!("speaker-them-{number}"),
+                    None => "speaker-them".to_string(),
+                };
+                filters.push((
+                    SpeakerFilter::Them(speaker),
+                    id,
+                    format!("{} ({count})", meeting::speaker_name(1, speaker)),
+                ));
+            }
+            let mut bar = toolbar(cx)
+                .child(Icon::new(IconName::ListFilter).text_color(cx.theme().muted_foreground))
+                .child(
+                    Label::new("Speaker")
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground),
+                );
+            for (filter, id, label) in filters {
+                let active = self.speaker == filter;
+                let button = if active {
+                    Button::new(id).outline().compact()
+                } else {
+                    Button::new(id).ghost().compact()
+                };
+                bar = bar.child(button.label(label).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.speaker = filter;
+                        this.transcript_scroll = ScrollHandle::new();
+                        cx.notify();
+                    },
+                )));
+            }
+            if active_line.is_some() && !self.follow_playback {
+                bar = bar.child(
+                    Button::new("current-line")
+                        .outline()
+                        .compact()
+                        .icon(IconName::ArrowDown)
+                        .label("Current line")
+                        .tooltip("Jump to the line being played")
+                        .on_click(cx.listener(|this, _, _, cx| this.follow_current_line(cx))),
+                );
+            }
+            let transcript_path = path.to_path_buf();
+            bar = bar
+                .child(div().flex_1())
+                .child(
+                    Button::new("copy-transcript")
+                        .ghost()
+                        .compact()
+                        .icon(IconName::Copy)
+                        .label("Copy transcript")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.copy_export(ExportKind::Transcript, cx)
+                        })),
+                )
+                .child(
+                    Button::new("save-transcript")
+                        .outline()
+                        .compact()
+                        .icon(IconName::FileDown)
+                        .label(ExportKind::Transcript.save_label())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.save_export(&transcript_path, ExportKind::Transcript, cx)
+                        })),
+                );
+            Some(bar)
+        } else {
+            None
+        }
+    }
+}

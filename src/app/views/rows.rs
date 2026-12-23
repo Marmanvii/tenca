@@ -1,0 +1,305 @@
+use crate::app::prelude::*;
+use crate::app::*;
+use crate::app::util::*;
+use crate::app::views::*;
+
+pub(crate) fn meeting_context_menu(
+    entry: session::Entry,
+    delete_disabled: bool,
+    weak: WeakEntity<Tenca>,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    move |menu, _window, _cx| {
+        let open_entry = entry.clone();
+        let open_weak = weak.clone();
+        let rename_entry = entry.clone();
+        let rename_weak = weak.clone();
+        let reveal_path = entry.path.clone();
+        let copy_path = entry.path.clone();
+        let delete_entry = entry.clone();
+        let delete_weak = weak.clone();
+        menu.item(
+            PopupMenuItem::new("Open")
+                .icon(IconName::FileText)
+                .on_click(move |_, window, cx| {
+                    let entry = open_entry.clone();
+                    let _ = open_weak.update(cx, |this, cx| this.open(entry, window, cx));
+                }),
+        )
+        .separator()
+        .item(
+            PopupMenuItem::new("Rename")
+                .icon(IconName::Pencil)
+                .on_click(move |_, window, cx| {
+                    let entry = rename_entry.clone();
+                    let _ = rename_weak.update(cx, |this, cx| {
+                        this.rename_entry(entry, window, cx);
+                    });
+                }),
+        )
+        .item(
+            PopupMenuItem::new(reveal_label())
+                .icon(IconName::FolderOpen)
+                .on_click(move |_, _, _| platform::reveal(&reveal_path)),
+        )
+        .item(
+            PopupMenuItem::new("Copy")
+                .icon(IconName::Copy)
+                .on_click(move |_, _, _| {
+                    if let Ok(text) = std::fs::read_to_string(&copy_path) {
+                        platform::copy(&text);
+                    }
+                }),
+        )
+        .separator()
+        .item(
+            PopupMenuItem::new("Delete")
+                .icon(IconName::Trash)
+                .danger()
+                .disabled(delete_disabled)
+                .on_click(move |_, window, cx| {
+                    let entry = delete_entry.clone();
+                    let _ = delete_weak.update(cx, |this, cx| {
+                        this.request_delete_entry(entry, window, cx);
+                    });
+                }),
+        )
+    }
+}
+
+pub(crate) fn sidebar_library_row(
+    entry: &session::Entry,
+    active: bool,
+    cx: &mut Context<Tenca>,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Button {
+    let primary = cx.theme().primary;
+    let foreground = cx.theme().foreground;
+    let muted = cx.theme().muted_foreground;
+    let title = title_of(entry);
+    let date = when(&entry.name);
+    let mut button = Button::new(format!("recent-{}", entry.name))
+        .ghost()
+        .w_full()
+        .h(px(52.))
+        .px_2()
+        .rounded_lg()
+        .selected(active)
+        .accessibility_label(title.clone())
+        .on_click(on_click);
+    if active {
+        button = button.bg(primary.opacity(0.09));
+    }
+    button.child(
+        div()
+            .h_flex()
+            .items_center()
+            .gap_2()
+            .w_full()
+            .min_w_0()
+            .child(
+                div()
+                    .w(px(3.))
+                    .h(px(26.))
+                    .rounded_full()
+                    .bg(if active {
+                        primary
+                    } else {
+                        primary.opacity(0.0)
+                    }),
+            )
+            .child(
+                div()
+                    .h_flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(30.))
+                    .h(px(30.))
+                    .flex_shrink_0()
+                    .rounded_md()
+                    .bg(if active {
+                        primary.opacity(0.12)
+                    } else {
+                        muted.opacity(0.12)
+                    })
+                    .child(
+                        Icon::new(IconName::FileText)
+                            .size(px(15.))
+                            .text_color(if active { primary } else { muted }),
+                    ),
+            )
+            .child(
+                div()
+                    .v_flex()
+                    .gap(px(1.))
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        Label::new(title)
+                            .text_sm()
+                            .font_weight(if active {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::MEDIUM
+                            })
+                            .text_color(foreground)
+                            .truncate(),
+                    )
+                    .child(
+                        Label::new(date)
+                            .text_xs()
+                            .text_color(muted)
+                            .truncate(),
+                    ),
+            ),
+    )
+}
+
+pub(crate) fn line_row(
+    id: String,
+    channel: usize,
+    speaker: Option<usize>,
+    at: f64,
+    text: &str,
+    active: bool,
+    cx: &mut Context<Tenca>,
+    focus: Option<FocusHandle>,
+    on_click: Option<Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>>,
+) -> impl IntoElement {
+    let who = meeting::speaker_name(channel, speaker);
+    let row_bg = if active {
+        cx.theme().primary.opacity(0.08)
+    } else {
+        cx.theme().background
+    };
+    let time_color = if active {
+        cx.theme().primary
+    } else {
+        cx.theme().muted_foreground
+    };
+    let mut row = div()
+        .id(id)
+        .h_flex()
+        .items_start()
+        .gap_3()
+        .w_full()
+        .mx(px(-8.))
+        .px(px(8.))
+        .py(px(6.))
+        .rounded_md()
+        .bg(row_bg);
+    if let (Some(focus), Some(on_click)) = (focus, on_click) {
+        row = row
+            .track_focus(&focus)
+            .tab_index(0)
+            .cursor_pointer()
+            .focus_visible(|style| style.bg(cx.theme().muted.opacity(0.6)))
+            .hover(|style| style.bg(cx.theme().muted.opacity(0.5)))
+            .on_click(on_click);
+    }
+    row.child(
+        div().w(px(44.)).flex_shrink_0().child(
+            Label::new(clock(at))
+                .text_xs()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_color(time_color),
+        ),
+    )
+    .child(
+        div().w(px(44.)).flex_shrink_0().child(
+            Label::new(who)
+                .text_xs()
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(cx.theme().muted_foreground),
+        ),
+    )
+    .child(
+        div().flex_1().min_w_0().child(
+            Label::new(text.to_string())
+                .text_base()
+                .line_height(rems(1.5)),
+        ),
+    )
+}
+
+pub(crate) fn live_note_row(id: String, note: &Note, cx: &mut Context<Tenca>) -> impl IntoElement {
+    div()
+        .id(id)
+        .v_flex()
+        .gap(px(2.))
+        .w_full()
+        .py(px(4.))
+        .child(
+            Label::new(clock(note.at))
+                .text_xs()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_color(cx.theme().muted_foreground),
+        )
+        .child(
+            Label::new(note.text.clone())
+                .text_sm()
+                .line_height(rems(1.4)),
+        )
+}
+
+pub(crate) fn saved_note_row(
+    id: String,
+    index: usize,
+    note: &Note,
+    path: &Path,
+    cx: &mut Context<Tenca>,
+) -> impl IntoElement {
+    let jump_at = note.at;
+    let delete_path = path.to_path_buf();
+    div()
+        .id(id)
+        .h_flex()
+        .items_center()
+        .gap_3()
+        .w_full()
+        .py(px(6.))
+        .child(
+            Button::new(format!("note-jump-{index}"))
+                .ghost()
+                .compact()
+                .label(clock(note.at))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.jump_to_note_time(jump_at, cx)
+                })),
+        )
+        .child(
+            div().flex_1().min_w_0().child(
+                Label::new(note.text.clone())
+                    .text_base()
+                    .line_height(rems(1.5)),
+            ),
+        )
+        .child(
+            Button::new(format!("note-edit-{index}"))
+                .ghost()
+                .compact()
+                .icon(IconName::SquarePen)
+                .label("Edit")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let text = this
+                        .viewing
+                        .as_ref()
+                        .and_then(|open| open.meeting.notes.get(index))
+                        .map(|note| note.text.clone())
+                        .unwrap_or_default();
+                    let input = cx.new(|cx| InputState::new(window, cx).default_value(text));
+                    this.note_edit = Some(input);
+                    this.editing_note = Some(index);
+                    cx.notify();
+                })),
+        )
+        .child(
+            Button::new(format!("note-delete-{index}"))
+                .custom(danger_ghost(cx))
+                .compact()
+                .icon(IconName::Trash)
+                .label("Delete")
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.delete_note(&delete_path, index, cx)
+                })),
+        )
+}
