@@ -109,6 +109,7 @@ impl Tenca {
             - px(72.);
         let stack_notes = content_width < px(760.);
         let viewport_height = window.viewport_size().height.as_f32();
+        let transcript_height_px = (viewport_height * 0.4).clamp(220.0, 320.0);
         let notes_height_px = (viewport_height * 0.34).clamp(200.0, 280.0);
 
         let mut transcript_rows = div().v_flex().gap_0();
@@ -190,6 +191,7 @@ impl Tenca {
             .v_flex()
             .gap_4()
             .w_full()
+            .flex_shrink_0()
             .child(page_heading(IconName::Mic, "Recording", subtitle, stop, cx))
             .child(divider(cx));
 
@@ -198,6 +200,7 @@ impl Tenca {
             .items_center()
             .gap_5()
             .w_full()
+            .flex_shrink_0()
             .rounded_lg()
             .border_1()
             .border_color(border)
@@ -241,6 +244,7 @@ impl Tenca {
                 .items_center()
                 .gap_3()
                 .w_full()
+                .flex_shrink_0()
                 .rounded_md()
                 .border_1()
                 .border_color(cx.theme().danger.opacity(0.28))
@@ -338,9 +342,8 @@ impl Tenca {
                     .child(transcript_rows),
             );
 
-        let notes_card = div()
+        let mut notes_card = div()
             .v_flex()
-            .flex_1()
             .min_h_0()
             .w_full()
             .rounded_lg()
@@ -359,19 +362,28 @@ impl Tenca {
                     .py_3()
                     .child(note_rows),
             );
+        if stack_notes {
+            notes_card = notes_card
+                .h(px(notes_height_px))
+                .flex_shrink_0();
+        } else {
+            notes_card = notes_card.flex_1();
+        }
 
         let mut transcript_pane = div()
             .v_flex()
             .gap_3()
-            .flex_1()
             .min_w_0()
             .min_h_0()
             .child(transcript_header)
             .child(transcript_card);
         if stack_notes {
-            transcript_pane = transcript_pane.min_h(px(150.));
+            transcript_pane = transcript_pane
+                .w_full()
+                .h(px(transcript_height_px))
+                .flex_shrink_0();
         } else {
-            transcript_pane = transcript_pane.h_full();
+            transcript_pane = transcript_pane.flex_1().h_full();
         }
 
         let mut notes_pane = div()
@@ -414,10 +426,7 @@ impl Tenca {
             )
             .child(notes_card);
         if stack_notes {
-            notes_pane = notes_pane
-                .w_full()
-                .h(px(notes_height_px))
-                .flex_shrink_0();
+            notes_pane = notes_pane.w_full().flex_shrink_0();
         } else {
             notes_pane = notes_pane.w(px(280.)).h_full().flex_shrink_0();
         }
@@ -427,10 +436,9 @@ impl Tenca {
                 .v_flex()
                 .items_stretch()
                 .gap_4()
-                .flex_1()
-                .min_h(px(150. + 16. + notes_height_px))
                 .w_full()
                 .min_w_0()
+                .flex_shrink_0()
                 .child(transcript_pane)
                 .child(notes_pane)
         } else {
