@@ -64,7 +64,7 @@ impl Tenca {
         let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search meetings"));
         let note_input = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder("Add a note — Enter saves, Shift+Enter adds a line")
+                .placeholder("Write a note…")
                 .auto_grow(1, 6)
                 .submit_on_enter(true)
                 .autocorrect(true)

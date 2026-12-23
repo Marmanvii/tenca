@@ -154,7 +154,7 @@ impl Tenca {
         let mut note_rows = div().v_flex().gap_1();
         if self.notes.is_empty() {
             note_rows = note_rows.child(
-                Label::new("Notes are timestamped to the moment you add them.")
+                Label::new("No notes yet")
                     .text_sm()
                     .text_color(muted),
             );
@@ -386,43 +386,30 @@ impl Tenca {
             transcript_pane = transcript_pane.flex_1().h_full();
         }
 
+        let add_note = Button::new("add-note")
+            .outline()
+            .compact()
+            .label("Add note")
+            .tooltip("Enter saves · Shift+Enter adds a line")
+            .on_click(cx.listener(|this, _, window, cx| this.add_note(window, cx)));
         let mut notes_pane = div()
             .v_flex()
             .gap_3()
             .min_h_0()
-            .child(section_heading("Notes", self.notes.len().to_string(), cx))
             .child(
                 div()
-                    .v_flex()
+                    .h_flex()
+                    .items_center()
                     .gap_2()
                     .w_full()
-                    .child(
-                        Textarea::new(&self.note_input)
-                            .aria_label("Add a note")
-                            .w_full(),
-                    )
-                    .child(
-                        div()
-                            .h_flex()
-                            .items_center()
-                            .gap_2()
-                            .w_full()
-                            .child(
-                                Label::new("Enter saves · Shift+Enter adds a line")
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .flex_1(),
-                            )
-                            .child(
-                                Button::new("add-note")
-                                    .outline()
-                                    .compact()
-                                    .label("Add note")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.add_note(window, cx)
-                                    })),
-                            ),
-                    ),
+                    .child(section_heading("Notes", self.notes.len().to_string(), cx))
+                    .child(div().flex_1())
+                    .child(add_note),
+            )
+            .child(
+                Textarea::new(&self.note_input)
+                    .aria_label("Add a note")
+                    .w_full(),
             )
             .child(notes_card);
         if stack_notes {
