@@ -181,7 +181,14 @@ impl Tenca {
                         .text_sm(),
                 )
                 .child(div().flex_1())
-                .child(
+                .child(if let Some(url) = preflight::MIC_SETTINGS {
+                    Button::new("mic-settings")
+                        .outline()
+                        .compact()
+                        .label("Open Settings")
+                        .on_click(move |_, _, _| platform::open(url))
+                        .into_any_element()
+                } else {
                     Button::new("mic-settings")
                         .outline()
                         .compact()
@@ -192,8 +199,9 @@ impl Tenca {
                             this.settings_section = SettingsSection::Transcription;
                             this.live = false;
                             cx.notify();
-                        })),
-                )
+                        }))
+                        .into_any_element()
+                })
         });
 
         let at_bottom = self.live_scroll.max_offset().y + self.live_scroll.offset().y <= px(24.);

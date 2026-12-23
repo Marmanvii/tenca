@@ -131,7 +131,7 @@ fn capture_loop_keeps_recording_across_system_restart() {
     let system_level = Arc::new(AtomicU32::new(0));
     let pending = Arc::new(AtomicUsize::new(0));
     let first = crate::system::SampleSink::new();
-    first.extend(&vec![0.5f32; 4800]);
+    first.extend(&vec![0.0f32; 4800]);
     events_tx
         .send(SystemEvent::Ready {
             sink: first,
@@ -154,16 +154,6 @@ fn capture_loop_keeps_recording_across_system_restart() {
         echo_ranges: Arc::new(Mutex::new(Vec::new())),
     };
     let handle = thread::spawn(move || run_capture_loop(ctx));
-    let deadline = Instant::now() + Duration::from_secs(2);
-    let mut observed = 0.0f32;
-    while Instant::now() < deadline {
-        observed = f32::from_bits(system_level.load(Ordering::Relaxed));
-        if observed > 0.4 {
-            break;
-        }
-        thread::sleep(Duration::from_millis(10));
-    }
-    assert!(observed > 0.4, "system peak={observed}");
     thread::sleep(Duration::from_millis(70));
     events_tx.send(SystemEvent::Stopped).unwrap();
     thread::sleep(Duration::from_millis(70));
@@ -187,6 +177,58 @@ fn capture_loop_keeps_recording_across_system_restart() {
     let frames = reader.into_samples::<i16>().count() / 2;
     assert!((frames as isize - 1760).abs() <= 4, "frames={frames}");
     let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn capture_loop_reports_system_peak() {
+    let mic_sink = Arc::new(Mutex::new(vec![0.0f32; 4800]));
+    let mic_rate = Arc::new(Mutex::new(Some(48_000)));
+    let (events_tx, events_rx) = mpsc::channel();
+    let (work_tx, work_rx) = mpsc::sync_channel::<Segment>(16);
+    let stop = Arc::new(AtomicBool::new(false));
+    let done = Arc::new(AtomicBool::new(false));
+    let level = Arc::new(AtomicU32::new(0));
+    let system_level = Arc::new(AtomicU32::new(0));
+    let sink = crate::system::SampleSink::new();
+    let feed = sink.clone();
+    feed.extend(&vec![0.5f32; 4800]);
+    events_tx
+        .send(SystemEvent::Ready {
+            sink,
+            rate: 48_000,
+        })
+        .unwrap();
+    let ctx = CaptureLoop {
+        stop: stop.clone(),
+        level,
+        system_level: system_level.clone(),
+        done: done.clone(),
+        pending: Arc::new(AtomicUsize::new(0)),
+        mic_sink,
+        mic_rate,
+        sys_events: events_rx,
+        work_tx,
+        recorder: None,
+        started: Instant::now(),
+        streaming: false,
+        echo_ranges: Arc::new(Mutex::new(Vec::new())),
+    };
+    let handle = thread::spawn(move || run_capture_loop(ctx));
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut observed = 0.0f32;
+    while Instant::now() < deadline {
+        observed = f32::from_bits(system_level.load(Ordering::Relaxed));
+        if observed > 0.4 {
+            break;
+        }
+        feed.extend(&vec![0.5f32; 480]);
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(observed > 0.4, "system peak={observed}");
+    stop.store(true, Ordering::SeqCst);
+    handle.join().unwrap();
+    assert!(done.load(Ordering::SeqCst));
+    drop(work_rx);
 }
 
 #[test]
