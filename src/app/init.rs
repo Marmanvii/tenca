@@ -63,7 +63,11 @@ impl Tenca {
         });
         let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search meetings"));
         let note_input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Add a note and press Enter")
+            TextareaState::new(window, cx)
+                .placeholder("Add a note — Enter saves, Shift+Enter adds a line")
+                .auto_grow(1, 6)
+                .submit_on_enter(true)
+                .autocorrect(true)
         });
         let summary_endpoint = cx.new(|cx| {
             InputState::new(window, cx)
@@ -114,7 +118,7 @@ impl Tenca {
             }),
             cx.subscribe_in(&note_input, window, {
                 move |this, _, event: &InputEvent, window, cx| {
-                    if let InputEvent::PressEnter { .. } = event {
+                    if let InputEvent::PressEnter { shift: false, .. } = event {
                         this.add_note(window, cx);
                     }
                 }
@@ -192,7 +196,8 @@ impl Tenca {
             title_input: None,
             subscriptions,
             notice: None,
-            level: 0.0,
+            meters: None,
+            mic_silent: false,
             lines: Vec::new(),
             handle: None,
             finishing: None,
@@ -208,10 +213,13 @@ impl Tenca {
             settings_section: SettingsSection::Transcription,
             renaming: false,
             note_input,
+            note_focus_pending: false,
             notes: Vec::new(),
             transcript_scroll: ScrollHandle::new(),
             editing_note: None,
+            editing_note_live: false,
             note_edit: None,
+            note_edit_subscription: None,
             summary_endpoint,
             summary_model,
             summary_key,

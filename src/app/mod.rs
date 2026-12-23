@@ -6,6 +6,7 @@ pub(crate) mod engine_ctl;
 pub(crate) mod export_actions;
 pub(crate) mod init;
 pub(crate) mod library;
+pub(crate) mod meters;
 pub(crate) mod notes;
 pub(crate) mod onboarding;
 pub(crate) mod playback_ctl;
@@ -18,6 +19,7 @@ pub(crate) mod util;
 pub(crate) mod views;
 pub(crate) mod window;
 
+use crate::app::meters::AudioMeters;
 use crate::app::prelude::*;
 use crate::app::util::DownloadRate;
 
@@ -207,7 +209,8 @@ pub(crate) struct Tenca {
     title_input: Option<Entity<InputState>>,
     subscriptions: Vec<Subscription>,
     notice: Option<Notice>,
-    level: f32,
+    meters: Option<Entity<AudioMeters>>,
+    mic_silent: bool,
     lines: Vec<Line>,
     handle: Option<Handle>,
     finishing: Option<Finishing>,
@@ -222,11 +225,14 @@ pub(crate) struct Tenca {
     tab: Tab,
     settings_section: SettingsSection,
     renaming: bool,
-    note_input: Entity<InputState>,
+    note_input: Entity<TextareaState>,
+    note_focus_pending: bool,
     notes: Vec<Note>,
     transcript_scroll: ScrollHandle,
     editing_note: Option<usize>,
-    note_edit: Option<Entity<InputState>>,
+    editing_note_live: bool,
+    note_edit: Option<Entity<TextareaState>>,
+    note_edit_subscription: Option<Subscription>,
     summary_endpoint: Entity<InputState>,
     summary_model: Entity<InputState>,
     summary_key: Entity<InputState>,

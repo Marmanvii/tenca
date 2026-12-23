@@ -42,6 +42,7 @@ fn handle_tracks_pending_and_inflight_work() {
         stop: Arc::new(AtomicBool::new(false)),
         cancel: Arc::new(AtomicBool::new(false)),
         level: Arc::new(AtomicU32::new(0)),
+        system_level: Arc::new(AtomicU32::new(0)),
         done: Arc::new(AtomicBool::new(false)),
         pending: Arc::new(AtomicUsize::new(0)),
         inflight: Arc::new(AtomicUsize::new(0)),
@@ -58,6 +59,35 @@ fn handle_tracks_pending_and_inflight_work() {
     assert!(!handle.has_work());
     handle.cancel();
     assert!(handle.cancel.load(Ordering::SeqCst));
+}
+
+#[test]
+fn handle_reports_microphone_and_system_levels() {
+    let handle = Handle {
+        stop: Arc::new(AtomicBool::new(false)),
+        cancel: Arc::new(AtomicBool::new(false)),
+        level: Arc::new(AtomicU32::new(0)),
+        system_level: Arc::new(AtomicU32::new(0)),
+        done: Arc::new(AtomicBool::new(false)),
+        pending: Arc::new(AtomicUsize::new(0)),
+        inflight: Arc::new(AtomicUsize::new(0)),
+        echo_ranges: Arc::new(Mutex::new(Vec::new())),
+        error: Arc::new(Mutex::new(None)),
+    };
+    assert_eq!(handle.level(), 0.0);
+    assert_eq!(handle.system_level(), 0.0);
+    handle.level.store(0.25f32.to_bits(), Ordering::Relaxed);
+    handle
+        .system_level
+        .store(0.5f32.to_bits(), Ordering::Relaxed);
+    assert_eq!(handle.level(), 0.25);
+    assert_eq!(handle.system_level(), 0.5);
+}
+
+#[test]
+fn peak_reads_the_loudest_sample() {
+    assert_eq!(peak(&[0.1, -0.4, 0.2]), 0.4);
+    assert_eq!(peak(&[]), 0.0);
 }
 
 #[test]
@@ -98,6 +128,7 @@ fn capture_loop_keeps_recording_across_system_restart() {
     let stop = Arc::new(AtomicBool::new(false));
     let done = Arc::new(AtomicBool::new(false));
     let level = Arc::new(AtomicU32::new(0));
+    let system_level = Arc::new(AtomicU32::new(0));
     let pending = Arc::new(AtomicUsize::new(0));
     let first = crate::system::SampleSink::new();
     first.extend(&vec![0.0f32; 4800]);
@@ -110,6 +141,7 @@ fn capture_loop_keeps_recording_across_system_restart() {
     let ctx = CaptureLoop {
         stop: stop.clone(),
         level,
+        system_level: system_level.clone(),
         done: done.clone(),
         pending,
         mic_sink: mic_sink.clone(),
@@ -145,6 +177,58 @@ fn capture_loop_keeps_recording_across_system_restart() {
     let frames = reader.into_samples::<i16>().count() / 2;
     assert!((frames as isize - 1760).abs() <= 4, "frames={frames}");
     let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn capture_loop_reports_system_peak() {
+    let mic_sink = Arc::new(Mutex::new(vec![0.0f32; 4800]));
+    let mic_rate = Arc::new(Mutex::new(Some(48_000)));
+    let (events_tx, events_rx) = mpsc::channel();
+    let (work_tx, work_rx) = mpsc::sync_channel::<Segment>(16);
+    let stop = Arc::new(AtomicBool::new(false));
+    let done = Arc::new(AtomicBool::new(false));
+    let level = Arc::new(AtomicU32::new(0));
+    let system_level = Arc::new(AtomicU32::new(0));
+    let sink = crate::system::SampleSink::new();
+    let feed = sink.clone();
+    feed.extend(&vec![0.5f32; 4800]);
+    events_tx
+        .send(SystemEvent::Ready {
+            sink,
+            rate: 48_000,
+        })
+        .unwrap();
+    let ctx = CaptureLoop {
+        stop: stop.clone(),
+        level,
+        system_level: system_level.clone(),
+        done: done.clone(),
+        pending: Arc::new(AtomicUsize::new(0)),
+        mic_sink,
+        mic_rate,
+        sys_events: events_rx,
+        work_tx,
+        recorder: None,
+        started: Instant::now(),
+        streaming: false,
+        echo_ranges: Arc::new(Mutex::new(Vec::new())),
+    };
+    let handle = thread::spawn(move || run_capture_loop(ctx));
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut observed = 0.0f32;
+    while Instant::now() < deadline {
+        observed = f32::from_bits(system_level.load(Ordering::Relaxed));
+        if observed > 0.4 {
+            break;
+        }
+        feed.extend(&vec![0.5f32; 480]);
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(observed > 0.4, "system peak={observed}");
+    stop.store(true, Ordering::SeqCst);
+    handle.join().unwrap();
+    assert!(done.load(Ordering::SeqCst));
+    drop(work_rx);
 }
 
 #[test]

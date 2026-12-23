@@ -1,3 +1,4 @@
+use crate::app::meters::AudioMeters;
 use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::util::*;
@@ -6,7 +7,9 @@ use crate::app::views::*;
 pub(crate) struct RecordingControl {
     main: Entity<Tenca>,
     main_window: AnyWindowHandle,
+    meters: Entity<AudioMeters>,
     _observe: Subscription,
+    _observe_meters: Subscription,
     overlay: bool,
     bar_pos: Point<Pixels>,
     drag: Option<(Point<Pixels>, Point<Pixels>)>,
@@ -18,13 +21,17 @@ impl RecordingControl {
         main_window: AnyWindowHandle,
         overlay: bool,
         bar_pos: Point<Pixels>,
+        meters: Entity<AudioMeters>,
         cx: &mut Context<Self>,
     ) -> Self {
         let observe = cx.observe(&main, |_, _, cx| cx.notify());
+        let observe_meters = cx.observe(&meters, |_, _, cx| cx.notify());
         Self {
             main,
             main_window,
+            meters,
             _observe: observe,
+            _observe_meters: observe_meters,
             overlay,
             bar_pos,
             drag: None,
@@ -133,15 +140,23 @@ pub(crate) fn control_window_kind(_layer_shell: bool) -> WindowKind {
 
 impl Render for RecordingControl {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (elapsed, level) = {
+        let (elapsed, mic, mic_peak, system, system_peak) = {
             let main = self.main.read(cx);
+            let meters = self.meters.read(cx);
             (
                 main.started
                     .map(|started| started.elapsed().as_secs_f64())
                     .unwrap_or(0.0),
-                main.level,
+                meters.mic_level(),
+                meters.mic_peak(),
+                meters.system_level(),
+                meters.system_peak(),
             )
         };
+        let muted = cx.theme().muted_foreground;
+        let mono = cx.theme().mono_font_family.clone();
+        let mic_percent = meter_percent(mic);
+        let system_percent = meter_percent(system);
         let bar = div()
             .size_full()
             .h_flex()
@@ -193,15 +208,65 @@ impl Render for RecordingControl {
             .child(
                 div()
                     .v_flex()
-                    .gap_1()
+                    .gap(px(3.))
                     .flex_1()
                     .min_w_0()
                     .child(
-                        Label::new("Microphone")
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground),
+                        div()
+                            .v_flex()
+                            .gap(px(2.))
+                            .w_full()
+                            .child(
+                                div()
+                                    .h_flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .child(Label::new("Microphone").text_xs().text_color(muted))
+                                    .child(
+                                        Label::new(format!("{mic_percent}%"))
+                                            .text_xs()
+                                            .font_family(mono.clone())
+                                            .text_color(muted),
+                                    ),
+                            )
+                            .child(meter_bar(
+                                "control-mic-level",
+                                "Microphone",
+                                mic,
+                                mic_peak,
+                                window,
+                                cx,
+                            )),
                     )
-                    .child(meter_bar("control-mic-level", level, 96., window, cx)),
+                    .child(
+                        div()
+                            .v_flex()
+                            .gap(px(2.))
+                            .w_full()
+                            .child(
+                                div()
+                                    .h_flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .child(Label::new("System audio").text_xs().text_color(muted))
+                                    .child(
+                                        Label::new(format!("{system_percent}%"))
+                                            .text_xs()
+                                            .font_family(mono)
+                                            .text_color(muted),
+                                    ),
+                            )
+                            .child(meter_bar(
+                                "control-system-level",
+                                "System audio",
+                                system,
+                                system_peak,
+                                window,
+                                cx,
+                            )),
+                    ),
             )
             .child(
                 Button::new("control-open")

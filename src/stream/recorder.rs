@@ -117,6 +117,7 @@ pub struct Handle {
     pub(super) stop: Arc<AtomicBool>,
     pub(super) cancel: Arc<AtomicBool>,
     pub(super) level: Arc<AtomicU32>,
+    pub(super) system_level: Arc<AtomicU32>,
     pub(super) done: Arc<AtomicBool>,
     pub(super) pending: Arc<AtomicUsize>,
     pub(super) inflight: Arc<AtomicUsize>,
@@ -148,6 +149,11 @@ impl Handle {
     /// Peak of the last microphone chunk, 0.0 to 1.0.
     pub fn level(&self) -> f32 {
         f32::from_bits(self.level.load(Ordering::Relaxed))
+    }
+
+    /// Peak of the last system-audio chunk, 0.0 to 1.0.
+    pub fn system_level(&self) -> f32 {
+        f32::from_bits(self.system_level.load(Ordering::Relaxed))
     }
 
     /// Time ranges where the microphone picked up speaker echo.
