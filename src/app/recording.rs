@@ -239,6 +239,7 @@ impl Tenca {
         self.speaker = SpeakerFilter::All;
         self.confirm_delete = false;
         self.live_scroll = ScrollHandle::new();
+        self.live_page_scroll = ScrollHandle::new();
         self.checking = false;
         self.viewing = None;
         self.title_input = None;
@@ -359,6 +360,7 @@ impl Tenca {
         self.renaming = false;
         self.clear_note_edit();
         self.transcript_scroll = ScrollHandle::new();
+        self.live_page_scroll = ScrollHandle::new();
         if auto {
             self.generate_summary(path, cx);
         }

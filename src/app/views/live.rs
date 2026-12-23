@@ -4,6 +4,12 @@ use crate::app::util::*;
 use crate::app::views::*;
 use gpui::Animation;
 
+const LISTENING_DOTS: [&str; 3] = [
+    "live-listening-dot-0",
+    "live-listening-dot-1",
+    "live-listening-dot-2",
+];
+
 fn rec_dot(cx: &mut Context<Tenca>) -> impl IntoElement {
     let dot = div()
         .size(px(10.))
@@ -18,6 +24,43 @@ fn rec_dot(cx: &mut Context<Tenca>) -> impl IntoElement {
             dot.opacity(1.0 - 0.65 * wave)
         },
     )
+}
+
+fn listening_dots(cx: &mut Context<Tenca>) -> Div {
+    let color = cx.theme().primary;
+    let count = LISTENING_DOTS.len() as f32;
+    let mut row = div()
+        .h_flex()
+        .items_center()
+        .gap(px(3.))
+        .flex_shrink_0();
+    for (index, id) in LISTENING_DOTS.iter().enumerate() {
+        let dot = div().size(px(4.)).rounded_full().bg(color);
+        let shift = index as f32 / count;
+        row = row.child(dot.with_animation(
+            *id,
+            Animation::new(Duration::from_millis(900)).repeat(),
+            move |dot, delta| {
+                let phase = (delta + shift) % 1.0;
+                let wave = (phase * std::f32::consts::PI).sin();
+                dot.opacity(0.25 + 0.75 * wave)
+            },
+        ));
+    }
+    row
+}
+
+fn section_heading(title: &'static str, detail: String, cx: &mut Context<Tenca>) -> Div {
+    div()
+        .h_flex()
+        .items_center()
+        .gap_2()
+        .child(section_label(title))
+        .child(
+            Label::new(format!("· {detail}"))
+                .text_xs()
+                .text_color(cx.theme().muted_foreground),
+        )
 }
 
 impl Tenca {
@@ -53,6 +96,21 @@ impl Tenca {
         let meters = self.meters.clone();
         let muted = cx.theme().muted_foreground;
         let border = cx.theme().border;
+        let sample_surface = cx.theme().muted.opacity(0.22);
+        let status_surface = cx.theme().muted.opacity(0.35);
+
+        let sidebar_width = if self.config.ui.sidebar_collapsed {
+            64.
+        } else {
+            272.
+        };
+        let content_width = ((window.viewport_size().width - px(sidebar_width)).max(px(0.)))
+            .min(px(960.))
+            - px(72.);
+        let stack_notes = content_width < px(760.);
+        let viewport_height = window.viewport_size().height.as_f32();
+        let transcript_height_px = (viewport_height * 0.4).clamp(220.0, 320.0);
+        let notes_height_px = (viewport_height * 0.34).clamp(200.0, 280.0);
 
         let mut transcript_rows = div().v_flex().gap_0();
         if self.lines.is_empty() {
@@ -65,9 +123,18 @@ impl Tenca {
                 }
             };
             transcript_rows = transcript_rows.child(
-                Label::new(waiting)
-                    .text_sm()
-                    .text_color(muted),
+                div()
+                    .h_flex()
+                    .items_start()
+                    .gap_2()
+                    .w_full()
+                    .child(div().pt(px(6.)).child(listening_dots(cx)))
+                    .child(
+                        Label::new(waiting)
+                            .text_sm()
+                            .text_color(muted)
+                            .flex_1(),
+                    ),
             );
         }
         for (index, line) in self.lines.iter().enumerate() {
@@ -124,6 +191,7 @@ impl Tenca {
             .v_flex()
             .gap_4()
             .w_full()
+            .flex_shrink_0()
             .child(page_heading(IconName::Mic, "Recording", subtitle, stop, cx))
             .child(divider(cx));
 
@@ -132,6 +200,13 @@ impl Tenca {
             .items_center()
             .gap_5()
             .w_full()
+            .flex_shrink_0()
+            .rounded_lg()
+            .border_1()
+            .border_color(border)
+            .bg(status_surface)
+            .px_4()
+            .py_3()
             .child(
                 div()
                     .h_flex()
@@ -157,7 +232,7 @@ impl Tenca {
             .child(
                 div()
                     .w(px(1.))
-                    .h(px(32.))
+                    .h(px(40.))
                     .flex_shrink_0()
                     .bg(border),
             )
@@ -169,6 +244,7 @@ impl Tenca {
                 .items_center()
                 .gap_3()
                 .w_full()
+                .flex_shrink_0()
                 .rounded_md()
                 .border_1()
                 .border_color(cx.theme().danger.opacity(0.28))
@@ -178,9 +254,9 @@ impl Tenca {
                 .child(Icon::new(IconName::CircleAlert).text_color(cx.theme().danger))
                 .child(
                     Label::new("No microphone signal — check the input device or permissions.")
-                        .text_sm(),
+                        .text_sm()
+                        .flex_1(),
                 )
-                .child(div().flex_1())
                 .child(if let Some(url) = preflight::MIC_SETTINGS {
                     Button::new("mic-settings")
                         .outline()
@@ -205,12 +281,32 @@ impl Tenca {
         });
 
         let at_bottom = self.live_scroll.max_offset().y + self.live_scroll.offset().y <= px(24.);
+        let line_count = self.lines.len();
+        let line_detail = format!(
+            "{line_count} {}",
+            if line_count == 1 { "line" } else { "lines" }
+        );
+        let batch_badge = (self.config.transcription_mode == TranscriptionMode::Batch).then(|| {
+            div()
+                .rounded_full()
+                .border_1()
+                .border_color(border)
+                .bg(cx.theme().muted.opacity(0.65))
+                .px_2()
+                .py(px(1.))
+                .child(
+                    Label::new("Transcript after stop")
+                        .text_xs()
+                        .text_color(muted),
+                )
+        });
         let transcript_header = div()
             .h_flex()
             .items_center()
             .gap_3()
             .w_full()
-            .child(section_label("Transcript"))
+            .child(section_heading("Transcript", line_detail, cx))
+            .children(batch_badge)
             .child(div().flex_1())
             .children((!at_bottom && !self.lines.is_empty()).then(|| {
                 Button::new("jump-latest")
@@ -223,90 +319,147 @@ impl Tenca {
                     }))
             }));
 
-        let panes = div()
-            .h_flex()
-            .items_stretch()
-            .gap_6()
+        let transcript_card = div()
+            .v_flex()
             .flex_1()
             .min_h_0()
             .w_full()
-            .min_w_0()
+            .rounded_lg()
+            .border_1()
+            .border_color(border)
+            .bg(sample_surface)
+            .overflow_hidden()
             .child(
                 div()
-                    .v_flex()
-                    .gap_3()
+                    .id("live-transcript")
                     .flex_1()
-                    .min_w_0()
                     .min_h_0()
-                    .h_full()
-                    .child(transcript_header)
-                    .child(
-                        div()
-                            .id("live-transcript")
-                            .flex_1()
-                            .min_h_0()
-                            .w_full()
-                            .overflow_y_scroll()
-                            .track_scroll(&self.live_scroll)
-                            .child(transcript_rows),
-                    ),
-            )
+                    .w_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.live_scroll)
+                    .px_4()
+                    .py_3()
+                    .child(transcript_rows),
+            );
+
+        let mut notes_card = div()
+            .v_flex()
+            .min_h_0()
+            .w_full()
+            .rounded_lg()
+            .border_1()
+            .border_color(border)
+            .bg(sample_surface)
+            .overflow_hidden()
+            .child(
+                div()
+                    .id("live-notes")
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_y_scroll()
+                    .px_4()
+                    .py_3()
+                    .child(note_rows),
+            );
+        if stack_notes {
+            notes_card = notes_card
+                .h(px(notes_height_px))
+                .flex_shrink_0();
+        } else {
+            notes_card = notes_card.flex_1();
+        }
+
+        let mut transcript_pane = div()
+            .v_flex()
+            .gap_3()
+            .min_w_0()
+            .min_h_0()
+            .child(transcript_header)
+            .child(transcript_card);
+        if stack_notes {
+            transcript_pane = transcript_pane
+                .w_full()
+                .h(px(transcript_height_px))
+                .flex_shrink_0();
+        } else {
+            transcript_pane = transcript_pane.flex_1().h_full();
+        }
+
+        let mut notes_pane = div()
+            .v_flex()
+            .gap_3()
+            .min_h_0()
+            .child(section_heading("Notes", self.notes.len().to_string(), cx))
             .child(
                 div()
                     .v_flex()
-                    .gap_3()
-                    .w(px(280.))
-                    .flex_shrink_0()
-                    .min_h_0()
-                    .h_full()
-                    .child(section_label("Notes"))
+                    .gap_2()
+                    .w_full()
                     .child(
-                        div()
-                            .v_flex()
-                            .gap_2()
-                            .w_full()
-                            .child(
-                                Textarea::new(&self.note_input)
-                                    .aria_label("Add a note")
-                                    .w_full(),
-                            )
-                            .child(
-                                div()
-                                    .h_flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .w_full()
-                                    .child(
-                                        Label::new("Enter saves · Shift+Enter adds a line")
-                                            .text_xs()
-                                            .text_color(muted)
-                                            .flex_1(),
-                                    )
-                                    .child(
-                                        Button::new("add-note")
-                                            .outline()
-                                            .compact()
-                                            .label("Add note")
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.add_note(window, cx)
-                                            })),
-                                    ),
-                            ),
+                        Textarea::new(&self.note_input)
+                            .aria_label("Add a note")
+                            .w_full(),
                     )
                     .child(
                         div()
-                            .id("live-notes")
-                            .flex_1()
-                            .min_h_0()
+                            .h_flex()
+                            .items_center()
+                            .gap_2()
                             .w_full()
-                            .overflow_y_scroll()
-                            .child(note_rows),
+                            .child(
+                                Label::new("Enter saves · Shift+Enter adds a line")
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .flex_1(),
+                            )
+                            .child(
+                                Button::new("add-note")
+                                    .outline()
+                                    .compact()
+                                    .label("Add note")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.add_note(window, cx)
+                                    })),
+                            ),
                     ),
-            );
+            )
+            .child(notes_card);
+        if stack_notes {
+            notes_pane = notes_pane.w_full().flex_shrink_0();
+        } else {
+            notes_pane = notes_pane.w(px(280.)).h_full().flex_shrink_0();
+        }
 
+        let panes = if stack_notes {
+            div()
+                .v_flex()
+                .items_stretch()
+                .gap_4()
+                .w_full()
+                .min_w_0()
+                .flex_shrink_0()
+                .child(transcript_pane)
+                .child(notes_pane)
+        } else {
+            div()
+                .h_flex()
+                .items_stretch()
+                .gap_6()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .min_w_0()
+                .child(transcript_pane)
+                .child(notes_pane)
+        };
+
+        let mut page = column(960.).id("live-page");
+        if stack_notes {
+            page = page.overflow_y_scroll().track_scroll(&self.live_page_scroll);
+        }
         centered(
-            column(960.)
-                .children(self.notice_view(cx))
+            page.children(self.notice_view(cx))
                 .child(top)
                 .child(status)
                 .children(silence_hint)

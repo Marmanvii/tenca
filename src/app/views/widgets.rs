@@ -80,7 +80,7 @@ pub(crate) fn column(width: f32) -> Div {
         .py(px(32.))
 }
 
-pub(crate) fn centered(inner: Div) -> Div {
+pub(crate) fn centered(inner: impl IntoElement) -> Div {
     div()
         .h_flex()
         .justify_center()
