@@ -57,6 +57,9 @@ impl Tenca {
             let path = path.clone();
             move |this, _, event: &InputEvent, _, cx| {
                 if let InputEvent::PressEnter { shift: false, .. } = event {
+                    let Some(index) = this.editing_note else {
+                        return;
+                    };
                     if live {
                         this.save_live_note(index, cx);
                     } else if let Some(path) = path.as_ref() {

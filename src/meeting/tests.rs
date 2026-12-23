@@ -190,19 +190,16 @@ fn multiline_notes_round_trip_without_losing_lines() {
     )
     .unwrap();
 
-    add_note(&path, 70.0, "first line\nsecond line\n\nfourth line").unwrap();
+    add_note(&path, 70.0, "first  \nsecond  \n\nfourth").unwrap();
     add_note(&path, 80.0, "single").unwrap();
     let meeting = read(&path).unwrap();
     assert_eq!(meeting.notes.len(), 2);
-    assert_eq!(
-        meeting.notes[0].text,
-        "first line\nsecond line\n\nfourth line"
-    );
+    assert_eq!(meeting.notes[0].text, "first  \nsecond  \n\nfourth");
     assert_eq!(meeting.notes[1].text, "single");
 
-    update_note(&path, 0, "edited\nwith two lines").unwrap();
+    update_note(&path, 0, "edited  \nwith two lines  \nlast").unwrap();
     let meeting = read(&path).unwrap();
-    assert_eq!(meeting.notes[0].text, "edited\nwith two lines");
+    assert_eq!(meeting.notes[0].text, "edited  \nwith two lines  \nlast");
     assert_eq!(meeting.notes[1].text, "single");
 }
 

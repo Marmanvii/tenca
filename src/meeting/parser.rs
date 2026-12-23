@@ -44,7 +44,7 @@ pub(super) fn parse_note(text: &str) -> Option<Note> {
     let at = parse_clock(stamp)?;
     Some(Note {
         at,
-        text: body.trim_start_matches([' ', '·']).trim().to_string(),
+        text: body.trim_start_matches([' ', '·']).to_string(),
     })
 }
 
@@ -113,12 +113,12 @@ pub fn parse(text: &str) -> Meeting {
 
         match section {
             Section::Notes => {
-                if let Some(note) = parse_note(trimmed) {
+                if let Some(note) = parse_note(line) {
                     meeting.notes.push(note);
                 } else if let Some(note) = meeting.notes.last_mut() {
                     if let Some(continuation) = line.strip_prefix("  ") {
                         note.text.push('\n');
-                        note.text.push_str(continuation.trim_end());
+                        note.text.push_str(continuation);
                     }
                 }
             }
@@ -137,6 +137,10 @@ pub fn parse(text: &str) -> Meeting {
                 }
             }
         }
+    }
+
+    for note in &mut meeting.notes {
+        note.text = note.text.trim().to_string();
     }
 
     let summary = summary.trim();
