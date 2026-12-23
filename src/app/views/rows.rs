@@ -221,7 +221,13 @@ pub(crate) fn line_row(
     )
 }
 
-pub(crate) fn live_note_row(id: String, note: &Note, cx: &mut Context<Tenca>) -> impl IntoElement {
+pub(crate) fn live_note_row(
+    id: String,
+    index: usize,
+    note: &Note,
+    cx: &mut Context<Tenca>,
+) -> impl IntoElement {
+    let edit_text = note.text.clone();
     div()
         .id(id)
         .v_flex()
@@ -229,15 +235,98 @@ pub(crate) fn live_note_row(id: String, note: &Note, cx: &mut Context<Tenca>) ->
         .w_full()
         .py(px(4.))
         .child(
-            Label::new(clock(note.at))
-                .text_xs()
-                .font_family(cx.theme().mono_font_family.clone())
-                .text_color(cx.theme().muted_foreground),
+            div()
+                .h_flex()
+                .items_center()
+                .gap_1()
+                .child(
+                    Label::new(clock(note.at))
+                        .text_xs()
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_color(cx.theme().muted_foreground),
+                )
+                .child(div().flex_1())
+                .child(
+                    Button::new(format!("live-note-edit-{index}"))
+                        .ghost()
+                        .compact()
+                        .icon(IconName::SquarePen)
+                        .tooltip("Edit note")
+                        .accessibility_label("Edit note")
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.begin_note_edit(
+                                index,
+                                edit_text.clone(),
+                                true,
+                                None,
+                                window,
+                                cx,
+                            )
+                        })),
+                )
+                .child(
+                    Button::new(format!("live-note-delete-{index}"))
+                        .custom(danger_ghost(cx))
+                        .compact()
+                        .icon(IconName::Trash)
+                        .tooltip("Delete note")
+                        .accessibility_label("Delete note")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.delete_live_note(index, cx)
+                        })),
+                ),
         )
         .child(
             Label::new(note.text.clone())
                 .text_sm()
                 .line_height(rems(1.4)),
+        )
+}
+
+pub(crate) fn live_note_edit_row(
+    index: usize,
+    at: f64,
+    input: &Entity<TextareaState>,
+    cx: &mut Context<Tenca>,
+) -> impl IntoElement {
+    div()
+        .id(format!("live-note-edit-{index}"))
+        .v_flex()
+        .gap_2()
+        .w_full()
+        .py(px(4.))
+        .child(
+            Label::new(clock(at))
+                .text_xs()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_color(cx.theme().muted_foreground),
+        )
+        .child(Textarea::new(input).aria_label("Note text").w_full())
+        .child(
+            div()
+                .h_flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    Button::new(format!("live-note-save-{index}"))
+                        .compact()
+                        .icon(IconName::Check)
+                        .label("Save")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.save_live_note(index, cx)
+                        })),
+                )
+                .child(
+                    Button::new(format!("live-note-cancel-{index}"))
+                        .ghost()
+                        .compact()
+                        .icon(IconName::X)
+                        .label("Cancel")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.clear_note_edit();
+                            cx.notify();
+                        })),
+                ),
         )
 }
 
@@ -249,6 +338,7 @@ pub(crate) fn saved_note_row(
     cx: &mut Context<Tenca>,
 ) -> impl IntoElement {
     let jump_at = note.at;
+    let edit_path = path.to_path_buf();
     let delete_path = path.to_path_buf();
     div()
         .id(id)
@@ -286,10 +376,14 @@ pub(crate) fn saved_note_row(
                         .and_then(|open| open.meeting.notes.get(index))
                         .map(|note| note.text.clone())
                         .unwrap_or_default();
-                    let input = cx.new(|cx| InputState::new(window, cx).default_value(text));
-                    this.note_edit = Some(input);
-                    this.editing_note = Some(index);
-                    cx.notify();
+                    this.begin_note_edit(
+                        index,
+                        text,
+                        false,
+                        Some(edit_path.clone()),
+                        window,
+                        cx,
+                    );
                 })),
         )
         .child(

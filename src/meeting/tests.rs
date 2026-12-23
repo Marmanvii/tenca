@@ -82,6 +82,14 @@ fn writes_lines_back_in_the_same_shape() {
         }),
         "- `12:47` decide"
     );
+    assert_eq!(
+        note_line(&Note {
+            at: 4512.0,
+            text: "later".to_string()
+        }),
+        "- `1:15:12` later"
+    );
+    assert_eq!(parse_note("- `1:15:12` later").unwrap().at, 4512.0);
 }
 
 #[test]
@@ -168,6 +176,31 @@ fn notes_can_be_added_edited_and_removed_without_touching_the_rest() {
     assert_eq!(meeting.notes.len(), 1);
     assert_eq!(meeting.notes[0].text, "second note");
     assert_eq!(meeting.lines.len(), 1);
+}
+
+#[test]
+fn multiline_notes_round_trip_without_losing_lines() {
+    let dir = std::env::temp_dir().join("tenca-multiline-notes-test");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("meeting.md");
+    std::fs::write(
+        &path,
+        "---\ntitle: Notes test\n---\n\n## Notes\n\n## Transcript\n",
+    )
+    .unwrap();
+
+    add_note(&path, 70.0, "first  \nsecond  \n\nfourth").unwrap();
+    add_note(&path, 80.0, "single").unwrap();
+    let meeting = read(&path).unwrap();
+    assert_eq!(meeting.notes.len(), 2);
+    assert_eq!(meeting.notes[0].text, "first  \nsecond  \n\nfourth");
+    assert_eq!(meeting.notes[1].text, "single");
+
+    update_note(&path, 0, "edited  \nwith two lines  \nlast").unwrap();
+    let meeting = read(&path).unwrap();
+    assert_eq!(meeting.notes[0].text, "edited  \nwith two lines  \nlast");
+    assert_eq!(meeting.notes[1].text, "single");
 }
 
 #[test]

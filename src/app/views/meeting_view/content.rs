@@ -92,17 +92,17 @@ impl Tenca {
             );
         }
         for (index, note) in notes.iter().enumerate() {
-            if self.editing_note == Some(index) {
+            if self.editing_note == Some(index) && !self.editing_note_live {
                 let edit_input = self
                     .note_edit
                     .as_ref()
-                    .map(|input| Input::new(input).aria_label("Note text"));
+                    .map(|input| Textarea::new(input).aria_label("Note text").w_full());
                 let save_path = path.to_path_buf();
                 rows.push(
                     div()
                         .id(format!("edit-note-{index}"))
                         .h_flex()
-                        .items_center()
+                        .items_start()
                         .gap_3()
                         .w_full()
                         .py(px(6.))
@@ -131,8 +131,7 @@ impl Tenca {
                                 .icon(IconName::X)
                                 .label("Cancel")
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.editing_note = None;
-                                    this.note_edit = None;
+                                    this.clear_note_edit();
                                     cx.notify();
                                 })),
                         )

@@ -1,3 +1,4 @@
+use crate::app::meters::AudioMeters;
 use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::util::*;
@@ -218,10 +219,10 @@ impl Tenca {
             }
         };
         let pump_handle = handle.clone();
-        self.level = 0.0;
+        self.meters = Some(cx.new(|cx| AudioMeters::new(handle.clone(), cx)));
+        self.mic_silent = false;
         self.handle = Some(handle);
         self.finishing = None;
-        self.meter(cx);
         self.notice = None;
         self.confirm_delete = false;
         self.confirm_audio_delete = false;
@@ -232,8 +233,7 @@ impl Tenca {
         self.session = Some(session);
         self.lines.clear();
         self.notes.clear();
-        self.editing_note = None;
-        self.note_edit = None;
+        self.clear_note_edit();
         self.transcript_scroll = ScrollHandle::new();
         self.summary_error = None;
         self.speaker = SpeakerFilter::All;
@@ -244,6 +244,8 @@ impl Tenca {
         self.title_input = None;
         self.live = true;
         self.started = Some(Instant::now());
+        self.note_focus_pending = true;
+        self.clock(cx);
         self.sync_control_window(cx);
         self.sync_tray();
         cx.notify();
@@ -262,7 +264,9 @@ impl Tenca {
         handle.stop();
         self.close_control_window(cx);
         self.started = None;
-        self.level = 0.0;
+        self.meters = None;
+        self.mic_silent = false;
+        self.note_focus_pending = false;
         self.notice = None;
         let meeting = meeting::read(&path).unwrap_or_default();
         let title = if meeting.title.is_empty() {
@@ -330,7 +334,9 @@ impl Tenca {
         self.refresh_sessions(cx);
         self.notice = None;
         self.started = None;
-        self.level = 0.0;
+        self.meters = None;
+        self.mic_silent = false;
+        self.note_focus_pending = false;
         self.live = false;
         self.sync_tray();
         self.lines.clear();
@@ -351,8 +357,7 @@ impl Tenca {
         self.viewing = Some(Open { meeting });
         self.tab = Tab::Summary;
         self.renaming = false;
-        self.editing_note = None;
-        self.note_edit = None;
+        self.clear_note_edit();
         self.transcript_scroll = ScrollHandle::new();
         if auto {
             self.generate_summary(path, cx);
@@ -371,41 +376,41 @@ impl Tenca {
         self.finish_meeting(finishing.path, cx);
     }
 
-    pub(crate) fn meter(&mut self, cx: &mut Context<Self>) {
-        let Some(handle) = self.handle.clone() else {
-            return;
-        };
+    pub(crate) fn clock(&mut self, cx: &mut Context<Self>) {
         cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let mut cx = cx.clone();
             async move {
-                let mut smoothed = 0.0f32;
-                let mut last = Instant::now();
+                let mut last_second: Option<u64> = None;
                 loop {
                     cx.background_executor()
-                        .timer(Duration::from_millis(30))
+                        .timer(Duration::from_millis(200))
                         .await;
-                    let finished = this
-                        .update(&mut cx, |this, cx| {
-                            if this.handle.is_none() || this.finishing.is_some() {
-                                return true;
-                            }
-                            let now = Instant::now();
-                            let dt = now
-                                .duration_since(last)
-                                .as_secs_f32()
-                                .clamp(0.001, 0.2);
-                            last = now;
-                            let raw = handle.level().clamp(0.0, 1.0);
-                            let tau = if raw > smoothed { 0.045 } else { 0.16 };
-                            let alpha = 1.0 - (-dt / tau).exp();
-                            smoothed += (raw - smoothed) * alpha;
-                            this.level = smoothed;
+                    let updated = this.update(&mut cx, |this, cx| {
+                        if this.handle.is_none() || this.finishing.is_some() {
+                            return false;
+                        }
+                        let second = this.started.map(|s| s.elapsed().as_secs()).unwrap_or(0);
+                        let silent = this
+                            .meters
+                            .as_ref()
+                            .map(|meters| meters.read(cx).mic_silent())
+                            .unwrap_or(false);
+                        let mut changed = false;
+                        if silent != this.mic_silent {
+                            this.mic_silent = silent;
+                            changed = true;
+                        }
+                        if last_second != Some(second) {
+                            last_second = Some(second);
                             this.sync_tray();
+                            changed = true;
+                        }
+                        if changed {
                             cx.notify();
-                            false
-                        })
-                        .unwrap_or(true);
-                    if finished {
+                        }
+                        true
+                    });
+                    if !matches!(updated, Ok(true)) {
                         break;
                     }
                 }

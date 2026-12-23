@@ -109,6 +109,11 @@ impl Tenca {
         self.control_opening = true;
         let main = cx.entity();
         let main_window = self.main_window;
+        let Some(meters) = self.meters.clone() else {
+            self.control_opening = false;
+            return;
+        };
+        let meters_id = meters.entity_id();
         let use_layer_shell = cfg!(target_os = "linux")
             && allow_layer_shell
             && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|value| !value.is_empty());
@@ -197,7 +202,7 @@ impl Tenca {
         let handle_task: Task<Option<AnyWindowHandle>> = if use_layer_shell {
             let open = cx.open_window(options, move |window, cx| {
                 let entity = cx.new(|cx| {
-                    RecordingControl::new(main, main_window, true, initial_pos, cx)
+                    RecordingControl::new(main, main_window, true, initial_pos, meters, cx)
                 });
                 let bar_rect = Bounds::new(initial_pos, size(px(440.), px(76.)));
                 window.set_input_region(Some(&[bar_rect]));
@@ -221,6 +226,7 @@ impl Tenca {
                         main_window,
                         false,
                         point(px(0.), px(0.)),
+                        meters,
                         cx,
                     )
                 })
@@ -250,6 +256,10 @@ impl Tenca {
                         if this.handle.is_some()
                             && this.finishing.is_none()
                             && this.control_window.is_none()
+                            && this
+                                .meters
+                                .as_ref()
+                                .is_some_and(|current| current.entity_id() == meters_id)
                         {
                             this.control_window = Some(handle);
                             cx.notify();
@@ -263,6 +273,18 @@ impl Tenca {
                     if let Some(handle) = handle {
                         let _ = handle.update(&mut cx, |_, window, _| window.remove_window());
                     }
+                    let _ = this.update(&mut cx, |this, cx| {
+                        if this.handle.is_some()
+                            && this.finishing.is_none()
+                            && this.control_window.is_none()
+                            && this
+                                .meters
+                                .as_ref()
+                                .is_some_and(|current| current.entity_id() != meters_id)
+                        {
+                            this.sync_control_window(cx);
+                        }
+                    });
                 }
             }
         })

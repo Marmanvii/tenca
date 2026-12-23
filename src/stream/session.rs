@@ -17,6 +17,7 @@ pub fn start_with_audio(
     let stop = Arc::new(AtomicBool::new(false));
     let cancel = Arc::new(AtomicBool::new(false));
     let level = Arc::new(AtomicU32::new(0));
+    let system_level = Arc::new(AtomicU32::new(0));
     let done = Arc::new(AtomicBool::new(false));
     let pending = Arc::new(AtomicUsize::new(0));
     let inflight = Arc::new(AtomicUsize::new(0));
@@ -60,6 +61,7 @@ pub fn start_with_audio(
         let ctx = CaptureLoop {
             stop: stop.clone(),
             level: level.clone(),
+            system_level: system_level.clone(),
             done: done.clone(),
             pending: pending.clone(),
             mic_sink: mic_sink.clone(),
@@ -244,6 +246,7 @@ pub fn start_with_audio(
             stop,
             cancel,
             level,
+            system_level,
             done,
             pending,
             inflight,
