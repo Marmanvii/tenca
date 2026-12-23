@@ -230,6 +230,7 @@ impl Tenca {
             speaker: SpeakerFilter::All,
             confirm_delete: false,
             live_scroll: ScrollHandle::new(),
+            live_page_scroll: ScrollHandle::new(),
             checking: false,
             update: UpdateState::Idle,
             auto_updates_started: false,
