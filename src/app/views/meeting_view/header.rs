@@ -219,6 +219,7 @@ let top = div()
                 ));
             }
             let mut bar = toolbar(cx)
+                .flex_wrap()
                 .child(Icon::new(IconName::ListFilter).text_color(cx.theme().muted_foreground))
                 .child(
                     Label::new("Speaker")
