@@ -1,0 +1,294 @@
+use crate::app::prelude::*;
+use crate::app::*;
+
+impl Tenca {
+    pub(crate) fn undo_summary_replace(&mut self, cx: &mut Context<Self>) {
+        let Some(undo) = self.undo_summary.as_ref() else {
+            return;
+        };
+        let path = undo.path.clone();
+        let markdown = undo.markdown.clone();
+        let model = undo.model.clone().unwrap_or_default();
+        if let Err(err) = meeting::write_summary(&path, &markdown, &model) {
+            self.notice = Some(Notice::error(err.to_string(), None));
+            cx.notify();
+            return;
+        }
+        self.undo_summary = None;
+        self.summary_error = None;
+        self.reload_meeting(&path, cx);
+    }
+
+    pub(crate) fn apply_summary_preset(
+        &mut self,
+        base_url: &str,
+        model: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.config.summary.base_url = base_url.to_string();
+        self.config.summary.model = model.to_string();
+        self.config.save();
+        let endpoint = self.config.summary.base_url.clone();
+        let model = self.config.summary.model.clone();
+        self.summary_endpoint
+            .update(cx, |state, cx| state.set_value(endpoint, window, cx));
+        self.summary_model
+            .update(cx, |state, cx| state.set_value(model, window, cx));
+        cx.notify();
+    }
+
+    pub(crate) fn select_summary_preset(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.config.summary.preset = id.to_string();
+        self.config.save();
+        cx.notify();
+    }
+
+    pub(crate) fn open_summary_preset_editor(
+        &mut self,
+        index: Option<usize>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (name, instructions) = match index {
+            Some(index) => match self.config.summary.presets.get(index) {
+                Some(preset) => (preset.name.clone(), preset.instructions.clone()),
+                None => return,
+            },
+            None => (String::new(), String::new()),
+        };
+        let name_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(name)
+                .placeholder("e.g. Client update")
+        });
+        let instructions_input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .default_value(instructions)
+                .placeholder("Describe the sections, tone and length for the summary")
+                .auto_grow(3, 8)
+        });
+        let focus = name_input.read(cx).focus_handle(cx);
+        self.summary_preset_draft = Some(PresetDraft {
+            index,
+            name: name_input,
+            instructions: instructions_input,
+            error: None,
+        });
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn save_summary_preset_editor(&mut self, cx: &mut Context<Self>) {
+        let Some((index, name, instructions)) = self.summary_preset_draft.as_ref().map(|draft| {
+            (
+                draft.index,
+                draft.name.read(cx).value().trim().to_string(),
+                draft.instructions.read(cx).value().trim().to_string(),
+            )
+        }) else {
+            return;
+        };
+        if name.is_empty() {
+            if let Some(draft) = self.summary_preset_draft.as_mut() {
+                draft.error = Some("Give the preset a name.".to_string());
+            }
+            cx.notify();
+            return;
+        }
+        if instructions.is_empty() {
+            if let Some(draft) = self.summary_preset_draft.as_mut() {
+                draft.error = Some("Describe how the summary should be written.".to_string());
+            }
+            cx.notify();
+            return;
+        }
+        let duplicate = summarize::builtin_presets()
+            .iter()
+            .any(|preset| preset.name.eq_ignore_ascii_case(&name))
+            || self
+                .config
+                .summary
+                .presets
+                .iter()
+                .enumerate()
+                .any(|(i, preset)| Some(i) != index && preset.name.eq_ignore_ascii_case(&name));
+        if duplicate {
+            if let Some(draft) = self.summary_preset_draft.as_mut() {
+                draft.error = Some("A preset with that name already exists.".to_string());
+            }
+            cx.notify();
+            return;
+        }
+        match index {
+            Some(index) if index < self.config.summary.presets.len() => {
+                let preset = &mut self.config.summary.presets[index];
+                preset.name = name;
+                preset.instructions = instructions;
+            }
+            _ => {
+                let Some(preset) = summarize::custom_preset(
+                    &name,
+                    &instructions,
+                    &self.config.summary.presets,
+                ) else {
+                    return;
+                };
+                self.config.summary.preset = preset.id.clone();
+                self.config.summary.presets.push(preset);
+            }
+        }
+        self.config.save();
+        self.summary_preset_draft = None;
+        cx.notify();
+    }
+
+    pub(crate) fn delete_summary_preset(&mut self, index: usize, cx: &mut Context<Self>) {
+        if index >= self.config.summary.presets.len() {
+            return;
+        }
+        let removed = self.config.summary.presets.remove(index);
+        if self.config.summary.preset == removed.id {
+            self.config.summary.preset = DEFAULT_SUMMARY_PRESET.to_string();
+        }
+        if self
+            .summary_preset_draft
+            .as_ref()
+            .and_then(|draft| draft.index)
+            == Some(index)
+        {
+            self.summary_preset_draft = None;
+        } else if let Some(draft) = self.summary_preset_draft.as_mut() {
+            if let Some(current) = draft.index {
+                if current > index {
+                    draft.index = Some(current - 1);
+                }
+            }
+        }
+        self.config.save();
+        cx.notify();
+    }
+
+    pub(crate) fn summary_preset_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        let active = summarize::active_preset(&self.config.summary);
+        let active_id = active.id.clone();
+        let presets = summarize::presets(&self.config.summary);
+        let weak = cx.weak_entity();
+        Button::new("summary-preset-menu")
+            .ghost()
+            .compact()
+            .flex_shrink_0()
+            .dropdown_caret(true)
+            .label(format!("Preset: {}", active.name))
+            .tooltip("Choose how the summary is written")
+            .dropdown_menu(move |mut menu, _, _| {
+                for preset in &presets {
+                    let id = preset.id.clone();
+                    let weak = weak.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(preset.name.clone())
+                            .checked(preset.id == active_id)
+                            .on_click(move |_, _, cx| {
+                                let id = id.clone();
+                                let _ = weak.update(cx, |this, cx| {
+                                    this.select_summary_preset(&id, cx);
+                                });
+                            }),
+                    );
+                }
+                let weak = weak.clone();
+                menu.separator().item(
+                    PopupMenuItem::new("Manage presets…")
+                        .icon(IconName::Settings)
+                        .on_click(move |_, _, cx| {
+                            let _ = weak.update(cx, |this, cx| {
+                                this.route = Route::Settings;
+                                this.settings_section = SettingsSection::Summary;
+                                cx.notify();
+                            });
+                        }),
+                )
+            })
+            .into_any_element()
+    }
+
+    pub(crate) fn generate_summary(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if self.summary_target.is_some() {
+            return;
+        }
+        let settings = self.config.summary.clone();
+        if !summarize::configured(&settings) {
+            self.summary_error = Some((
+                path,
+                "Set a summary endpoint and model in Settings first.".to_string(),
+            ));
+            cx.notify();
+            return;
+        }
+        let meeting = match meeting::read(&path) {
+            Ok(meeting) => meeting,
+            Err(err) => {
+                self.summary_error = Some((path, err.to_string()));
+                cx.notify();
+                return;
+            }
+        };
+        if !summarize::has_content(&meeting) {
+            self.summary_error = Some((
+                path,
+                "Nothing to summarize yet. This meeting has no transcript or notes.".to_string(),
+            ));
+            cx.notify();
+            return;
+        }
+        let previous = meeting
+            .summary
+            .clone()
+            .filter(|summary| !summary.markdown.trim().is_empty());
+        self.summary_error = None;
+        self.summary_target = Some(path.clone());
+        cx.notify();
+        let active_path = path.clone();
+        cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let mut cx = cx.clone();
+            async move {
+                let result = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let markdown = summarize::summarize(&settings, &meeting)?;
+                        meeting::write_summary(&path, &markdown, &settings.model)?;
+                        Ok::<(), anyhow::Error>(())
+                    })
+                    .await;
+                this.update(&mut cx, |this, cx| {
+                    this.summary_target = None;
+                    match result {
+                        Ok(()) => {
+                            this.summary_error = None;
+                            if let Route::Meeting(current) = &this.route {
+                                if current == &active_path {
+                                    if let Some(open) = this.viewing.as_mut() {
+                                        open.meeting =
+                                            meeting::read(&active_path).unwrap_or_default();
+                                    }
+                                }
+                            }
+                            this.undo_summary = previous.clone().map(|previous| UndoSummary {
+                                path: active_path.clone(),
+                                markdown: previous.markdown,
+                                model: previous.model,
+                            });
+                            this.refresh_sessions(cx);
+                        }
+                        Err(err) => {
+                            this.summary_error = Some((active_path, err.to_string()));
+                        }
+                    }
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+}
