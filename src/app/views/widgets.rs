@@ -117,7 +117,7 @@ pub(crate) fn page_heading(
 ) -> Div {
     div()
         .h_flex()
-        .items_start()
+        .items_center()
         .justify_between()
         .gap_4()
         .w_full()
@@ -200,35 +200,103 @@ pub(crate) fn progress_bar(
         .h(px(6.))
 }
 
+pub(crate) fn meter_curve(level: f32) -> f32 {
+    let level = level.clamp(0.0, 1.0);
+    if level <= 0.0 {
+        0.0
+    } else {
+        level.sqrt()
+    }
+}
+
+pub(crate) fn meter_percent(level: f32) -> u32 {
+    (meter_curve(level) * 100.0).round() as u32
+}
+
 pub(crate) fn meter_bar(
     id: &'static str,
+    label: &'static str,
     level: f32,
-    width: f32,
+    peak: f32,
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
     let easing = cx.theme().motion_tokens().easing_move.clone();
     let animated = transition(
         id,
-        level.clamp(0.0, 1.0),
+        meter_curve(level),
         Transition::new(Duration::from_millis(80)).easing(easing),
         window,
         cx,
     );
-    div()
-        .w(px(width))
-        .h(px(6.))
+    let peak_curve = meter_curve(peak);
+    let percent = meter_percent(level);
+    let mut bar = div()
+        .id(format!("{id}-track"))
+        .relative()
+        .w_full()
+        .h(px(10.))
         .rounded_full()
+        .border_1()
+        .border_color(cx.theme().border)
         .bg(cx.theme().muted)
+        .overflow_hidden()
+        .role(gpui::Role::ProgressIndicator)
+        .aria_label(format!("{label} level"))
+        .aria_value(format!("{percent}%"))
         .child(
             div()
-                .h_full()
+                .absolute()
+                .left(px(0.))
+                .top(px(0.))
+                .bottom(px(0.))
+                .w(relative(animated))
                 .rounded_full()
-                .bg(cx.theme().primary)
-                .w(px(width * animated)),
-        )
+                .bg(cx.theme().primary),
+        );
+    if peak_curve > animated + 0.02 {
+        bar = bar.child(
+            div()
+                .absolute()
+                .left(relative((peak_curve * 0.985).clamp(0.0, 0.985)))
+                .top(px(0.))
+                .bottom(px(0.))
+                .w(px(2.))
+                .bg(cx.theme().foreground.opacity(0.55)),
+        );
+    }
+    bar
 }
 
-pub(crate) fn level_bar(level: f32, window: &mut Window, cx: &mut Context<Tenca>) -> impl IntoElement {
-    meter_bar("mic-level", level, 140., window, cx)
+pub(crate) fn meter_column(
+    id: &'static str,
+    label: &'static str,
+    level: f32,
+    peak: f32,
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
+    let percent = meter_percent(level);
+    let muted = cx.theme().muted_foreground;
+    let mono = cx.theme().mono_font_family.clone();
+    div()
+        .v_flex()
+        .gap_1()
+        .flex_1()
+        .min_w_0()
+        .child(
+            div()
+                .h_flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(Label::new(label).text_xs().text_color(muted))
+                .child(
+                    Label::new(format!("{percent}%"))
+                        .text_xs()
+                        .font_family(mono)
+                        .text_color(muted),
+                ),
+        )
+        .child(meter_bar(id, label, level, peak, window, cx))
 }

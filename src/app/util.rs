@@ -7,7 +7,16 @@ use tenca::uninstall;
 
 pub(crate) fn clock(seconds: f64) -> String {
     let total = seconds.max(0.0) as u64;
-    format!("{:02}:{:02}", total / 60, total % 60)
+    if total >= 3600 {
+        format!(
+            "{}:{:02}:{:02}",
+            total / 3600,
+            (total % 3600) / 60,
+            total % 60
+        )
+    } else {
+        format!("{:02}:{:02}", total / 60, total % 60)
+    }
 }
 
 pub(crate) fn when(name: &str) -> String {

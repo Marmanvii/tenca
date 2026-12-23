@@ -37,6 +37,49 @@ impl Tenca {
         cx.notify();
     }
 
+    pub(crate) fn begin_note_edit(
+        &mut self,
+        index: usize,
+        text: String,
+        live: bool,
+        path: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .default_value(text)
+                .auto_grow(1, 8)
+                .submit_on_enter(true)
+        });
+        let focus = input.read(cx).focus_handle(cx);
+        let subscription = cx.subscribe_in(&input, window, {
+            let path = path.clone();
+            move |this, _, event: &InputEvent, _, cx| {
+                if let InputEvent::PressEnter { shift: false, .. } = event {
+                    if live {
+                        this.save_live_note(index, cx);
+                    } else if let Some(path) = path.as_ref() {
+                        this.save_note(path, index, cx);
+                    }
+                }
+            }
+        });
+        self.note_edit_subscription = Some(subscription);
+        self.note_edit = Some(input);
+        self.editing_note = Some(index);
+        self.editing_note_live = live;
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn clear_note_edit(&mut self) {
+        self.editing_note = None;
+        self.editing_note_live = false;
+        self.note_edit = None;
+        self.note_edit_subscription = None;
+    }
+
     pub(crate) fn save_note(&mut self, path: &Path, index: usize, cx: &mut Context<Self>) {
         let Some(input) = self.note_edit.as_ref() else {
             return;
@@ -51,8 +94,7 @@ impl Tenca {
             cx.notify();
             return;
         }
-        self.editing_note = None;
-        self.note_edit = None;
+        self.clear_note_edit();
         self.reload_meeting(path, cx);
     }
 
@@ -66,8 +108,7 @@ impl Tenca {
             cx.notify();
             return;
         }
-        self.editing_note = None;
-        self.note_edit = None;
+        self.clear_note_edit();
         self.undo_note = removed.map(|note| UndoNote {
             path: path.to_path_buf(),
             index,
@@ -95,6 +136,53 @@ impl Tenca {
         }
         self.undo_note = None;
         self.reload_meeting(&path, cx);
+    }
+
+    pub(crate) fn save_live_note(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(input) = self.note_edit.as_ref() else {
+            return;
+        };
+        let text = input.read(cx).value().trim().to_string();
+        if text.is_empty() {
+            return;
+        }
+        let Some(path) = self.session.as_ref().map(|s| s.path().to_path_buf()) else {
+            return;
+        };
+        if let Err(err) = meeting::update_note(&path, index, &text) {
+            eprintln!("note: {err:#}");
+            self.notice = Some(Notice::error(err.to_string(), None));
+            cx.notify();
+            return;
+        }
+        if let Some(note) = self.notes.get_mut(index) {
+            note.text = text;
+        }
+        self.clear_note_edit();
+        cx.notify();
+    }
+
+    pub(crate) fn delete_live_note(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(path) = self.session.as_ref().map(|s| s.path().to_path_buf()) else {
+            return;
+        };
+        if let Err(err) = meeting::remove_note(&path, index) {
+            eprintln!("note: {err:#}");
+            self.notice = Some(Notice::error(err.to_string(), None));
+            cx.notify();
+            return;
+        }
+        if index < self.notes.len() {
+            self.notes.remove(index);
+        }
+        if self.editing_note_live {
+            match self.editing_note {
+                Some(editing) if editing == index => self.clear_note_edit(),
+                Some(editing) if editing > index => self.editing_note = Some(editing - 1),
+                _ => {}
+            }
+        }
+        cx.notify();
     }
 
     pub(crate) fn jump_to_note_time(&mut self, at: f64, cx: &mut Context<Self>) {

@@ -8,6 +8,10 @@ pub(super) enum SystemEvent {
     Stopped,
 }
 
+pub(super) fn peak(samples: &[f32]) -> f32 {
+    samples.iter().fold(0.0f32, |peak, sample| peak.max(sample.abs()))
+}
+
 pub(super) fn gap_silence_count(mic_samples: usize, mic_rate: u32, sys_rate: u32) -> usize {
     if mic_samples == 0 || mic_rate == 0 {
         return 0;
@@ -18,6 +22,7 @@ pub(super) fn gap_silence_count(mic_samples: usize, mic_rate: u32, sys_rate: u32
 pub(super) struct CaptureLoop {
     pub(super) stop: Arc<AtomicBool>,
     pub(super) level: Arc<AtomicU32>,
+    pub(super) system_level: Arc<AtomicU32>,
     pub(super) done: Arc<AtomicBool>,
     pub(super) pending: Arc<AtomicUsize>,
     pub(super) mic_sink: Arc<Mutex<Vec<f32>>>,
@@ -34,6 +39,7 @@ pub(super) fn run_capture_loop(ctx: CaptureLoop) {
     let CaptureLoop {
         stop,
         level,
+        system_level,
         done,
         pending,
         mic_sink,
@@ -98,6 +104,7 @@ pub(super) fn run_capture_loop(ctx: CaptureLoop) {
                             }
                         }
                     }
+                    system_level.store(0.0f32.to_bits(), Ordering::Relaxed);
                     sys_gate = None;
                     sys_sink = None;
                 }
@@ -143,16 +150,15 @@ pub(super) fn run_capture_loop(ctx: CaptureLoop) {
 
         if initialized {
             let mic_chunk = std::mem::take(&mut *mic_sink.lock().unwrap());
-            let peak = mic_chunk
-                .iter()
-                .fold(0.0f32, |peak, sample| peak.max(sample.abs()));
-            level.store(peak.to_bits(), Ordering::Relaxed);
+            level.store(peak(&mic_chunk).to_bits(), Ordering::Relaxed);
             let mine = mic_gate.as_mut().expect("mic gate");
             let mut mic_segments = mine.push(&mic_chunk);
             let mut sys_segments = Vec::new();
             let mut sys_chunk = Vec::new();
+            let mut system_peak = 0.0f32;
             if let (Some(gate), Some(sink)) = (sys_gate.as_mut(), sys_sink.as_ref()) {
                 sys_chunk = sink.take();
+                system_peak = peak(&sys_chunk);
                 let chunk_start = gate.base + gate.seen as f64 / gate.rate as f64;
                 sys_segments = gate.push(&sys_chunk);
                 if let Some(rate) = sys_rate {
@@ -164,6 +170,7 @@ pub(super) fn run_capture_loop(ctx: CaptureLoop) {
                 let count = gap_silence_count(mic_chunk.len(), mic, sys);
                 sys_chunk = vec![0.0; count];
             }
+            system_level.store(system_peak.to_bits(), Ordering::Relaxed);
             if stopping {
                 if let Some(segment) = mine.flush() {
                     mic_segments.push(segment);

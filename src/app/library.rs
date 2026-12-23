@@ -102,8 +102,7 @@ impl Tenca {
         });
         self.tab = Tab::Transcript;
         self.renaming = false;
-        self.editing_note = None;
-        self.note_edit = None;
+        self.clear_note_edit();
         self.transcript_scroll = ScrollHandle::new();
         self.summary_error = None;
         self.speaker = SpeakerFilter::All;

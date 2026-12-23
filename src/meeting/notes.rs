@@ -2,11 +2,27 @@ use super::*;
 
 pub(super) fn clock(seconds: f64) -> String {
     let total = seconds.max(0.0) as u64;
-    format!("{:02}:{:02}", total / 60, total % 60)
+    if total >= 3600 {
+        format!(
+            "{}:{:02}:{:02}",
+            total / 3600,
+            (total % 3600) / 60,
+            total % 60
+        )
+    } else {
+        format!("{:02}:{:02}", total / 60, total % 60)
+    }
 }
 
 pub fn note_line(note: &Note) -> String {
-    format!("- `{}` {}", clock(note.at), note.text)
+    let mut lines = note.text.lines();
+    let first = lines.next().unwrap_or("");
+    let mut out = format!("- `{}` {}", clock(note.at), first);
+    for line in lines {
+        out.push_str("\n  ");
+        out.push_str(line);
+    }
+    out
 }
 
 pub fn transcript_line(line: &Line) -> String {

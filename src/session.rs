@@ -115,7 +115,16 @@ pub struct Session {
 
 fn clock(seconds: f64) -> String {
     let total = seconds.max(0.0) as u64;
-    format!("{:02}:{:02}", total / 60, total % 60)
+    if total >= 3600 {
+        format!(
+            "{}:{:02}:{:02}",
+            total / 3600,
+            (total % 3600) / 60,
+            total % 60
+        )
+    } else {
+        format!("{:02}:{:02}", total / 60, total % 60)
+    }
 }
 
 pub fn directory() -> PathBuf {
@@ -194,6 +203,11 @@ impl Session {
             .unwrap_or_default()
     }
 
+    /// Human meeting title used while the recording is still in progress.
+    pub fn display_title(&self) -> String {
+        format!("Meeting {:02}:{:02}", self.started.hour(), self.started.minute())
+    }
+
     pub fn append(
         &mut self,
         channel: usize,
@@ -243,6 +257,14 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_sessions_show_hours() {
+        assert_eq!(clock(75.0), "01:15");
+        assert_eq!(clock(3599.0), "59:59");
+        assert_eq!(clock(3600.0), "1:00:00");
+        assert_eq!(clock(4512.0), "1:15:12");
+    }
 
     #[test]
     fn audio_sits_next_to_the_markdown() {
