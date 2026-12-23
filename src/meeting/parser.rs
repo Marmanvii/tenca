@@ -115,6 +115,11 @@ pub fn parse(text: &str) -> Meeting {
             Section::Notes => {
                 if let Some(note) = parse_note(trimmed) {
                     meeting.notes.push(note);
+                } else if let Some(note) = meeting.notes.last_mut() {
+                    if let Some(continuation) = line.strip_prefix("  ") {
+                        note.text.push('\n');
+                        note.text.push_str(continuation.trim_end());
+                    }
                 }
             }
             Section::Transcript => {
