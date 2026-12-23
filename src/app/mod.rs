@@ -1,0 +1,268 @@
+//! Application state, logic and view modules for the Tenca binary.
+
+pub(crate) mod assets;
+pub(crate) mod control;
+pub(crate) mod engine_ctl;
+pub(crate) mod export_actions;
+pub(crate) mod init;
+pub(crate) mod library;
+pub(crate) mod notes;
+pub(crate) mod onboarding;
+pub(crate) mod playback_ctl;
+pub(crate) mod prelude;
+pub(crate) mod recording;
+pub(crate) mod summary;
+pub(crate) mod uninstall_action;
+pub(crate) mod updates_ui;
+pub(crate) mod util;
+pub(crate) mod views;
+pub(crate) mod window;
+
+use crate::app::prelude::*;
+use crate::app::util::DownloadRate;
+
+#[derive(Clone, PartialEq)]
+pub(crate) enum Route {
+    Welcome,
+    Meetings,
+    Meeting(PathBuf),
+    Settings,
+}
+
+#[derive(Clone)]
+pub(crate) enum UpdateState {
+    Idle,
+    Checking,
+    Latest,
+    Available(updates::Release),
+    Downloading(updates::Release),
+    Ready(PathBuf, String),
+    Failed(String),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum SpeakerFilter {
+    All,
+    You,
+    Them(Option<usize>),
+}
+
+pub(crate) fn speaker_matches(filter: SpeakerFilter, channel: usize, speaker: Option<usize>) -> bool {
+    match filter {
+        SpeakerFilter::All => true,
+        SpeakerFilter::You => channel == 0,
+        SpeakerFilter::Them(_) if channel == 0 => false,
+        SpeakerFilter::Them(label) => speaker == label,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Tab {
+    Transcript,
+    Notes,
+    Summary,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum SettingsSection {
+    Transcription,
+    Summary,
+    Recordings,
+    App,
+}
+
+impl SettingsSection {
+    const ALL: [Self; 4] = [
+        Self::Transcription,
+        Self::Summary,
+        Self::Recordings,
+        Self::App,
+    ];
+
+    fn slug(self) -> &'static str {
+        match self {
+            Self::Transcription => "transcription",
+            Self::Summary => "summary",
+            Self::Recordings => "recordings",
+            Self::App => "app",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Transcription => "Transcription",
+            Self::Summary => "Summary",
+            Self::Recordings => "Recordings",
+            Self::App => "App",
+        }
+    }
+
+    fn description(self) -> &'static str {
+        match self {
+            Self::Transcription => "Engine, models and timing",
+            Self::Summary => "Model, presets and auto summary",
+            Self::Recordings => "Meeting folder and files",
+            Self::App => "Updates and uninstall",
+        }
+    }
+
+    fn intro(self) -> &'static str {
+        match self {
+            Self::Transcription => "Choose where audio is transcribed and when the transcript appears.",
+            Self::Summary => "Send finished transcripts and notes to an OpenAI-compatible model.",
+            Self::Recordings => "Where Tenca keeps meeting notes and audio files.",
+            Self::App => "Version, updates and removing Tenca from this Mac.",
+        }
+    }
+
+    fn icon(self) -> IconName {
+        match self {
+            Self::Transcription => IconName::AudioLines,
+            Self::Summary => IconName::NotebookPen,
+            Self::Recordings => IconName::FolderClosed,
+            Self::App => IconName::Package,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum NoticeKind {
+    Info,
+    Error,
+}
+
+pub(crate) struct Notice {
+    kind: NoticeKind,
+    message: String,
+    fix: Option<&'static str>,
+    progress: Option<f32>,
+}
+
+impl Notice {
+    fn info(message: impl Into<String>) -> Self {
+        Self {
+            kind: NoticeKind::Info,
+            message: message.into(),
+            fix: None,
+            progress: None,
+        }
+    }
+
+    fn error(message: impl Into<String>, fix: Option<&'static str>) -> Self {
+        Self {
+            kind: NoticeKind::Error,
+            message: message.into(),
+            fix,
+            progress: None,
+        }
+    }
+}
+
+pub(crate) struct Open {
+    meeting: Meeting,
+}
+
+pub(crate) struct Finishing {
+    path: PathBuf,
+}
+
+pub(crate) struct UndoNote {
+    path: PathBuf,
+    index: usize,
+    note: Note,
+}
+
+pub(crate) struct UndoSummary {
+    path: PathBuf,
+    markdown: String,
+    model: Option<String>,
+}
+
+pub(crate) struct PresetDraft {
+    index: Option<usize>,
+    name: Entity<InputState>,
+    instructions: Entity<TextareaState>,
+    error: Option<String>,
+}
+
+pub(crate) enum Prep {
+    Phase(String),
+    Done(Result<preflight::Report, String>),
+}
+
+pub(crate) struct Tenca {
+    config: Config,
+    endpoint: Entity<InputState>,
+    engine: Engine,
+    engine_model: Entity<InputState>,
+    remote_model: Entity<InputState>,
+    remote_key: Entity<InputState>,
+    remote_language: Entity<InputState>,
+    engine_models: Vec<ModelInfo>,
+    model_cache: HashMap<String, bool>,
+    model_downloads: HashMap<String, DownloadState>,
+    engine_status: EngineStatus,
+    engine_applying: bool,
+    query: Entity<InputState>,
+    title_input: Option<Entity<InputState>>,
+    subscriptions: Vec<Subscription>,
+    notice: Option<Notice>,
+    level: f32,
+    lines: Vec<Line>,
+    handle: Option<Handle>,
+    finishing: Option<Finishing>,
+    session: Option<Session>,
+    sessions: Vec<session::Entry>,
+    search_query: String,
+    search_results: Vec<session::Entry>,
+    viewing: Option<Open>,
+    route: Route,
+    live: bool,
+    started: Option<Instant>,
+    tab: Tab,
+    settings_section: SettingsSection,
+    renaming: bool,
+    note_input: Entity<InputState>,
+    notes: Vec<Note>,
+    transcript_scroll: ScrollHandle,
+    editing_note: Option<usize>,
+    note_edit: Option<Entity<InputState>>,
+    summary_endpoint: Entity<InputState>,
+    summary_model: Entity<InputState>,
+    summary_key: Entity<InputState>,
+    summary_target: Option<PathBuf>,
+    summary_error: Option<(PathBuf, String)>,
+    summary_preset_draft: Option<PresetDraft>,
+    focus_handle: FocusHandle,
+    speaker: SpeakerFilter,
+    confirm_delete: bool,
+    live_scroll: ScrollHandle,
+    checking: bool,
+    update: UpdateState,
+    auto_updates_started: bool,
+    update_in_flight: bool,
+    confirm_uninstall: bool,
+    delete_meetings: bool,
+    playback: Option<Playback>,
+    confirm_audio_delete: bool,
+    undo_note: Option<UndoNote>,
+    undo_summary: Option<UndoSummary>,
+    follow_playback: bool,
+    audio_bar_bounds: Rc<Cell<Bounds<Pixels>>>,
+    download_rates: HashMap<String, DownloadRate>,
+    main_window: AnyWindowHandle,
+    main_visible: bool,
+    pub(crate) main_active: bool,
+    pub(crate) _visibility: Option<Subscription>,
+    pub(crate) _activation: Option<Subscription>,
+    control_window: Option<AnyWindowHandle>,
+    control_opening: bool,
+    control_pos: Option<Point<Pixels>>,
+    tray: Option<tray::Tray>,
+}
+
+impl Drop for Tenca {
+    fn drop(&mut self) {
+        self.engine.shutdown();
+    }
+}
