@@ -243,6 +243,7 @@ pub(crate) struct Tenca {
     speaker: SpeakerFilter,
     confirm_delete: bool,
     live_scroll: ScrollHandle,
+    live_page_scroll: ScrollHandle,
     checking: bool,
     update: UpdateState,
     auto_updates_started: bool,
