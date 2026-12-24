@@ -63,11 +63,14 @@ let title_row = if self.renaming {
                 .flex_1()
                 .min_w_0()
                 .children(self.title_input.as_ref().map(|input| {
-                    Input::new(input).aria_label("Meeting title")
+                    Input::new(input)
+                        .accessibility_id("meeting-title-input")
+                        .aria_label("Meeting title")
                 })),
         )
         .child(
             Button::new("rename-done")
+                .accessibility_id("meeting-rename-done")
                 .compact()
                 .icon(IconName::Check)
                 .label("Done")
@@ -79,6 +82,7 @@ let title_row = if self.renaming {
         )
 } else {
     let mut rename = Button::new("rename")
+        .accessibility_id("meeting-rename")
         .ghost()
         .compact()
         .icon(IconName::Pencil)
@@ -88,6 +92,7 @@ let title_row = if self.renaming {
             cx.notify();
         }));
     let mut reveal = Button::new("reveal")
+        .accessibility_id("meeting-reveal")
         .ghost()
         .compact()
         .icon(IconName::FolderOpen)
@@ -96,6 +101,7 @@ let title_row = if self.renaming {
             platform::reveal(&for_reveal);
         });
     let mut copy = Button::new("copy")
+        .accessibility_id("meeting-copy")
         .ghost()
         .compact()
         .icon(IconName::Copy)
@@ -106,6 +112,7 @@ let title_row = if self.renaming {
             }
         });
     let mut delete = Button::new("delete")
+        .accessibility_id("meeting-delete")
         .custom(danger_ghost(cx))
         .compact()
         .icon(IconName::Trash)
@@ -229,9 +236,15 @@ let top = div()
             for (filter, id, label) in filters {
                 let active = self.speaker == filter;
                 let button = if active {
-                    Button::new(id).outline().compact()
+                    Button::new(id.clone())
+                        .outline()
+                        .compact()
+                        .accessibility_id(id)
                 } else {
-                    Button::new(id).ghost().compact()
+                    Button::new(id.clone())
+                        .ghost()
+                        .compact()
+                        .accessibility_id(id)
                 };
                 bar = bar.child(button.label(label).on_click(cx.listener(
                     move |this, _, _, cx| {
@@ -244,6 +257,7 @@ let top = div()
             if active_line.is_some() && !self.follow_playback {
                 bar = bar.child(
                     Button::new("current-line")
+                        .accessibility_id("transcript-current-line")
                         .outline()
                         .compact()
                         .icon(IconName::ArrowDown)
@@ -257,6 +271,7 @@ let top = div()
                 .child(div().flex_1())
                 .child(
                     Button::new("copy-transcript")
+                        .accessibility_id("copy-transcript")
                         .ghost()
                         .compact()
                         .icon(IconName::Copy)
@@ -267,6 +282,7 @@ let top = div()
                 )
                 .child(
                     Button::new("save-transcript")
+                        .accessibility_id("save-transcript")
                         .outline()
                         .compact()
                         .icon(IconName::FileDown)

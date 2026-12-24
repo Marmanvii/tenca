@@ -78,6 +78,7 @@ pub(crate) fn sidebar_library_row(
     let title = title_of(entry);
     let date = when(&entry.name);
     let mut button = Button::new(format!("recent-{}", entry.name))
+        .accessibility_id(format!("recent-meeting-{}", entry.name))
         .ghost()
         .w_full()
         .h(px(52.))
@@ -199,6 +200,7 @@ pub(crate) fn line_row(
     row.child(
         div().w(px(44.)).flex_shrink_0().child(
             Label::new(clock(at))
+                .selectable(true)
                 .text_xs()
                 .font_family(cx.theme().mono_font_family.clone())
                 .text_color(time_color),
@@ -207,6 +209,7 @@ pub(crate) fn line_row(
     .child(
         div().w(px(44.)).flex_shrink_0().child(
             Label::new(who)
+                .selectable(true)
                 .text_xs()
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(cx.theme().muted_foreground),
@@ -215,6 +218,7 @@ pub(crate) fn line_row(
     .child(
         div().flex_1().min_w_0().child(
             Label::new(text.to_string())
+                .selectable(true)
                 .text_base()
                 .line_height(rems(1.5)),
         ),
@@ -241,6 +245,7 @@ pub(crate) fn live_note_row(
                 .gap_1()
                 .child(
                     Label::new(clock(note.at))
+                        .selectable(true)
                         .text_xs()
                         .font_family(cx.theme().mono_font_family.clone())
                         .text_color(cx.theme().muted_foreground),
@@ -248,6 +253,7 @@ pub(crate) fn live_note_row(
                 .child(div().flex_1())
                 .child(
                     Button::new(format!("live-note-edit-{index}"))
+                        .accessibility_id(format!("live-note-edit-{index}"))
                         .ghost()
                         .compact()
                         .icon(IconName::SquarePen)
@@ -266,6 +272,7 @@ pub(crate) fn live_note_row(
                 )
                 .child(
                     Button::new(format!("live-note-delete-{index}"))
+                        .accessibility_id(format!("live-note-delete-{index}"))
                         .custom(danger_ghost(cx))
                         .compact()
                         .icon(IconName::Trash)
@@ -278,6 +285,7 @@ pub(crate) fn live_note_row(
         )
         .child(
             Label::new(note.text.clone())
+                .selectable(true)
                 .text_sm()
                 .line_height(rems(1.4)),
         )
@@ -309,6 +317,7 @@ pub(crate) fn live_note_edit_row(
                 .gap_2()
                 .child(
                     Button::new(format!("live-note-save-{index}"))
+                        .accessibility_id(format!("live-note-save-{index}"))
                         .compact()
                         .icon(IconName::Check)
                         .label("Save")
@@ -318,6 +327,7 @@ pub(crate) fn live_note_edit_row(
                 )
                 .child(
                     Button::new(format!("live-note-cancel-{index}"))
+                        .accessibility_id(format!("live-note-cancel-{index}"))
                         .ghost()
                         .compact()
                         .icon(IconName::X)
@@ -349,6 +359,7 @@ pub(crate) fn saved_note_row(
         .py(px(6.))
         .child(
             Button::new(format!("note-jump-{index}"))
+                .accessibility_id(format!("note-jump-{index}"))
                 .ghost()
                 .compact()
                 .label(clock(note.at))
@@ -359,12 +370,14 @@ pub(crate) fn saved_note_row(
         .child(
             div().flex_1().min_w_0().child(
                 Label::new(note.text.clone())
+                    .selectable(true)
                     .text_base()
                     .line_height(rems(1.5)),
             ),
         )
         .child(
             Button::new(format!("note-edit-{index}"))
+                .accessibility_id(format!("note-edit-{index}"))
                 .ghost()
                 .compact()
                 .icon(IconName::SquarePen)
@@ -388,6 +401,7 @@ pub(crate) fn saved_note_row(
         )
         .child(
             Button::new(format!("note-delete-{index}"))
+                .accessibility_id(format!("note-delete-{index}"))
                 .custom(danger_ghost(cx))
                 .compact()
                 .icon(IconName::Trash)

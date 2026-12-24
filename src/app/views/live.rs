@@ -181,6 +181,7 @@ impl Tenca {
             format!("Stop recording ({stop_shortcut})")
         };
         let stop = Button::new("stop")
+            .accessibility_id("stop-recording")
             .danger()
             .icon(IconName::Square)
             .label("Stop")
@@ -259,6 +260,7 @@ impl Tenca {
                 )
                 .child(if let Some(url) = preflight::MIC_SETTINGS {
                     Button::new("mic-settings")
+                        .accessibility_id("microphone-settings")
                         .outline()
                         .compact()
                         .label("Open Settings")
@@ -266,6 +268,7 @@ impl Tenca {
                         .into_any_element()
                 } else {
                     Button::new("mic-settings")
+                        .accessibility_id("microphone-settings")
                         .outline()
                         .compact()
                         .label("Open Settings")
@@ -310,6 +313,7 @@ impl Tenca {
             .child(div().flex_1())
             .children((!at_bottom && !self.lines.is_empty()).then(|| {
                 Button::new("jump-latest")
+                    .accessibility_id("jump-to-latest")
                     .ghost()
                     .compact()
                     .label("Jump to latest")
@@ -387,6 +391,7 @@ impl Tenca {
         }
 
         let add_note = Button::new("add-note")
+            .accessibility_id("add-live-note")
             .outline()
             .compact()
             .label("Add note")
@@ -408,6 +413,7 @@ impl Tenca {
             )
             .child(
                 Textarea::new(&self.note_input)
+                    .accessibility_id("live-note-input")
                     .aria_label("Add a note")
                     .w_full(),
             )

@@ -115,6 +115,7 @@ impl Tenca {
                         .child(div().flex_1().min_w_0().children(edit_input))
                         .child(
                             Button::new(format!("note-save-{index}"))
+                                .accessibility_id(format!("note-save-{index}"))
                                 .compact()
                                 .icon(IconName::Check)
                                 .label("Save")
@@ -126,6 +127,7 @@ impl Tenca {
                         )
                         .child(
                             Button::new(format!("note-cancel-{index}"))
+                                .accessibility_id(format!("note-cancel-{index}"))
                                 .ghost()
                                 .compact()
                                 .icon(IconName::X)
@@ -203,6 +205,7 @@ impl Tenca {
                     .child(self.summary_preset_button(cx))
                     .child(
                         Button::new("copy-summary")
+                            .accessibility_id("copy-summary")
                             .ghost()
                             .compact()
                             .flex_shrink_0()
@@ -214,6 +217,7 @@ impl Tenca {
                     )
                     .child(
                         Button::new("save-summary")
+                            .accessibility_id("save-summary")
                             .outline()
                             .compact()
                             .flex_shrink_0()
@@ -225,6 +229,7 @@ impl Tenca {
                     )
                     .child(
                         Button::new("regenerate-summary")
+                            .accessibility_id("regenerate-summary")
                             .outline()
                             .compact()
                             .flex_shrink_0()
@@ -300,6 +305,7 @@ impl Tenca {
                             )
                             .child(
                                 Button::new("generate-summary")
+                                    .accessibility_id("generate-summary")
                                     .primary()
                                     .icon(IconName::FileText)
                                     .label("Generate summary")
