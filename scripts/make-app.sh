@@ -3,7 +3,14 @@
 set -e
 cd "$(dirname "$0")/.."
 
-cargo build --release
+TARGET="${TARGET:-}"
+BIN=target/release/tenca
+if [ -n "$TARGET" ]; then
+    cargo build --release --target "$TARGET"
+    BIN="target/$TARGET/release/tenca"
+else
+    cargo build --release
+fi
 
 APP=dist/Tenca.app
 rm -rf dist
@@ -36,7 +43,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-cp target/release/tenca "$APP/Contents/MacOS/tenca"
+cp "$BIN" "$APP/Contents/MacOS/tenca"
 cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 IDENTITY="${SIGN_IDENTITY:-}"
