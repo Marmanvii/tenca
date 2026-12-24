@@ -372,13 +372,17 @@ pub fn copy(text: &str) {
     ];
 
     for (program, args) in candidates {
-        let Ok(mut child) = Command::new(program)
+        let mut command = Command::new(program);
+        command
             .args(*args)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        else {
+            .stderr(Stdio::null());
+        // pbcopy transcodes stdin using the process locale; force UTF-8 so
+        // accented text is not written as MacRoman mojibake.
+        #[cfg(target_os = "macos")]
+        command.env("LC_CTYPE", "UTF-8");
+        let Ok(mut child) = command.spawn() else {
             continue;
         };
         if let Some(mut stdin) = child.stdin.take() {
