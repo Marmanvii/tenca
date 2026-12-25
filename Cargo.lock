@@ -7370,7 +7370,7 @@ dependencies = [
 
 [[package]]
 name = "tenca"
-version = "0.17.2"
+version = "0.17.3"
 dependencies = [
  "anyhow",
  "core-foundation",
