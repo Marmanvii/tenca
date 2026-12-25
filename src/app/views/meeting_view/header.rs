@@ -225,13 +225,20 @@ let top = div()
                     format!("{} ({count})", meeting::speaker_name(1, speaker)),
                 ));
             }
-            let mut bar = toolbar(cx)
-                .flex_wrap()
+            let mut filter_group = div()
+                .id("transcript-filters")
+                .h_flex()
+                .items_center()
+                .gap_2()
+                .flex_1()
+                .min_w_0()
+                .overflow_x_scroll()
                 .child(Icon::new(IconName::ListFilter).text_color(cx.theme().muted_foreground))
                 .child(
                     Label::new("Speaker")
                         .text_xs()
-                        .text_color(cx.theme().muted_foreground),
+                        .text_color(cx.theme().muted_foreground)
+                        .flex_shrink_0(),
                 );
             for (filter, id, label) in filters {
                 let active = self.speaker == filter;
@@ -239,14 +246,16 @@ let top = div()
                     Button::new(id.clone())
                         .outline()
                         .compact()
+                        .flex_shrink_0()
                         .accessibility_id(id)
                 } else {
                     Button::new(id.clone())
                         .ghost()
                         .compact()
+                        .flex_shrink_0()
                         .accessibility_id(id)
                 };
-                bar = bar.child(button.label(label).on_click(cx.listener(
+                filter_group = filter_group.child(button.label(label).on_click(cx.listener(
                     move |this, _, _, cx| {
                         this.speaker = filter;
                         this.transcript_scroll = ScrollHandle::new();
@@ -254,12 +263,14 @@ let top = div()
                     },
                 )));
             }
+            let mut bar = toolbar(cx).child(filter_group);
             if active_line.is_some() && !self.follow_playback {
                 bar = bar.child(
                     Button::new("current-line")
                         .accessibility_id("transcript-current-line")
                         .outline()
                         .compact()
+                        .flex_shrink_0()
                         .icon(IconName::ArrowDown)
                         .label("Current line")
                         .tooltip("Jump to the line being played")
@@ -268,12 +279,12 @@ let top = div()
             }
             let transcript_path = path.to_path_buf();
             bar = bar
-                .child(div().flex_1())
                 .child(
                     Button::new("copy-transcript")
                         .accessibility_id("copy-transcript")
                         .ghost()
                         .compact()
+                        .flex_shrink_0()
                         .icon(IconName::Copy)
                         .label("Copy transcript")
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -285,6 +296,7 @@ let top = div()
                         .accessibility_id("save-transcript")
                         .outline()
                         .compact()
+                        .flex_shrink_0()
                         .icon(IconName::FileDown)
                         .label(ExportKind::Transcript.save_label())
                         .on_click(cx.listener(move |this, _, _, cx| {
