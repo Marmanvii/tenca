@@ -21,8 +21,8 @@ impl Tenca {
             .h_full()
             .flex_shrink_0()
             .border_r_1()
-            .border_color(border)
-            .bg(cx.theme().muted.opacity(0.4))
+            .border_color(cx.theme().sidebar_border)
+            .bg(cx.theme().sidebar)
             .px(if collapsed { px(2.) } else { px(4.) })
             .py(if collapsed { px(3.) } else { px(4.) })
             .overflow_hidden();
@@ -32,8 +32,8 @@ impl Tenca {
             .aria_label("Search meetings")
             .cleanable(true)
             .rounded_lg()
-            .bg(cx.theme().muted.opacity(0.8))
-            .border_color(border.opacity(0.6))
+            .bg(cx.theme().popover.opacity(0.78))
+            .border_color(cx.theme().border)
             .prefix(
                 Icon::new(IconName::Search)
                     .size(px(14.))

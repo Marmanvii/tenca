@@ -85,11 +85,11 @@ impl Tenca {
                                 .justify_center()
                                 .size(px(44.))
                                 .rounded_lg()
-                                .bg(cx.theme().muted)
+                                .bg(cx.theme().primary.opacity(0.10))
                                 .child(
                                     Icon::new(IconName::Search)
                                         .size(px(20.))
-                                        .text_color(cx.theme().muted_foreground),
+                                        .text_color(cx.theme().primary),
                                 ),
                         )
                         .child(
@@ -133,10 +133,10 @@ impl Tenca {
                                 .w(px(44.))
                                 .h(px(44.))
                                 .rounded_lg()
-                                .bg(cx.theme().muted)
+                                .bg(cx.theme().primary.opacity(0.10))
                                 .child(
                                     Icon::new(IconName::Mic)
-                                        .text_color(cx.theme().muted_foreground),
+                                        .text_color(cx.theme().primary),
                                 ),
                         )
                         .child(
@@ -215,10 +215,10 @@ impl Tenca {
                             .w(px(32.))
                             .h(px(32.))
                             .rounded_md()
-                            .bg(cx.theme().muted)
+                            .bg(cx.theme().primary.opacity(0.10))
                             .child(
                                 Icon::new(IconName::FileText)
-                                    .text_color(cx.theme().muted_foreground),
+                                    .text_color(cx.theme().primary),
                             ),
                     )
                     .child(

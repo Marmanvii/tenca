@@ -109,7 +109,7 @@ pub(crate) fn sidebar_library_row(
                     .bg(if active {
                         primary.opacity(0.12)
                     } else {
-                        muted.opacity(0.12)
+                        cx.theme().secondary
                     })
                     .child(
                         Icon::new(IconName::FileText)
@@ -156,6 +156,11 @@ pub(crate) fn line_row(
     on_click: Option<Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>>,
 ) -> impl IntoElement {
     let who = meeting::speaker_name(channel, speaker);
+    let who_color = if channel == 0 {
+        cx.theme().primary
+    } else {
+        cx.theme().muted_foreground
+    };
     let row_bg = if active {
         cx.theme().primary.opacity(0.08)
     } else {
@@ -201,7 +206,7 @@ pub(crate) fn line_row(
                 .selectable(true)
                 .text_xs()
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(cx.theme().muted_foreground),
+                .text_color(who_color),
         ),
     )
     .child(
@@ -307,6 +312,7 @@ pub(crate) fn live_note_edit_row(
                 .child(
                     Button::new(format!("live-note-save-{index}"))
                         .accessibility_id(format!("live-note-save-{index}"))
+                        .primary()
                         .compact()
                         .icon(IconName::Check)
                         .label("Save note")

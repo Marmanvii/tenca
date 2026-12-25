@@ -13,6 +13,7 @@ pub(crate) mod playback_ctl;
 pub(crate) mod prelude;
 pub(crate) mod recording;
 pub(crate) mod summary;
+pub(crate) mod theme;
 pub(crate) mod uninstall_action;
 pub(crate) mod updates_ui;
 pub(crate) mod util;

@@ -71,6 +71,7 @@ let title_row = if self.renaming {
         .child(
             Button::new("rename-done")
                 .accessibility_id("meeting-rename-done")
+                .primary()
                 .compact()
                 .icon(IconName::Check)
                 .label("Save title")
@@ -245,6 +246,9 @@ let top = div()
                     outline_button(id.clone())
                         .flex_shrink_0()
                         .accessibility_id(id)
+                        .border_color(cx.theme().primary.opacity(0.55))
+                        .bg(cx.theme().primary.opacity(0.09))
+                        .text_color(cx.theme().primary)
                 } else {
                     ghost_button(id.clone())
                         .flex_shrink_0()

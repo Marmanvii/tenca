@@ -87,8 +87,8 @@ impl Tenca {
         let meters = self.meters.clone();
         let muted = cx.theme().muted_foreground;
         let border = cx.theme().border;
-        let sample_surface = cx.theme().muted.opacity(0.22);
-        let status_surface = cx.theme().muted.opacity(0.35);
+        let sample_surface = cx.theme().popover;
+        let status_surface = cx.theme().muted.opacity(0.65);
 
         let sidebar_width = if self.config.ui.sidebar_collapsed {
             64.

@@ -51,7 +51,7 @@ pub(crate) fn settings_surface(cx: &mut Context<Tenca>) -> Div {
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
-        .bg(cx.theme().muted.opacity(0.4))
+        .bg(cx.theme().muted.opacity(0.65))
         .p_4()
 }
 
@@ -87,9 +87,9 @@ pub(crate) fn settings_option(
     on_click: impl Fn(&mut Tenca, &mut Window, &mut Context<Tenca>) + 'static,
 ) -> impl IntoElement {
     let background = if selected {
-        cx.theme().primary.opacity(0.07)
+        cx.theme().primary.opacity(0.09)
     } else {
-        cx.theme().background
+        cx.theme().popover
     };
     let border = if selected {
         cx.theme().primary

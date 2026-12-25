@@ -15,7 +15,7 @@ pub(crate) fn card(cx: &mut Context<Tenca>) -> Div {
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
-        .bg(cx.theme().background)
+        .bg(cx.theme().popover)
 }
 
 pub(crate) fn divider(cx: &mut Context<Tenca>) -> Div {
@@ -31,8 +31,8 @@ pub(crate) fn icon_tile(icon: IconName, cx: &mut Context<Tenca>) -> Div {
         .h(px(32.))
         .flex_shrink_0()
         .rounded_md()
-        .bg(cx.theme().muted)
-        .child(Icon::new(icon).text_color(cx.theme().muted_foreground))
+        .bg(cx.theme().primary.opacity(0.10))
+        .child(Icon::new(icon).text_color(cx.theme().primary))
 }
 
 pub(crate) fn reveal_label() -> &'static str {
@@ -71,7 +71,7 @@ pub(crate) fn toolbar(cx: &mut Context<Tenca>) -> Div {
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
-        .bg(cx.theme().muted.opacity(0.35))
+        .bg(cx.theme().muted)
         .px_3()
         .py_2()
 }
