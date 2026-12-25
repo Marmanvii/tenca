@@ -54,6 +54,14 @@ pub(crate) fn danger_ghost(cx: &mut Context<Tenca>) -> ButtonCustomVariant {
         .active(danger.opacity(0.18))
 }
 
+pub(crate) fn ghost_button(id: impl Into<ElementId>) -> Button {
+    Button::new(id).ghost().compact()
+}
+
+pub(crate) fn outline_button(id: impl Into<ElementId>) -> Button {
+    Button::new(id).outline().compact()
+}
+
 pub(crate) fn toolbar(cx: &mut Context<Tenca>) -> Div {
     div()
         .h_flex()

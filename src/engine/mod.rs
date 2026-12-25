@@ -100,7 +100,7 @@ impl DownloadState {
         let file = if self.file.is_empty() {
             String::new()
         } else {
-            format!(" · {}", self.file)
+            format!(", {}", self.file)
         };
         format!(
             "{} ({:.0}%){file}",

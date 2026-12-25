@@ -73,7 +73,7 @@ let title_row = if self.renaming {
                 .accessibility_id("meeting-rename-done")
                 .compact()
                 .icon(IconName::Check)
-                .label("Done")
+                .label("Save title")
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.renaming = false;
                     this.refresh_sessions(cx);
@@ -105,7 +105,7 @@ let title_row = if self.renaming {
         .ghost()
         .compact()
         .icon(IconName::Copy)
-        .accessibility_label("Copy")
+        .accessibility_label("Copy Markdown")
         .on_click(move |_, _, _| {
             if let Ok(text) = std::fs::read_to_string(&for_copy) {
                 platform::copy(&text);
@@ -131,7 +131,7 @@ let title_row = if self.renaming {
     } else {
         rename = rename.label("Rename");
         reveal = reveal.label(reveal_label());
-        copy = copy.label("Copy");
+        copy = copy.label("Copy Markdown");
         delete = delete.label("Delete");
     }
     div()
@@ -232,7 +232,6 @@ let top = div()
                 .gap_2()
                 .flex_1()
                 .min_w_0()
-                .overflow_x_scroll()
                 .child(Icon::new(IconName::ListFilter).text_color(cx.theme().muted_foreground))
                 .child(
                     Label::new("Speaker")
@@ -243,15 +242,11 @@ let top = div()
             for (filter, id, label) in filters {
                 let active = self.speaker == filter;
                 let button = if active {
-                    Button::new(id.clone())
-                        .outline()
-                        .compact()
+                    outline_button(id.clone())
                         .flex_shrink_0()
                         .accessibility_id(id)
                 } else {
-                    Button::new(id.clone())
-                        .ghost()
-                        .compact()
+                    ghost_button(id.clone())
                         .flex_shrink_0()
                         .accessibility_id(id)
                 };
@@ -263,6 +258,7 @@ let top = div()
                     },
                 )));
             }
+            let filter_group = filter_group.overflow_x_scrollbar();
             let mut bar = toolbar(cx).child(filter_group);
             if active_line.is_some() && !self.follow_playback {
                 bar = bar.child(

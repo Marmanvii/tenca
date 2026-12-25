@@ -36,9 +36,7 @@ impl Tenca {
                             ),
                     )
                     .child(
-                        Button::new("reveal-folder")
-                            .outline()
-                            .compact()
+                        outline_button("reveal-folder")
                             .icon(IconName::FolderOpen)
                             .label("Reveal")
                             .on_click(move |_, _, _| {

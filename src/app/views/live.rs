@@ -57,7 +57,7 @@ fn section_heading(title: &'static str, detail: String, cx: &mut Context<Tenca>)
         .gap_2()
         .child(section_label(title))
         .child(
-            Label::new(format!("· {detail}"))
+            Label::new(format!("({detail})"))
                 .text_xs()
                 .text_color(cx.theme().muted_foreground),
         )
@@ -83,7 +83,7 @@ impl Tenca {
             .as_ref()
             .map(|session| session.display_title())
             .unwrap_or_else(|| "Meeting".to_string());
-        let subtitle = format!("{session_title} · Saving to Documents/Tenca");
+        let subtitle = format!("{session_title}, saving to Documents/Tenca");
         let meters = self.meters.clone();
         let muted = cx.theme().muted_foreground;
         let border = cx.theme().border;
@@ -245,7 +245,7 @@ impl Tenca {
                 .py_2()
                 .child(Icon::new(IconName::CircleAlert).text_color(cx.theme().danger))
                 .child(
-                    Label::new("No microphone signal — check the input device or permissions.")
+                    Label::new("No microphone signal. Check the input device or permissions.")
                         .text_sm()
                         .flex_1(),
                 )
@@ -326,15 +326,21 @@ impl Tenca {
             .overflow_hidden()
             .child(
                 div()
-                    .id("live-transcript")
+                    .relative()
                     .flex_1()
                     .min_h_0()
                     .w_full()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.live_scroll)
-                    .px_4()
-                    .py_3()
-                    .child(transcript_rows),
+                    .child(
+                        div()
+                            .id("live-transcript")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.live_scroll)
+                            .px_4()
+                            .py_3()
+                            .child(transcript_rows),
+                    )
+                    .vertical_scrollbar(&self.live_scroll),
             );
 
         let mut notes_card = div()
@@ -352,7 +358,7 @@ impl Tenca {
                     .flex_1()
                     .min_h_0()
                     .w_full()
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .px_4()
                     .py_3()
                     .child(note_rows),
@@ -386,7 +392,7 @@ impl Tenca {
             .outline()
             .compact()
             .label("Add note")
-            .tooltip("Enter saves · Shift+Enter adds a line")
+            .tooltip("Enter saves, Shift+Enter adds a line")
             .on_click(cx.listener(|this, _, window, cx| this.add_note(window, cx)));
         let mut notes_pane = div()
             .v_flex()
@@ -438,16 +444,27 @@ impl Tenca {
                 .child(notes_pane)
         };
 
-        let mut page = column(960.).id("live-page");
-        if stack_notes {
-            page = page.overflow_y_scroll().track_scroll(&self.live_page_scroll);
-        }
-        centered(
-            page.children(self.notice_view(cx))
-                .child(top)
-                .child(status)
-                .children(silence_hint)
-                .child(panes),
-        )
+        let page = column(960.).id("live-page").children(self.notice_view(cx))
+            .child(top)
+            .child(status)
+            .children(silence_hint)
+            .child(panes);
+        let page = if stack_notes {
+            page.overflow_y_scroll().track_scroll(&self.live_page_scroll)
+        } else {
+            page
+        };
+        let frame = div()
+            .relative()
+            .h_full()
+            .min_h_0()
+            .w_full()
+            .max_w(px(960.))
+            .child(page);
+        centered(if stack_notes {
+            frame.vertical_scrollbar(&self.live_page_scroll)
+        } else {
+            frame
+        })
     }
 }

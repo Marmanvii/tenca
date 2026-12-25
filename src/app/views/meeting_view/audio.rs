@@ -60,7 +60,7 @@ impl Tenca {
                             )
                             .child(
                                 Label::new(format!(
-                                    "WAV · 16 kHz · {}",
+                                    "WAV, 16 kHz, {}",
                                     clock(duration)
                                 ))
                                 .text_xs()
@@ -68,9 +68,7 @@ impl Tenca {
                             ),
                     )
                     .child(
-                        Button::new("audio-toggle")
-                            .outline()
-                            .compact()
+                        outline_button("audio-toggle")
                             .icon(icon)
                             .label(label)
                             .on_click(cx.listener(move |this, _, _, cx| {

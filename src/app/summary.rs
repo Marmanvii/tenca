@@ -1,5 +1,6 @@
 use crate::app::prelude::*;
 use crate::app::*;
+use crate::app::views::ghost_button;
 
 impl Tenca {
     pub(crate) fn undo_summary_replace(&mut self, cx: &mut Context<Self>) {
@@ -174,9 +175,7 @@ impl Tenca {
         let active_id = active.id.clone();
         let presets = summarize::presets(&self.config.summary);
         let weak = cx.weak_entity();
-        Button::new("summary-preset-menu")
-            .ghost()
-            .compact()
+        ghost_button("summary-preset-menu")
             .flex_shrink_0()
             .dropdown_caret(true)
             .label(format!("Preset: {}", active.name))

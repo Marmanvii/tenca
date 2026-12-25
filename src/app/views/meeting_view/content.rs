@@ -118,7 +118,7 @@ impl Tenca {
                                 .accessibility_id(format!("note-save-{index}"))
                                 .compact()
                                 .icon(IconName::Check)
-                                .label("Save")
+                                .label("Save note")
                                 .on_click(cx.listener(
                                     move |this, _, _, cx| {
                                         this.save_note(&save_path, index, cx)

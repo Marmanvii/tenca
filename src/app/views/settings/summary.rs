@@ -41,9 +41,7 @@ impl Tenca {
                             .gap_2()
                             .flex_shrink_0()
                             .child(
-                                Button::new("preset-openrouter")
-                                    .outline()
-                                    .compact()
+                                outline_button("preset-openrouter")
                                     .label("OpenRouter")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.apply_summary_preset(
@@ -55,9 +53,7 @@ impl Tenca {
                                     })),
                             )
                             .child(
-                                Button::new("preset-ollama")
-                                    .outline()
-                                    .compact()
+                                outline_button("preset-ollama")
                                     .label("Ollama")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.apply_summary_preset(
@@ -197,9 +193,7 @@ impl Tenca {
                 if let Some(index) = custom_index {
                     row = row
                         .child(
-                            Button::new(format!("summary-preset-edit-{index}"))
-                                .ghost()
-                                .compact()
+                            ghost_button(format!("summary-preset-edit-{index}"))
                                 .icon(IconName::Pencil)
                                 .accessibility_label("Edit preset")
                                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -282,9 +276,7 @@ impl Tenca {
                                 })),
                         )
                         .child(
-                            Button::new("summary-preset-cancel")
-                                .ghost()
-                                .compact()
+                            ghost_button("summary-preset-cancel")
                                 .label("Cancel")
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.summary_preset_draft = None;
@@ -304,9 +296,7 @@ impl Tenca {
             .children(preset_editor);
         if self.summary_preset_draft.is_none() {
             presets_surface = presets_surface.child(
-                Button::new("summary-preset-new")
-                    .outline()
-                    .compact()
+                outline_button("summary-preset-new")
                     .icon(IconName::Plus)
                     .label("New preset")
                     .on_click(cx.listener(|this, _, window, cx| {

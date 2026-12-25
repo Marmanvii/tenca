@@ -309,7 +309,7 @@ pub(crate) fn live_note_edit_row(
                         .accessibility_id(format!("live-note-save-{index}"))
                         .compact()
                         .icon(IconName::Check)
-                        .label("Save")
+                        .label("Save note")
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.save_live_note(index, cx)
                         })),

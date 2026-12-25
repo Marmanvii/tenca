@@ -26,9 +26,7 @@ impl Tenca {
             UpdateState::Idle => (
                 "Check GitHub for a newer release.".to_string(),
                 false,
-                Button::new("check-updates")
-                    .outline()
-                    .compact()
+                outline_button("check-updates")
                     .label("Check for updates")
                     .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(cx)))
                     .into_any_element(),
@@ -36,9 +34,7 @@ impl Tenca {
             UpdateState::Checking => (
                 "Checking GitHub for a newer release…".to_string(),
                 false,
-                Button::new("checking-updates")
-                    .outline()
-                    .compact()
+                outline_button("checking-updates")
                     .loading(true)
                     .disabled(true)
                     .label("Checking…")
@@ -47,9 +43,7 @@ impl Tenca {
             UpdateState::Latest => (
                 "You are on the latest version.".to_string(),
                 false,
-                Button::new("check-updates")
-                    .outline()
-                    .compact()
+                outline_button("check-updates")
                     .label("Check again")
                     .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(cx)))
                     .into_any_element(),
@@ -92,9 +86,7 @@ impl Tenca {
             UpdateState::Failed(err) => (
                 err,
                 true,
-                Button::new("retry-updates")
-                    .outline()
-                    .compact()
+                outline_button("retry-updates")
                     .label("Try again")
                     .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(cx)))
                     .into_any_element(),
@@ -153,9 +145,7 @@ impl Tenca {
                                 })),
                         )
                         .child(
-                            Button::new("auto-updates-decline")
-                                .ghost()
-                                .compact()
+                            ghost_button("auto-updates-decline")
                                 .label("No thanks")
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.set_auto_updates(false, cx)
@@ -224,9 +214,7 @@ impl Tenca {
                             ),
                     )
                     .child(
-                        Button::new("open-repo")
-                            .ghost()
-                            .compact()
+                        ghost_button("open-repo")
                             .label("GitHub")
                             .on_click(|_, _, _| {
                                 platform::open("https://github.com/Marmanvii/tenca");
@@ -359,9 +347,7 @@ impl Tenca {
                                 .on_click(cx.listener(|this, _, _, cx| this.uninstall_now(cx))),
                         )
                         .child(
-                            Button::new("cancel-uninstall")
-                                .ghost()
-                                .compact()
+                            ghost_button("cancel-uninstall")
                                 .label("Cancel")
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.confirm_uninstall = false;

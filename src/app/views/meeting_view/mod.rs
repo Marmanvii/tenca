@@ -33,7 +33,7 @@ impl Tenca {
             1 => "1 transcript line".to_string(),
             n => format!("{n} transcript lines"),
         };
-        let subtitle = format!("{} · {line_label}", when(&name));
+        let subtitle = format!("{}, {line_label}", when(&name));
         let audio_path = session::audio_path(path);
         let has_audio = audio_path.is_file();
         let active_line = self
@@ -108,20 +108,27 @@ impl Tenca {
                 .children(filter_bar)
                 .child(
                     div()
-                        .id("meeting-body")
+                        .relative()
                         .v_flex()
                         .flex_1()
                         .min_h_0()
                         .w_full()
-                        .overflow_y_scroll()
-                        .track_scroll(&self.transcript_scroll)
-                        .on_scroll(cx.listener(|this, _: &ScrollEvent, _, cx| {
-                            if this.follow_playback {
-                                this.follow_playback = false;
-                                cx.notify();
-                            }
-                        }))
-                        .children(rows),
+                        .child(
+                            div()
+                                .id("meeting-body")
+                                .v_flex()
+                                .size_full()
+                                .overflow_y_scroll()
+                                .track_scroll(&self.transcript_scroll)
+                                .on_scroll(cx.listener(|this, _: &ScrollEvent, _, cx| {
+                                    if this.follow_playback {
+                                        this.follow_playback = false;
+                                        cx.notify();
+                                    }
+                                }))
+                                .children(rows),
+                        )
+                        .vertical_scrollbar(&self.transcript_scroll),
                 ),
         )
     }

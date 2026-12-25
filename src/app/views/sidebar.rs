@@ -210,7 +210,7 @@ impl Tenca {
             .w_full()
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .child(div().v_flex().gap_1().w_full().children(nav_rows));
 
         if !collapsed {
@@ -267,7 +267,7 @@ impl Tenca {
                         )
                         .child(
                             Label::new(format!(
-                                "Nothing matches “{}” in meeting titles or transcripts.",
+                                "Nothing matches \"{}\" in meeting titles or transcripts.",
                                 self.search_query.trim()
                             ))
                             .text_xs()

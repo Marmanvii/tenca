@@ -30,7 +30,7 @@ impl Tenca {
                         .bg(cx.theme().danger),
                 )
                 .child(
-                    Label::new(format!("Recording in progress · {}", clock(elapsed)))
+                    Label::new(format!("Recording in progress: {}", clock(elapsed)))
                         .text_sm()
                         .font_weight(FontWeight::MEDIUM),
                 )
@@ -129,9 +129,7 @@ pub(crate) fn update_available_banner(release: &updates::Release, cx: &mut Conte
                 })),
         )
         .child(
-            Button::new("update-banner-dismiss")
-                .ghost()
-                .compact()
+            ghost_button("update-banner-dismiss")
                 .icon(IconName::X)
                 .tooltip("Dismiss")
                 .accessibility_label("Dismiss update notice")
@@ -179,13 +177,11 @@ pub(crate) fn update_consent_banner(cx: &mut Context<Tenca>) -> Div {
             Button::new("auto-updates-enable")
                 .primary()
                 .compact()
-                .label("Enable")
+                .label("Enable updates")
                 .on_click(cx.listener(|this, _, _, cx| this.set_auto_updates(true, cx))),
         )
         .child(
-            Button::new("auto-updates-decline")
-                .ghost()
-                .compact()
+            ghost_button("auto-updates-decline")
                 .label("Not now")
                 .on_click(cx.listener(|this, _, _, cx| this.set_auto_updates(false, cx))),
         )

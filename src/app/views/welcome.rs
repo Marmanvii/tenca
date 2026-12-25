@@ -130,9 +130,7 @@ pub(crate) fn permission_row(
         )
         .child(Label::new(label).text_xs().text_color(color))
         .children(url.map(|url| {
-            Button::new(id)
-                .outline()
-                .compact()
+            outline_button(id)
                 .label("Open Settings")
                 .on_click(move |_, _, _| {
                     platform::open(url);

@@ -23,9 +23,7 @@ impl Tenca {
                 .items_center()
                 .gap_2()
                 .child(
-                    Button::new("prep-back")
-                        .ghost()
-                        .compact()
+                    ghost_button("prep-back")
                         .icon(IconName::X)
                         .label("Back")
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -226,13 +224,19 @@ impl Tenca {
                                 .p_4()
                                 .child(
                                     div()
-                                        .id("finishing-transcript")
+                                        .relative()
                                         .flex_1()
                                         .min_h_0()
                                         .w_full()
-                                        .overflow_y_scroll()
-                                        .track_scroll(&self.live_scroll)
-                                        .child(transcript_rows),
+                                        .child(
+                                            div()
+                                                .id("finishing-transcript")
+                                                .size_full()
+                                                .overflow_y_scroll()
+                                                .track_scroll(&self.live_scroll)
+                                                .child(transcript_rows),
+                                        )
+                                        .vertical_scrollbar(&self.live_scroll),
                                 ),
                         ),
                 ),

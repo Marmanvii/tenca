@@ -11,6 +11,7 @@ pub use gpui_kit::base::{transition, ElementExt, Transition};
 pub use gpui_kit::component::spinner::Spinner;
 pub use gpui_kit::component::switch::Switch;
 pub use gpui_kit::component::tab::{Tab as UiTab, TabBar};
+pub use gpui_kit::component::scroll::ScrollableElement as _;
 pub use gpui_kit::component::text::TextView;
 pub use gpui_kit::component::TitleBar;
 pub use gpui_kit::assets::IconName;

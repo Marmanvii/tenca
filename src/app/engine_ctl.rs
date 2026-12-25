@@ -209,7 +209,7 @@ impl Tenca {
                             let speed = this.download_rate(&model);
                             this.model_downloads.insert(model.clone(), progress.clone());
                             let message = format!(
-                                "Downloading {label} · {}",
+                                "Downloading {label}: {}",
                                 download_status(&progress, speed, false)
                             );
                             let fraction = Some(progress.fraction());

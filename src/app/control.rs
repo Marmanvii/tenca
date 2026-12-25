@@ -269,9 +269,7 @@ impl Render for RecordingControl {
                     ),
             )
             .child(
-                Button::new("control-open")
-                    .ghost()
-                    .compact()
+                ghost_button("control-open")
                     .icon(IconName::Maximize2)
                     .label("Open")
                     .tooltip("Open Tenca")

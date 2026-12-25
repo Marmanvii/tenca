@@ -11,9 +11,9 @@ impl Tenca {
         let count = entries.len();
         let subtitle = if searching {
             match count {
-                0 => format!("No matches for “{query}”"),
-                1 => format!("1 meeting matches “{query}”"),
-                n => format!("{n} meetings match “{query}”"),
+                0 => format!("No matches for \"{query}\""),
+                1 => format!("1 meeting matches \"{query}\""),
+                n => format!("{n} meetings match \"{query}\""),
             }
         } else {
             match count {
@@ -61,9 +61,7 @@ impl Tenca {
             .items_center()
             .gap_2()
             .children(searching.then(|| {
-                Button::new("clear-search")
-                    .ghost()
-                    .compact()
+                ghost_button("clear-search")
                     .icon(IconName::X)
                     .label("Clear search")
                     .on_click(cx.listener(|this, _, window, cx| this.clear_search(window, cx)))
@@ -95,9 +93,9 @@ impl Tenca {
                                 ),
                         )
                         .child(
-                            Label::new(format!("No meetings match “{query}”"))
-                                .text_2xl()
-                                .line_height(rems(2.1))
+                            Label::new(format!("No meetings match \"{query}\""))
+                                .text_xl()
+                                .line_height(rems(1.75))
                                 .font_weight(FontWeight::SEMIBOLD),
                         )
                         .child(
@@ -143,8 +141,8 @@ impl Tenca {
                         )
                         .child(
                             Label::new("No meetings yet")
-                                .text_2xl()
-                                .line_height(rems(2.1))
+                                .text_xl()
+                                .line_height(rems(1.75))
                                 .font_weight(FontWeight::SEMIBOLD),
                         )
                         .child(

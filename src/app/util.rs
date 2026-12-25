@@ -130,18 +130,18 @@ pub(crate) fn download_status(download: &DownloadState, speed: f64, include_file
         download.fraction() * 100.0
     );
     if let Some(rate) = speed_text(speed) {
-        text.push_str(" · ");
+        text.push_str(", ");
         text.push_str(&rate);
         if download.total > download.downloaded {
             let remaining = download.total - download.downloaded;
             let seconds = (remaining as f64 / speed).ceil() as u64;
-            text.push_str(" · ");
+            text.push_str(", ");
             text.push_str(&span_text(seconds));
             text.push_str(" left");
         }
     }
     if include_file && !download.file.is_empty() {
-        text.push_str(" · ");
+        text.push_str(", ");
         text.push_str(&download.file);
     }
     text
@@ -165,7 +165,7 @@ pub(crate) fn engine_notice(status: &EngineStatus, speed: f64) -> (String, Optio
     if let Some(download) = &status.download {
         return (
             format!(
-                "Local engine: downloading model · {}",
+                "Local engine: downloading model, {}",
                 download_status(download, speed, false)
             ),
             Some(download.fraction()),

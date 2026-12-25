@@ -1,5 +1,6 @@
 use crate::app::prelude::*;
 use crate::app::*;
+use crate::app::views::{ghost_button, outline_button};
 
 impl Tenca {
     pub(crate) fn meeting_delete_banner(&mut self, path: &Path, cx: &mut Context<Self>) -> Option<Div> {
@@ -36,9 +37,7 @@ impl Tenca {
                             })),
                     )
                     .child(
-                        Button::new("cancel-delete")
-                            .ghost()
-                            .compact()
+                        ghost_button("cancel-delete")
                             .icon(IconName::X)
                             .label("Cancel")
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -84,9 +83,7 @@ impl Tenca {
                             })),
                     )
                     .child(
-                        Button::new("cancel-delete-audio")
-                            .ghost()
-                            .compact()
+                        ghost_button("cancel-delete-audio")
                             .icon(IconName::X)
                             .label("Cancel")
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -125,16 +122,14 @@ impl Tenca {
                     .py_2()
                     .child(Icon::new(IconName::Info).text_color(cx.theme().muted_foreground))
                     .child(
-                        Label::new(format!("Note deleted: “{snippet}”"))
+                        Label::new(format!("Note deleted: \"{snippet}\""))
                             .text_sm()
                             .flex_1()
                             .min_w_0()
                             .truncate(),
                     )
                     .child(
-                        Button::new("undo-delete-note")
-                            .outline()
-                            .compact()
+                        outline_button("undo-delete-note")
                             .label("Undo")
                             .on_click(cx.listener(|this, _, _, cx| this.undo_delete_note(cx))),
                     )
@@ -166,9 +161,7 @@ impl Tenca {
                             .min_w_0(),
                     )
                     .child(
-                        Button::new("undo-replace-summary")
-                            .outline()
-                            .compact()
+                        outline_button("undo-replace-summary")
                             .label("Undo")
                             .on_click(cx.listener(|this, _, _, cx| this.undo_summary_replace(cx))),
                     )

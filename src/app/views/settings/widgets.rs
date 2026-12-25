@@ -31,8 +31,8 @@ pub(crate) fn settings_section_header(
                 .min_w_0()
                 .child(
                     Label::new(title)
-                        .text_2xl()
-                        .line_height(rems(2.1))
+                        .text_xl()
+                        .line_height(rems(1.75))
                         .font_weight(FontWeight::SEMIBOLD),
                 )
                 .child(

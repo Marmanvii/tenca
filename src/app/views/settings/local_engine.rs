@@ -45,7 +45,7 @@ impl Tenca {
                     let origin = if engine_status.owned {
                         ""
                     } else {
-                        " · already running"
+                        ", already running"
                     };
                     let text = if engine_status.loaded {
                         format!("Running: {} loaded{origin}", engine_status.model)
@@ -104,7 +104,7 @@ impl Tenca {
                         .w_full()
                         .child(
                             Label::new(format!(
-                                "Downloading model · {}",
+                                "Downloading model: {}",
                                 download_status(download, speed, true)
                             ))
                             .text_xs()
@@ -120,7 +120,7 @@ impl Tenca {
                 }))
                 .child(
                     Label::new(format!(
-                        "Shared with STT Bridge · {}",
+                        "Shared with STT Bridge: {}",
                         engine_status.data_dir.display()
                     ))
                     .text_xs()
@@ -140,11 +140,11 @@ impl Tenca {
                             model.label.clone()
                         };
                         let id = model.id.clone();
-                        let tags = model.tags.join(" · ");
+                        let tags = model.tags.join(", ");
                         let details = if tags.is_empty() {
                             id.clone()
                         } else {
-                            format!("{id} · {tags}")
+                            format!("{id}: {tags}")
                         };
                         let size = model.size.clone();
                         let row_download = self.model_downloads.get(&id).cloned().or_else(|| {
@@ -258,7 +258,7 @@ impl Tenca {
                                         .mt(px(2.))
                                         .child(
                                             Label::new(format!(
-                                                "Downloading · {}",
+                                                "Downloading: {}",
                                                 download_status(download, row_speed, true)
                                             ))
                                             .text_xs()
@@ -303,9 +303,7 @@ impl Tenca {
                                 .children(show_download.then(|| {
                                     let download_id = download_id.clone();
                                     let label = download_label_for_click.clone();
-                                    Button::new(format!("engine-download-{index}"))
-                                        .outline()
-                                        .compact()
+                                    outline_button(format!("engine-download-{index}"))
                                         .label("Download")
                                         .disabled(busy)
                                         .on_click(cx.listener(move |this, _, _, cx| {
