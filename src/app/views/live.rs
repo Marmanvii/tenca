@@ -83,16 +83,7 @@ impl Tenca {
             .as_ref()
             .map(|session| session.display_title())
             .unwrap_or_else(|| "Meeting".to_string());
-        let file = self
-            .session
-            .as_ref()
-            .map(|session| session.file_name())
-            .unwrap_or_default();
-        let subtitle = if file.is_empty() {
-            format!("{session_title} · saving to Documents/Tenca")
-        } else {
-            format!("{session_title} · saving to Documents/Tenca · {file}")
-        };
+        let subtitle = format!("{session_title} · Saving to Documents/Tenca");
         let meters = self.meters.clone();
         let muted = cx.theme().muted_foreground;
         let border = cx.theme().border;
@@ -116,10 +107,10 @@ impl Tenca {
         if self.lines.is_empty() {
             let waiting = match self.config.transcription_mode {
                 TranscriptionMode::Streaming => {
-                    "Listening for speech. The first line appears a second or two after someone starts talking."
+                    "Listening for speech…"
                 }
                 TranscriptionMode::Batch => {
-                    "Recording in batch mode. The transcript appears when you stop."
+                    "Recording. Transcript appears when you stop."
                 }
             };
             transcript_rows = transcript_rows.child(

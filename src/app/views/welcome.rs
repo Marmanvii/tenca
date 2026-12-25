@@ -26,7 +26,7 @@ impl Tenca {
                             .font_weight(FontWeight::SEMIBOLD),
                     )
                     .child(
-                        Label::new("Tenca records your microphone and the audio from the other apps, then writes one markdown file per meeting in Documents.")
+                        Label::new("Records your microphone and other apps' audio. Saves each meeting as a Markdown file in Documents.")
                             .text_base()
                             .line_height(rems(1.5))
                             .text_color(cx.theme().muted_foreground),
@@ -60,18 +60,14 @@ impl Tenca {
                 Button::new("check-permissions")
                     .loading(checking)
                     .disabled(checking)
-                    .label(if checking {
-                        "Checking…"
-                    } else {
-                        "Check permissions"
-                    })
+                    .label("Check permissions")
                     .on_click(cx.listener(|this, _, _, cx| this.check_permissions(cx))),
             )
             .child(
                 Button::new("continue-meetings")
                     .ghost()
                     .disabled(checking)
-                    .label("Continue to meetings")
+                    .label("Go to meetings")
                     .on_click(cx.listener(|this, _, _, cx| this.finish_onboarding(cx))),
             );
 

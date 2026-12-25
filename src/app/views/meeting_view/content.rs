@@ -85,7 +85,7 @@ impl Tenca {
         let mut rows: Vec<AnyElement> = Vec::new();
         if notes.is_empty() {
             rows.push(
-                Label::new("No notes yet. Notes taken during a recording appear here.")
+                Label::new("No notes yet")
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
                     .into_any_element(),
@@ -237,7 +237,7 @@ impl Tenca {
                             .loading(generating)
                             .loading_icon(IconName::LoaderCircle)
                             .disabled(generating)
-                            .label(if generating { "Generating…" } else { "Regenerate" })
+                            .label("Regenerate")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.generate_summary(generate_path.clone(), cx)
                             })),
@@ -294,12 +294,12 @@ impl Tenca {
                             .w_full()
                             .pt(px(4.))
                             .child(
-                                Label::new("No summary yet.")
+                                Label::new("No summary yet")
                                     .text_base()
                                     .font_weight(FontWeight::MEDIUM),
                             )
                             .child(
-                                Label::new("Tenca can summarize the transcript and notes with the model set in Settings.")
+                                Label::new("Uses the model set in Settings.")
                                     .text_sm()
                                     .text_color(cx.theme().muted_foreground),
                             )

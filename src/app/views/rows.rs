@@ -99,17 +99,6 @@ pub(crate) fn sidebar_library_row(
             .min_w_0()
             .child(
                 div()
-                    .w(px(3.))
-                    .h(px(26.))
-                    .rounded_full()
-                    .bg(if active {
-                        primary
-                    } else {
-                        primary.opacity(0.0)
-                    }),
-            )
-            .child(
-                div()
                     .h_flex()
                     .items_center()
                     .justify_center()
@@ -357,6 +346,14 @@ pub(crate) fn saved_note_row(
         .gap_3()
         .w_full()
         .py(px(6.))
+        .px(px(8.))
+        .mx(px(-8.))
+        .rounded_md()
+        .cursor_pointer()
+        .hover(|style| style.bg(cx.theme().muted.opacity(0.35)))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.jump_to_note_time(jump_at, cx)
+        }))
         .child(
             Button::new(format!("note-jump-{index}"))
                 .accessibility_id(format!("note-jump-{index}"))

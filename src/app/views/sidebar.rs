@@ -8,7 +8,6 @@ impl Tenca {
         let route = self.route.clone();
         let searching = !self.search_query.trim().is_empty();
         let muted = cx.theme().muted_foreground;
-        let primary = cx.theme().primary;
         let foreground = cx.theme().foreground;
         let border = cx.theme().border;
         let shortcut_new = if platform::MACOS { "⌘N" } else { "Ctrl N" };
@@ -174,16 +173,9 @@ impl Tenca {
         let meetings_active = !self.live && route == Route::Meetings;
         let meeting_count = self.sessions.len();
         let count_badge = (!collapsed && meeting_count > 0).then(|| {
-            div()
-                .px(px(6.))
-                .py(px(1.))
-                .rounded_full()
-                .bg(primary.opacity(0.08))
-                .child(
-                    Label::new(meeting_count.to_string())
-                        .text_xs()
-                        .text_color(muted),
-                )
+            Label::new(meeting_count.to_string())
+                .text_xs()
+                .text_color(muted)
                 .into_any_element()
         });
         let meetings_click = cx.listener(|this, _, _, cx| {
@@ -432,17 +424,6 @@ pub(crate) fn sidebar_nav_row(
                 .gap_2()
                 .w_full()
                 .min_w_0()
-                .child(
-                    div()
-                        .w(px(3.))
-                        .h(px(18.))
-                        .rounded_full()
-                        .bg(if active {
-                            primary
-                        } else {
-                            primary.opacity(0.0)
-                        }),
-                )
                 .child(
                     Icon::new(icon)
                         .size(px(18.))
