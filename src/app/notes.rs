@@ -101,6 +101,51 @@ impl Tenca {
         self.reload_meeting(path, cx);
     }
 
+    pub(crate) fn request_delete_note(&mut self, path: &Path, index: usize, cx: &mut Context<Self>) {
+        self.start_note_collapse(path.to_path_buf(), index, false, cx);
+    }
+
+    pub(crate) fn request_delete_live_note(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(path) = self.session.as_ref().map(|s| s.path().to_path_buf()) else {
+            return;
+        };
+        self.start_note_collapse(path, index, true, cx);
+    }
+
+    fn start_note_collapse(
+        &mut self,
+        path: PathBuf,
+        index: usize,
+        live: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.note_collapse.is_some() {
+            return;
+        }
+        self.note_collapse = Some(NoteCollapse { path, index, live });
+        cx.notify();
+        cx.spawn(move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let mut cx = cx.clone();
+            async move {
+                cx.background_executor()
+                    .timer(Duration::from_millis(180))
+                    .await;
+                let _ = this.update(&mut cx, |this, cx| {
+                    let Some(collapse) = this.note_collapse.take() else {
+                        return;
+                    };
+                    if collapse.live {
+                        this.delete_live_note(collapse.index, cx);
+                    } else {
+                        this.delete_note(&collapse.path, collapse.index, cx);
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
     pub(crate) fn delete_note(&mut self, path: &Path, index: usize, cx: &mut Context<Self>) {
         let removed = meeting::read(path)
             .ok()

@@ -1,6 +1,40 @@
 use crate::app::assets::TENCA_ICON_ASSET;
 use crate::app::prelude::*;
 use crate::app::*;
+use gpui::Animation;
+
+pub(crate) fn ease_out_cubic(t: f32) -> f32 {
+    1.0 - (1.0 - t).powi(3)
+}
+
+pub(crate) fn concentric(inner: f32, padding: f32) -> Pixels {
+    px(inner + padding)
+}
+
+pub(crate) fn count_pulse(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    cx: &mut Context<Tenca>,
+) -> impl IntoElement {
+    let primary = cx.theme().primary;
+    let muted = cx.theme().muted_foreground;
+    let mono = cx.theme().mono_font_family.clone();
+    div()
+        .rounded_md()
+        .px(px(4.))
+        .mx(px(-4.))
+        .child(
+            Label::new(text)
+                .text_xs()
+                .font_family(mono)
+                .text_color(muted),
+        )
+        .with_animation(
+            id,
+            Animation::new(Duration::from_millis(520)).with_easing(ease_out_cubic),
+            move |el, delta| el.bg(primary.opacity(0.16 * (1.0 - delta))),
+        )
+}
 
 pub(crate) fn brand_mark() -> Img {
     img(TENCA_ICON_ASSET)
@@ -91,7 +125,7 @@ pub(crate) fn toolbar(cx: &mut Context<Tenca>) -> Div {
         .items_center()
         .gap_2()
         .w_full()
-        .rounded_lg()
+        .rounded(concentric(6., 12.))
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().muted)

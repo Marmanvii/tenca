@@ -101,17 +101,24 @@ let title_row = if self.renaming {
         .on_click(move |_, _, _| {
             platform::reveal(&for_reveal);
         });
+    let copied_markdown = self.copied == Some(Copied::Markdown);
     let mut copy = Button::new("copy")
         .accessibility_id("meeting-copy")
         .ghost()
         .compact()
-        .icon(IconName::Copy)
-        .accessibility_label("Copy Markdown")
-        .on_click(move |_, _, _| {
-            if let Ok(text) = std::fs::read_to_string(&for_copy) {
-                platform::copy(&text);
-            }
-        });
+        .icon(if copied_markdown {
+            IconName::Check
+        } else {
+            IconName::Copy
+        })
+        .accessibility_label(if copied_markdown {
+            "Copied"
+        } else {
+            "Copy Markdown"
+        })
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.copy_markdown(&for_copy, cx);
+        }));
     let mut delete = Button::new("delete")
         .accessibility_id("meeting-delete")
         .custom(danger_ghost(cx))
@@ -127,7 +134,7 @@ let title_row = if self.renaming {
     if compact_actions {
         rename = rename.tooltip("Rename");
         reveal = reveal.tooltip(reveal_label());
-        copy = copy.tooltip("Copy");
+        copy = copy.tooltip(if copied_markdown { "Copied" } else { "Copy" });
         delete = delete.tooltip("Delete");
     } else {
         rename = rename.label("Rename");
@@ -276,6 +283,7 @@ let top = div()
                 );
             }
             let transcript_path = path.to_path_buf();
+            let copied_transcript = self.copied == Some(Copied::Transcript);
             bar = bar
                 .child(
                     Button::new("copy-transcript")
@@ -283,8 +291,17 @@ let top = div()
                         .ghost()
                         .compact()
                         .flex_shrink_0()
-                        .icon(IconName::Copy)
+                        .icon(if copied_transcript {
+                            IconName::Check
+                        } else {
+                            IconName::Copy
+                        })
                         .label("Copy transcript")
+                        .accessibility_label(if copied_transcript {
+                            "Copied transcript"
+                        } else {
+                            "Copy transcript"
+                        })
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.copy_export(ExportKind::Transcript, cx)
                         })),

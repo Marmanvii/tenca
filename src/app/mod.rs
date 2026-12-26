@@ -181,6 +181,20 @@ pub(crate) struct UndoSummary {
     model: Option<String>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Copied {
+    Markdown,
+    Transcript,
+    Summary,
+}
+
+#[derive(Clone)]
+pub(crate) struct NoteCollapse {
+    path: PathBuf,
+    index: usize,
+    live: bool,
+}
+
 pub(crate) struct PresetDraft {
     index: Option<usize>,
     name: Entity<InputState>,
@@ -255,6 +269,9 @@ pub(crate) struct Tenca {
     confirm_audio_delete: bool,
     undo_note: Option<UndoNote>,
     undo_summary: Option<UndoSummary>,
+    copied: Option<Copied>,
+    copied_seq: u64,
+    note_collapse: Option<NoteCollapse>,
     follow_playback: bool,
     audio_bar_bounds: Rc<Cell<Bounds<Pixels>>>,
     download_rates: HashMap<String, DownloadRate>,

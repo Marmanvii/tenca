@@ -8,7 +8,40 @@ impl Tenca {
         };
         platform::copy(&kind.text(meeting));
         self.notice = Some(Notice::info(format!("Copied {}.", kind.label())));
+        let target = match kind {
+            ExportKind::Transcript => Copied::Transcript,
+            ExportKind::Summary => Copied::Summary,
+        };
+        self.flash_copied(target, cx);
+    }
+
+    pub(crate) fn copy_markdown(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if let Ok(text) = std::fs::read_to_string(path) {
+            platform::copy(&text);
+            self.flash_copied(Copied::Markdown, cx);
+        }
+    }
+
+    fn flash_copied(&mut self, target: Copied, cx: &mut Context<Self>) {
+        self.copied = Some(target);
+        self.copied_seq = self.copied_seq.wrapping_add(1);
+        let seq = self.copied_seq;
         cx.notify();
+        cx.spawn(move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let mut cx = cx.clone();
+            async move {
+                cx.background_executor()
+                    .timer(Duration::from_millis(1400))
+                    .await;
+                let _ = this.update(&mut cx, |this, cx| {
+                    if this.copied_seq == seq {
+                        this.copied = None;
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
     }
 
     pub(crate) fn save_export(
