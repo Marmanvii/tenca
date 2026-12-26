@@ -37,6 +37,6 @@ pub use std::cell::Cell;
 pub use std::collections::HashMap;
 pub use std::path::{Path, PathBuf};
 pub use std::rc::Rc;
-pub use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
+pub use std::sync::mpsc::{Receiver, TryRecvError};
 pub use std::time::{Duration, Instant};
 pub use gpui_kit as gpui;
