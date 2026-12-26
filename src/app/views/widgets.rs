@@ -62,6 +62,10 @@ pub(crate) fn outline_button(id: impl Into<ElementId>) -> Button {
     Button::new(id).outline().compact()
 }
 
+pub(crate) fn primary_outline_button(id: impl Into<ElementId>) -> Button {
+    Button::new(id).primary().outline().compact()
+}
+
 pub(crate) fn toolbar(cx: &mut Context<Tenca>) -> Div {
     div()
         .h_flex()

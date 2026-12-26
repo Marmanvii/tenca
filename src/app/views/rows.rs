@@ -159,7 +159,7 @@ pub(crate) fn line_row(
     let who_color = if channel == 0 {
         cx.theme().primary
     } else {
-        cx.theme().muted_foreground
+        cx.theme().info
     };
     let row_bg = if active {
         cx.theme().primary.opacity(0.08)

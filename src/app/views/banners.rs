@@ -151,8 +151,8 @@ pub(crate) fn update_consent_banner(cx: &mut Context<Tenca>) -> Div {
         .w_full()
         .rounded_lg()
         .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().muted.opacity(0.5))
+        .border_color(primary.opacity(0.22))
+        .bg(primary.opacity(0.05))
         .px_4()
         .py_3()
         .child(Icon::new(IconName::Bell).text_color(primary))
@@ -189,21 +189,14 @@ pub(crate) fn update_consent_banner(cx: &mut Context<Tenca>) -> Div {
 
 pub(crate) fn notice_banner(notice: &Notice, cx: &mut Context<Tenca>) -> Div {
     let error = notice.kind == NoticeKind::Error;
-    let border = if error {
-        cx.theme().danger.opacity(0.35)
-    } else {
-        cx.theme().border
-    };
-    let fill = if error {
-        cx.theme().danger.opacity(0.06)
-    } else {
-        cx.theme().muted
-    };
-    let icon_color = if error {
+    let accent = if error {
         cx.theme().danger
     } else {
-        cx.theme().muted_foreground
+        cx.theme().info
     };
+    let border = accent.opacity(0.30);
+    let fill = accent.opacity(0.06);
+    let icon_color = accent;
     let icon = if error {
         IconName::CircleAlert
     } else {

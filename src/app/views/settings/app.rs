@@ -15,17 +15,17 @@ impl Tenca {
 
     pub(crate) fn about_card(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let version = format!("Version {}", updates::current());
-        let (status, failed, action): (String, bool, AnyElement) = if !updates::supported() {
+        let (status, status_color, action): (String, Hsla, AnyElement) = if !updates::supported() {
             (
                 "Automatic updates are not available in this build.".to_string(),
-                false,
+                cx.theme().muted_foreground,
                 div().into_any_element(),
             )
         } else {
             match self.update.clone() {
             UpdateState::Idle => (
                 "Check GitHub for a newer release.".to_string(),
-                false,
+                cx.theme().muted_foreground,
                 outline_button("check-updates")
                     .label("Check for updates")
                     .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(cx)))
@@ -33,7 +33,7 @@ impl Tenca {
             ),
             UpdateState::Checking => (
                 "Checking GitHub for a newer release…".to_string(),
-                false,
+                cx.theme().info,
                 outline_button("checking-updates")
                     .loading(true)
                     .disabled(true)
@@ -42,7 +42,7 @@ impl Tenca {
             ),
             UpdateState::Latest => (
                 "You are on the latest version.".to_string(),
-                false,
+                cx.theme().success,
                 outline_button("check-updates")
                     .label("Check again")
                     .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(cx)))
@@ -50,8 +50,9 @@ impl Tenca {
             ),
             UpdateState::Available(release) => (
                 format!("Version {} is available.", release.version),
-                false,
+                cx.theme().primary,
                 Button::new("download-update")
+                    .primary()
                     .compact()
                     .label(format!("Download {}", release.version))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -61,8 +62,9 @@ impl Tenca {
             ),
             UpdateState::Downloading(release) => (
                 format!("Downloading version {}…", release.version),
-                false,
+                cx.theme().info,
                 Button::new("downloading-update")
+                    .primary()
                     .compact()
                     .loading(true)
                     .disabled(true)
@@ -73,8 +75,9 @@ impl Tenca {
                 let label = format!("Restart to update to {version}");
                 (
                     format!("Version {version} is ready to install."),
-                    false,
+                    cx.theme().success,
                     Button::new("apply-update")
+                        .primary()
                         .compact()
                         .label(label)
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -85,7 +88,7 @@ impl Tenca {
             }
             UpdateState::Failed(err) => (
                 err,
-                true,
+                cx.theme().danger,
                 outline_button("retry-updates")
                     .label("Try again")
                     .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(cx)))
@@ -242,11 +245,7 @@ impl Tenca {
                             .child(
                                 Label::new(status)
                                     .text_sm()
-                                    .text_color(if failed {
-                                        cx.theme().danger
-                                    } else {
-                                        cx.theme().muted_foreground
-                                    }),
+                                    .text_color(status_color),
                             ),
                     )
                     .child(action),
