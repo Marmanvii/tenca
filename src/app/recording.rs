@@ -399,14 +399,22 @@ impl Tenca {
         schedule_live_frame(cx.weak_entity(), window_id, window);
     }
 
-    fn live_tick(&mut self, now: Instant, cx: &mut Context<Self>) {
-        if let Some(meters) = self.meters.clone() {
-            meters.update(cx, |meters, cx| {
-                meters.tick(now);
-                cx.notify();
-            });
+    fn live_tick(
+        &mut self,
+        now: Instant,
+        sample_meters: bool,
+        animate: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if sample_meters {
+            if let Some(meters) = self.meters.clone() {
+                meters.update(cx, |meters, cx| {
+                    meters.tick(now);
+                    cx.notify();
+                });
+            }
         }
-        if !(self.live && self.handle.is_some() && self.finishing.is_none()) {
+        if !(animate && self.live && self.handle.is_some() && self.finishing.is_none()) {
             return;
         }
         let reduce_motion = cx.reduce_motion();
@@ -420,6 +428,11 @@ impl Tenca {
             self.notes_view.update(cx, |_, cx| cx.notify());
         }
         self.live_notes_motion = notes_motion;
+        if !reduce_motion {
+            // Repaint the header every display frame so the recording dot pulses at the
+            // display refresh rate instead of the 30 Hz meter sampling cadence.
+            cx.notify();
+        }
     }
 
     pub(crate) fn clock(&mut self, cx: &mut Context<Self>) {
@@ -481,7 +494,7 @@ impl Tenca {
 
 fn schedule_live_frame(weak: WeakEntity<Tenca>, window_id: u64, window: &mut Window) {
     window.on_next_frame(move |window, cx| {
-        let (period, tolerance) =
+        let (meter_period, meter_tolerance) =
             crate::app::meters::meter_update_period(window.refresh_interval(cx));
         let now = Instant::now();
         let next = weak.clone();
@@ -495,13 +508,13 @@ fn schedule_live_frame(weak: WeakEntity<Tenca>, window_id: u64, window: &mut Win
                     this.live_ticker_windows.retain(|id| *id != window_id);
                     return false;
                 }
-                let due = this
-                    .live_tick_last
-                    .map_or(true, |last| now.duration_since(last) + tolerance >= period);
-                if due {
+                let sample_meters = this.live_tick_last.map_or(true, |last| {
+                    now.duration_since(last) + meter_tolerance >= meter_period
+                });
+                if sample_meters {
                     this.live_tick_last = Some(now);
-                    this.live_tick(now, cx);
                 }
+                this.live_tick(now, sample_meters, is_main, cx);
                 true
             })
             .unwrap_or(false);
