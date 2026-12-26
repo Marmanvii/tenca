@@ -7,7 +7,7 @@ const ATTACK_TAU: f32 = 0.02;
 const RELEASE_TAU: f32 = 0.08;
 const PEAK_HOLD: Duration = Duration::from_millis(600);
 const PEAK_FALL_PER_SECOND: f32 = 0.9;
-const UPDATE_INTERVAL: Duration = Duration::from_millis(16);
+const TARGET_METER_INTERVAL: Duration = Duration::from_micros(33_333);
 
 pub(crate) const MIC_SIGNAL_THRESHOLD: f32 = 0.004;
 pub(crate) const MIC_SILENCE_AFTER: Duration = Duration::from_secs(6);
@@ -59,29 +59,12 @@ pub(crate) struct AudioMeters {
     heard_signal: bool,
     mic_silent: bool,
     last_tick: Instant,
+    ticker_windows: Vec<u64>,
 }
 
 impl AudioMeters {
-    pub(crate) fn new(handle: Handle, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(handle: Handle, _cx: &mut Context<Self>) -> Self {
         let now = Instant::now();
-        cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let mut cx = cx.clone();
-            async move {
-                loop {
-                    cx.background_executor().timer(UPDATE_INTERVAL).await;
-                    if this
-                        .update(&mut cx, |this, cx| {
-                            this.tick();
-                            cx.notify();
-                        })
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-            }
-        })
-        .detach();
         Self {
             handle,
             mic: 0.0,
@@ -94,11 +77,20 @@ impl AudioMeters {
             heard_signal: false,
             mic_silent: false,
             last_tick: now,
+            ticker_windows: Vec::new(),
         }
     }
 
-    fn tick(&mut self) {
-        let now = Instant::now();
+    pub(crate) fn ensure_ticker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let window_id = window.window_handle().window_id().as_u64();
+        if self.ticker_windows.contains(&window_id) {
+            return;
+        }
+        self.ticker_windows.push(window_id);
+        schedule_meter_frame(cx.weak_entity(), window);
+    }
+
+    fn tick(&mut self, now: Instant) {
         let dt = now
             .duration_since(self.last_tick)
             .as_secs_f32()
@@ -154,8 +146,41 @@ impl AudioMeters {
     }
 }
 
+fn meter_update_period(refresh: Option<Duration>) -> (Duration, Duration) {
+    let refresh = refresh
+        .filter(|interval| !interval.is_zero())
+        .unwrap_or(TARGET_METER_INTERVAL);
+    let frames = (TARGET_METER_INTERVAL.as_secs_f64() / refresh.as_secs_f64())
+        .round()
+        .max(1.0) as u32;
+    let period = refresh
+        .checked_mul(frames)
+        .unwrap_or(TARGET_METER_INTERVAL);
+    (period, refresh / 2)
+}
+
+fn schedule_meter_frame(weak: WeakEntity<AudioMeters>, window: &mut Window) {
+    window.on_next_frame(move |window, cx| {
+        let (period, tolerance) = meter_update_period(window.refresh_interval(cx));
+        let now = Instant::now();
+        let next = weak.clone();
+        let alive = weak
+            .update(cx, |this, cx| {
+                if now.duration_since(this.last_tick) + tolerance >= period {
+                    this.tick(now);
+                    cx.notify();
+                }
+            })
+            .is_ok();
+        if alive {
+            schedule_meter_frame(next, window);
+        }
+    });
+}
+
 impl Render for AudioMeters {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.ensure_ticker(window, cx);
         div()
             .h_flex()
             .items_start()
@@ -181,7 +206,7 @@ impl Render for AudioMeters {
 
 #[cfg(test)]
 mod tests {
-    use super::{silence_condition, MIC_SILENCE_AFTER};
+    use super::{meter_update_period, silence_condition, MIC_SILENCE_AFTER};
     use std::time::Duration;
 
     #[test]
@@ -190,5 +215,18 @@ mod tests {
         assert!(silence_condition(false, MIC_SILENCE_AFTER));
         assert!(!silence_condition(true, MIC_SILENCE_AFTER));
         assert!(!silence_condition(true, Duration::from_secs(60)));
+    }
+
+    #[test]
+    fn meter_updates_land_on_display_frame_multiples() {
+        for hz in [60.0, 90.0, 120.0, 144.0, 240.0] {
+            let refresh = Duration::from_secs_f64(1.0 / hz);
+            let (period, tolerance) = meter_update_period(Some(refresh));
+            assert_eq!(tolerance, refresh / 2);
+            assert!(period >= refresh);
+            assert_eq!(period.as_nanos() % refresh.as_nanos(), 0);
+            assert!(period >= Duration::from_millis(30));
+            assert!(period <= Duration::from_millis(35));
+        }
     }
 }

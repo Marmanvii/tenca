@@ -238,6 +238,7 @@ impl Tenca {
             transcript.reset(mode, cx);
         });
         self.notes.clear();
+        self.note_enter = None;
         self.pulse_seen.remove("live-notes");
         self.clear_note_edit();
         self.transcript_scroll = ScrollHandle::new();

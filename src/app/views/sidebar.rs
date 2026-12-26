@@ -2,8 +2,38 @@ use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::views::*;
 
+pub(crate) struct SidebarCache {
+    tenca: WeakEntity<Tenca>,
+    signature: Option<u64>,
+}
+
+impl SidebarCache {
+    pub(crate) fn new(tenca: WeakEntity<Tenca>) -> Self {
+        Self {
+            tenca,
+            signature: None,
+        }
+    }
+
+    pub(crate) fn sync(&mut self, signature: u64) -> bool {
+        if self.signature == Some(signature) {
+            return false;
+        }
+        self.signature = Some(signature);
+        true
+    }
+}
+
+impl Render for SidebarCache {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.tenca
+            .update(cx, |tenca, cx| tenca.sidebar(window, cx))
+            .unwrap_or_else(|_| div().into_any_element())
+    }
+}
+
 impl Tenca {
-    pub(crate) fn sidebar(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn sidebar(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let collapsed = self.config.ui.sidebar_collapsed;
         let route = self.route.clone();
         let searching = !self.search_query.trim().is_empty();
@@ -377,7 +407,7 @@ impl Tenca {
                 settings_click,
             ));
 
-        root.child(header).child(body).child(footer)
+        root.child(header).child(body).child(footer).into_any_element()
     }
 }
 

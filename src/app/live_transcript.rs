@@ -2,11 +2,11 @@
 
 use std::rc::Rc;
 
-use gpui::Animation;
 use gpui_kit::base::{v_virtual_list, VirtualListScrollHandle};
 
+use crate::app::COUNT_PULSE_DURATION;
 use crate::app::prelude::*;
-use crate::app::views::live::{listening_dots, section_heading};
+use crate::app::views::live::listening_dots;
 use crate::app::views::*;
 
 const LINE_FADE: Duration = Duration::from_millis(240);
@@ -15,12 +15,16 @@ pub(crate) struct LiveTranscript {
     mode: TranscriptionMode,
     lines: Vec<Line>,
     fading_lines: Vec<(usize, std::time::Instant)>,
+    count_pulse_at: Option<std::time::Instant>,
     row_width: Pixels,
     measured_width: Pixels,
     measured_count: usize,
     sizes: Rc<Vec<gpui::Size<Pixels>>>,
     scroll: VirtualListScrollHandle,
     auto_scroll: bool,
+    needs_scroll: bool,
+    motion_elapsed: f64,
+    rendered_motion: bool,
 }
 
 impl LiveTranscript {
@@ -29,12 +33,16 @@ impl LiveTranscript {
             mode: TranscriptionMode::Streaming,
             lines: Vec::new(),
             fading_lines: Vec::new(),
+            count_pulse_at: None,
             row_width: px(0.),
             measured_width: px(0.),
             measured_count: 0,
             sizes: Rc::new(Vec::new()),
             scroll: VirtualListScrollHandle::new(),
             auto_scroll: true,
+            needs_scroll: false,
+            motion_elapsed: 0.0,
+            rendered_motion: false,
         }
     }
 
@@ -42,23 +50,60 @@ impl LiveTranscript {
         self.mode = mode;
         self.lines.clear();
         self.fading_lines.clear();
+        self.count_pulse_at = None;
         self.measured_count = 0;
         self.sizes = Rc::new(Vec::new());
         self.scroll = VirtualListScrollHandle::new();
         self.auto_scroll = true;
+        self.needs_scroll = true;
         cx.notify();
     }
 
     pub(crate) fn clear(&mut self, cx: &mut Context<Self>) {
         self.lines.clear();
         self.fading_lines.clear();
+        self.count_pulse_at = None;
         self.measured_count = 0;
         self.sizes = Rc::new(Vec::new());
+        self.needs_scroll = false;
         cx.notify();
     }
 
+    pub(crate) fn row_width(&self) -> Pixels {
+        self.row_width
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.lines.is_empty()
+    }
+
+    pub(crate) fn set_motion_elapsed(&mut self, elapsed: f64) {
+        self.motion_elapsed = elapsed;
+    }
+
+    pub(crate) fn has_motion(&self) -> bool {
+        let now = std::time::Instant::now();
+        self.fading_lines
+            .iter()
+            .any(|(_, started)| now.duration_since(*started) < LINE_FADE)
+            || self
+                .count_pulse_at
+                .is_some_and(|started| now.duration_since(started) < COUNT_PULSE_DURATION)
+    }
+
+    pub(crate) fn needs_motion_frame(&self) -> bool {
+        self.has_motion() || self.rendered_motion
+    }
+
     pub(crate) fn set_row_width(&mut self, width: Pixels) {
-        self.row_width = width.max(px(0.));
+        let width = width.max(px(0.));
+        if self.row_width == width {
+            return;
+        }
+        self.row_width = width;
+        if self.auto_scroll {
+            self.needs_scroll = true;
+        }
     }
 
     pub(crate) fn push(&mut self, line: Line, cx: &mut Context<Self>) {
@@ -68,7 +113,11 @@ impl LiveTranscript {
         self.fading_lines
             .retain(|(_, started)| now.duration_since(*started) < LINE_FADE);
         self.fading_lines.push((self.lines.len(), now));
+        self.count_pulse_at = Some(now);
         self.lines.push(line);
+        if self.auto_scroll {
+            self.needs_scroll = true;
+        }
         cx.notify();
     }
 
@@ -116,19 +165,21 @@ impl LiveTranscript {
 impl Render for LiveTranscript {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.measure_new_rows(window, cx);
-        if self.auto_scroll && !self.lines.is_empty() {
+        if self.auto_scroll && self.needs_scroll && !self.lines.is_empty() {
             self.scroll
                 .scroll_to_item(self.lines.len() - 1, ScrollStrategy::Bottom);
+            self.needs_scroll = false;
         }
         let muted = cx.theme().muted_foreground;
         let border = cx.theme().border;
         let sample_surface = cx.theme().popover;
+        let reduce_motion = cx.reduce_motion();
 
         let rows = v_virtual_list(
             cx.entity(),
             "live-transcript-rows",
             self.sizes.clone(),
-            |this, range, _, cx| {
+            move |this, range, _, cx| {
                 let mut items: Vec<AnyElement> = Vec::with_capacity(range.len());
                 let now = std::time::Instant::now();
                 for index in range {
@@ -146,20 +197,14 @@ impl Render for LiveTranscript {
                         None,
                         None,
                     ));
-                    let fading = this.fading_lines.iter().any(|(fading, started)| {
-                        *fading == index && now.duration_since(*started) < LINE_FADE
+                    let fade = this.fading_lines.iter().find_map(|(fading, started)| {
+                        (*fading == index).then(|| now.duration_since(*started))
                     });
-                    if fading {
-                        items.push(
-                            row.with_animation(
-                                ("live-line-enter", index),
-                                Animation::new(LINE_FADE)
-                                    .with_easing(ease_out_cubic)
-                                    .with_max_fps(60.0),
-                                |row, delta| row.opacity(delta),
-                            )
-                            .into_any_element(),
-                        );
+                    if let Some(elapsed) =
+                        fade.filter(|elapsed| !reduce_motion && *elapsed < LINE_FADE)
+                    {
+                        let progress = elapsed.as_secs_f32() / LINE_FADE.as_secs_f32();
+                        items.push(row.opacity(ease_out_cubic(progress)).into_any_element());
                     } else {
                         items.push(row.into_any_element());
                     }
@@ -191,12 +236,30 @@ impl Render for LiveTranscript {
                         .text_color(muted),
                 )
         });
+        let count_glow = if reduce_motion {
+            0.0
+        } else {
+            self.count_pulse_at
+                .map(|started| started.elapsed())
+                .filter(|elapsed| *elapsed < COUNT_PULSE_DURATION)
+                .map(|elapsed| {
+                    1.0 - ease_out_cubic(
+                        elapsed.as_secs_f32() / COUNT_PULSE_DURATION.as_secs_f32(),
+                    )
+                })
+                .unwrap_or(0.0)
+        };
+        let mut count_badge = count_label(line_detail, cx);
+        if count_glow > 0.0 {
+            count_badge = count_badge.bg(cx.theme().primary.opacity(0.16 * count_glow));
+        }
         let transcript_header = div()
             .h_flex()
             .items_center()
             .gap_3()
             .w_full()
-            .child(section_heading("Transcript", line_detail, line_count > 0, cx))
+            .child(section_label("Transcript"))
+            .child(count_badge)
             .children(batch_badge)
             .child(div().flex_1())
             .children((!at_bottom && !self.lines.is_empty()).then(|| {
@@ -213,6 +276,7 @@ impl Render for LiveTranscript {
                             );
                         }
                         this.auto_scroll = true;
+                        this.needs_scroll = false;
                         cx.notify();
                     }))
             }));
@@ -227,7 +291,11 @@ impl Render for LiveTranscript {
                     .w_full()
                     .px_4()
                     .py_3()
-                    .child(div().pt(px(6.)).child(listening_dots(cx)))
+                    .child(div().pt(px(6.)).child(listening_dots(
+                        self.motion_elapsed,
+                        !cx.reduce_motion(),
+                        cx,
+                    )))
                     .child(
                         Label::new(match self.mode {
                             TranscriptionMode::Streaming => "Listening for speech…",
@@ -255,6 +323,7 @@ impl Render for LiveTranscript {
             .overflow_hidden()
             .child(body.vertical_scrollbar(&self.scroll));
 
+        self.rendered_motion = !reduce_motion && self.has_motion();
         div()
             .v_flex()
             .size_full()

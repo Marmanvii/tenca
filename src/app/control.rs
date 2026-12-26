@@ -140,6 +140,8 @@ pub(crate) fn control_window_kind(_layer_shell: bool) -> WindowKind {
 
 impl Render for RecordingControl {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.meters
+            .update(cx, |meters, cx| meters.ensure_ticker(window, cx));
         let (elapsed, mic, mic_peak, system, system_peak) = {
             let main = self.main.read(cx);
             let meters = self.meters.read(cx);
