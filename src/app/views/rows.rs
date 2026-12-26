@@ -109,7 +109,7 @@ pub(crate) fn sidebar_library_row(
                     .bg(if active {
                         primary.opacity(0.12)
                     } else {
-                        muted.opacity(0.12)
+                        cx.theme().secondary
                     })
                     .child(
                         Icon::new(IconName::FileText)
@@ -307,6 +307,7 @@ pub(crate) fn live_note_edit_row(
                 .child(
                     Button::new(format!("live-note-save-{index}"))
                         .accessibility_id(format!("live-note-save-{index}"))
+                        .primary()
                         .compact()
                         .icon(IconName::Check)
                         .label("Save note")

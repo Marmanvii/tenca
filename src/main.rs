@@ -33,6 +33,7 @@ fn main() {
         .with_assets(TencaAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            app::theme::init(cx);
             #[cfg(target_os = "macos")]
             cx.bind_keys([
                 KeyBinding::new("cmd-n", NewMeeting, None),

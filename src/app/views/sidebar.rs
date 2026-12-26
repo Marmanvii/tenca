@@ -21,8 +21,8 @@ impl Tenca {
             .h_full()
             .flex_shrink_0()
             .border_r_1()
-            .border_color(border)
-            .bg(cx.theme().muted.opacity(0.4))
+            .border_color(cx.theme().sidebar_border)
+            .bg(cx.theme().sidebar)
             .px(if collapsed { px(2.) } else { px(4.) })
             .py(if collapsed { px(3.) } else { px(4.) })
             .overflow_hidden();
@@ -32,8 +32,8 @@ impl Tenca {
             .aria_label("Search meetings")
             .cleanable(true)
             .rounded_lg()
-            .bg(cx.theme().muted.opacity(0.8))
-            .border_color(border.opacity(0.6))
+            .bg(cx.theme().popover)
+            .border_color(cx.theme().input)
             .prefix(
                 Icon::new(IconName::Search)
                     .size(px(14.))
@@ -89,42 +89,34 @@ impl Tenca {
                 .w_full()
                 .child(brand_mark())
                 .child(
-                    div()
-                        .v_flex()
-                        .gap(px(1.))
-                        .flex_1()
-                        .min_w_0()
-                        .child(
-                            Label::new("Tenca")
-                                .text_xl()
-                                .line_height(rems(1.75))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(foreground)
-                                .truncate(),
-                        )
-                        .child(
-                            Label::new("Meeting notebook")
-                                .text_xs()
-                                .text_color(muted)
-                                .truncate(),
-                        ),
+                    div().flex_1().min_w_0().child(
+                        Label::new("Tenca")
+                            .text_xl()
+                            .line_height(rems(1.3))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(foreground)
+                            .truncate(),
+                    ),
                 )
                 .child(toggle);
             let new_meeting = Button::new("new-meeting-sidebar")
                 .primary()
                 .w_full()
-                .h(px(32.))
+                .h(px(36.))
                 .rounded_lg()
+                .font_weight(FontWeight::MEDIUM)
+                .shadow_xs()
                 .icon(IconName::Plus)
                 .label("New meeting")
                 .tooltip(format!("New meeting ({shortcut_new})"))
                 .on_click(cx.listener(|this, _, _, cx| this.start(cx)));
             div()
                 .v_flex()
-                .gap_3()
+                .gap(px(10.))
                 .w_full()
                 .px(px(1.))
                 .pt(px(1.))
+                .pb(px(16.))
                 .child(brand)
                 .child(search_input)
                 .child(new_meeting)
@@ -225,7 +217,7 @@ impl Tenca {
                 .v_flex()
                 .gap_1()
                 .w_full()
-                .pt(px(6.))
+                .pt(px(10.))
                 .child(
                     div()
                         .h_flex()

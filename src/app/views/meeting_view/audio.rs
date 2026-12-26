@@ -68,7 +68,7 @@ impl Tenca {
                             ),
                     )
                     .child(
-                        outline_button("audio-toggle")
+                        primary_outline_button("audio-toggle", cx)
                             .icon(icon)
                             .label(label)
                             .on_click(cx.listener(move |this, _, _, cx| {

@@ -116,6 +116,7 @@ impl Tenca {
                         .child(
                             Button::new(format!("note-save-{index}"))
                                 .accessibility_id(format!("note-save-{index}"))
+                                .primary()
                                 .compact()
                                 .icon(IconName::Check)
                                 .label("Save note")

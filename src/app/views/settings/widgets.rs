@@ -20,8 +20,8 @@ pub(crate) fn settings_section_header(
                 .size(px(42.))
                 .flex_shrink_0()
                 .rounded_lg()
-                .bg(cx.theme().primary.opacity(0.08))
-                .child(Icon::new(icon).text_color(cx.theme().primary)),
+                .bg(cx.theme().muted)
+                .child(Icon::new(icon).text_color(cx.theme().muted_foreground)),
         )
         .child(
             div()
@@ -51,7 +51,7 @@ pub(crate) fn settings_surface(cx: &mut Context<Tenca>) -> Div {
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
-        .bg(cx.theme().muted.opacity(0.4))
+        .bg(cx.theme().muted)
         .p_4()
 }
 
@@ -87,9 +87,9 @@ pub(crate) fn settings_option(
     on_click: impl Fn(&mut Tenca, &mut Window, &mut Context<Tenca>) + 'static,
 ) -> impl IntoElement {
     let background = if selected {
-        cx.theme().primary.opacity(0.07)
+        cx.theme().primary.opacity(0.09)
     } else {
-        cx.theme().background
+        cx.theme().popover
     };
     let border = if selected {
         cx.theme().primary

@@ -15,7 +15,7 @@ pub(crate) fn card(cx: &mut Context<Tenca>) -> Div {
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
-        .bg(cx.theme().background)
+        .bg(cx.theme().popover)
 }
 
 pub(crate) fn divider(cx: &mut Context<Tenca>) -> Div {
@@ -49,7 +49,7 @@ pub(crate) fn danger_ghost(cx: &mut Context<Tenca>) -> ButtonCustomVariant {
     let danger = cx.theme().danger;
     ButtonCustomVariant::new(cx)
         .foreground(danger)
-        .hover_foreground(danger)
+        .hover_foreground(cx.theme().danger_active)
         .hover(danger.opacity(0.12))
         .active(danger.opacity(0.18))
 }
@@ -62,6 +62,29 @@ pub(crate) fn outline_button(id: impl Into<ElementId>) -> Button {
     Button::new(id).outline().compact()
 }
 
+pub(crate) fn primary_outline_button(
+    id: impl Into<ElementId>,
+    cx: &mut Context<Tenca>,
+) -> Button {
+    let primary = cx.theme().primary;
+    let normal_text = cx.theme().primary_hover;
+    let active_text = cx.theme().primary_active;
+    Button::new(id)
+        .custom(
+            ButtonCustomVariant::new(cx)
+                .color(primary)
+                .foreground(normal_text)
+                .hover_foreground(active_text)
+                .hover(primary.opacity(0.16))
+                .active(primary.opacity(0.24)),
+        )
+        .bg(primary.opacity(0.10))
+        .border_1()
+        .border_color(primary)
+        .active(|style| style.text_color(active_text))
+        .compact()
+}
+
 pub(crate) fn toolbar(cx: &mut Context<Tenca>) -> Div {
     div()
         .h_flex()
@@ -71,7 +94,7 @@ pub(crate) fn toolbar(cx: &mut Context<Tenca>) -> Div {
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
-        .bg(cx.theme().muted.opacity(0.35))
+        .bg(cx.theme().muted)
         .px_3()
         .py_2()
 }
@@ -106,13 +129,13 @@ pub(crate) fn page_icon(icon: IconName, cx: &mut Context<Tenca>) -> Div {
         .size(px(42.))
         .flex_shrink_0()
         .rounded_lg()
-        .bg(cx.theme().primary.opacity(0.09))
+        .bg(cx.theme().muted)
         .border_1()
-        .border_color(cx.theme().primary.opacity(0.10))
+        .border_color(cx.theme().border)
         .child(
             Icon::new(icon)
                 .size(px(20.))
-                .text_color(cx.theme().primary),
+                .text_color(cx.theme().muted_foreground),
         )
 }
 

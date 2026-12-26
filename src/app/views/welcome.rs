@@ -58,6 +58,7 @@ impl Tenca {
             .gap_3()
             .child(
                 Button::new("check-permissions")
+                    .primary()
                     .loading(checking)
                     .disabled(checking)
                     .label("Check permissions")
@@ -101,7 +102,7 @@ pub(crate) fn permission_row(
     cx: &mut Context<Tenca>,
 ) -> Div {
     let (label, color) = match state {
-        Permission::Authorized => ("Allowed", cx.theme().foreground),
+        Permission::Authorized => ("Allowed", cx.theme().success),
         Permission::Denied => ("Off in System Settings", cx.theme().danger),
         Permission::Unknown => ("Not granted yet", cx.theme().muted_foreground),
     };

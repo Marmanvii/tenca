@@ -39,7 +39,7 @@ impl Tenca {
                 ),
                 EngineState::Starting => (
                     format!("Starting: {}", engine_status.phase),
-                    cx.theme().muted_foreground,
+                    cx.theme().info,
                 ),
                 EngineState::Running => {
                     let origin = if engine_status.owned {
@@ -55,7 +55,7 @@ impl Tenca {
                             engine_status.model
                         )
                     };
-                    (text, cx.theme().foreground)
+                    (text, cx.theme().success)
                 }
                 EngineState::Stopped => (
                     "Not running. Start a meeting to start it.".to_string(),
@@ -292,12 +292,12 @@ impl Tenca {
                                         .child(
                                             Icon::new(IconName::Check)
                                                 .size(px(14.))
-                                                .text_color(cx.theme().muted_foreground),
+                                                .text_color(cx.theme().success),
                                         )
                                         .child(
                                             Label::new("Downloaded")
                                                 .text_xs()
-                                                .text_color(cx.theme().muted_foreground),
+                                                .text_color(cx.theme().success),
                                         )
                                 }))
                                 .children(show_download.then(|| {

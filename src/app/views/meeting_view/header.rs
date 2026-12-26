@@ -71,6 +71,7 @@ let title_row = if self.renaming {
         .child(
             Button::new("rename-done")
                 .accessibility_id("meeting-rename-done")
+                .primary()
                 .compact()
                 .icon(IconName::Check)
                 .label("Save title")
@@ -245,6 +246,9 @@ let top = div()
                     outline_button(id.clone())
                         .flex_shrink_0()
                         .accessibility_id(id)
+                        .border_color(cx.theme().primary)
+                        .bg(cx.theme().popover)
+                        .text_color(cx.theme().primary)
                 } else {
                     ghost_button(id.clone())
                         .flex_shrink_0()
@@ -262,10 +266,8 @@ let top = div()
             let mut bar = toolbar(cx).child(filter_group);
             if active_line.is_some() && !self.follow_playback {
                 bar = bar.child(
-                    Button::new("current-line")
+                    primary_outline_button("current-line", cx)
                         .accessibility_id("transcript-current-line")
-                        .outline()
-                        .compact()
                         .flex_shrink_0()
                         .icon(IconName::ArrowDown)
                         .label("Current line")
