@@ -25,6 +25,7 @@ impl Tenca {
         }
         self.notes.push(Note { at, text });
         self.note_enter = Some((self.notes.len() - 1, Instant::now()));
+        self.live_notes_motion = true;
         self.note_input
             .update(cx, |input, cx| input.set_value("", window, cx));
         cx.notify();
@@ -125,6 +126,9 @@ impl Tenca {
         }
         self.note_collapse = Some(NoteCollapse { path, index, live });
         self.note_collapse_at = Some(Instant::now());
+        if live {
+            self.live_notes_motion = true;
+        }
         cx.notify();
         cx.spawn(move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let mut cx = cx.clone();

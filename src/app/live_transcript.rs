@@ -23,7 +23,7 @@ pub(crate) struct LiveTranscript {
     scroll: VirtualListScrollHandle,
     auto_scroll: bool,
     needs_scroll: bool,
-    motion_elapsed: f64,
+    listening_since: std::time::Instant,
     rendered_motion: bool,
 }
 
@@ -41,7 +41,7 @@ impl LiveTranscript {
             scroll: VirtualListScrollHandle::new(),
             auto_scroll: true,
             needs_scroll: false,
-            motion_elapsed: 0.0,
+            listening_since: std::time::Instant::now(),
             rendered_motion: false,
         }
     }
@@ -56,6 +56,8 @@ impl LiveTranscript {
         self.scroll = VirtualListScrollHandle::new();
         self.auto_scroll = true;
         self.needs_scroll = true;
+        self.listening_since = std::time::Instant::now();
+        self.rendered_motion = false;
         cx.notify();
     }
 
@@ -73,16 +75,7 @@ impl LiveTranscript {
         self.row_width
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
-        self.lines.is_empty()
-    }
-
-    pub(crate) fn set_motion_elapsed(&mut self, elapsed: f64) {
-        self.motion_elapsed = elapsed;
-    }
-
-    pub(crate) fn has_motion(&self) -> bool {
-        let now = std::time::Instant::now();
+    pub(crate) fn has_motion(&self, now: std::time::Instant) -> bool {
         self.fading_lines
             .iter()
             .any(|(_, started)| now.duration_since(*started) < LINE_FADE)
@@ -91,8 +84,11 @@ impl LiveTranscript {
                 .is_some_and(|started| now.duration_since(started) < COUNT_PULSE_DURATION)
     }
 
-    pub(crate) fn needs_motion_frame(&self) -> bool {
-        self.has_motion() || self.rendered_motion
+    pub(crate) fn wants_frames(&self, now: std::time::Instant, reduce_motion: bool) -> bool {
+        if reduce_motion {
+            return false;
+        }
+        self.lines.is_empty() || self.has_motion(now) || self.rendered_motion
     }
 
     pub(crate) fn set_row_width(&mut self, width: Pixels) {
@@ -292,7 +288,7 @@ impl Render for LiveTranscript {
                     .px_4()
                     .py_3()
                     .child(div().pt(px(6.)).child(listening_dots(
-                        self.motion_elapsed,
+                        self.listening_since.elapsed().as_secs_f64(),
                         !cx.reduce_motion(),
                         cx,
                     )))
@@ -323,7 +319,7 @@ impl Render for LiveTranscript {
             .overflow_hidden()
             .child(body.vertical_scrollbar(&self.scroll));
 
-        self.rendered_motion = !reduce_motion && self.has_motion();
+        self.rendered_motion = !reduce_motion && self.has_motion(std::time::Instant::now());
         div()
             .v_flex()
             .size_full()

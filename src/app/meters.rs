@@ -57,11 +57,10 @@ pub(crate) struct AudioMeters {
     listening_since: Instant,
     mic_silent: bool,
     last_tick: Instant,
-    ticker_windows: Vec<u64>,
 }
 
 impl AudioMeters {
-    pub(crate) fn new(handle: Handle, _cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(handle: Handle) -> Self {
         let now = Instant::now();
         Self {
             handle,
@@ -74,20 +73,10 @@ impl AudioMeters {
             listening_since: now,
             mic_silent: false,
             last_tick: now,
-            ticker_windows: Vec::new(),
         }
     }
 
-    pub(crate) fn ensure_ticker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let window_id = window.window_handle().window_id().as_u64();
-        if self.ticker_windows.contains(&window_id) {
-            return;
-        }
-        self.ticker_windows.push(window_id);
-        schedule_meter_frame(cx.weak_entity(), window);
-    }
-
-    fn tick(&mut self, now: Instant) {
+    pub(crate) fn tick(&mut self, now: Instant) {
         let dt = now
             .duration_since(self.last_tick)
             .as_secs_f32()
@@ -140,7 +129,7 @@ impl AudioMeters {
     }
 }
 
-fn meter_update_period(refresh: Option<Duration>) -> (Duration, Duration) {
+pub(crate) fn meter_update_period(refresh: Option<Duration>) -> (Duration, Duration) {
     let refresh = refresh
         .filter(|interval| !interval.is_zero())
         .unwrap_or(TARGET_METER_INTERVAL);
@@ -153,28 +142,8 @@ fn meter_update_period(refresh: Option<Duration>) -> (Duration, Duration) {
     (period, refresh / 2)
 }
 
-fn schedule_meter_frame(weak: WeakEntity<AudioMeters>, window: &mut Window) {
-    window.on_next_frame(move |window, cx| {
-        let (period, tolerance) = meter_update_period(window.refresh_interval(cx));
-        let now = Instant::now();
-        let next = weak.clone();
-        let alive = weak
-            .update(cx, |this, cx| {
-                if now.duration_since(this.last_tick) + tolerance >= period {
-                    this.tick(now);
-                    cx.notify();
-                }
-            })
-            .is_ok();
-        if alive {
-            schedule_meter_frame(next, window);
-        }
-    });
-}
-
 impl Render for AudioMeters {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.ensure_ticker(window, cx);
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .h_flex()
             .items_start()
