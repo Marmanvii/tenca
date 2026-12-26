@@ -3,11 +3,11 @@
 use crate::app::prelude::*;
 use crate::app::views::meter_column;
 
-const ATTACK_TAU: f32 = 0.045;
-const RELEASE_TAU: f32 = 0.16;
+const ATTACK_TAU: f32 = 0.02;
+const RELEASE_TAU: f32 = 0.08;
 const PEAK_HOLD: Duration = Duration::from_millis(600);
 const PEAK_FALL_PER_SECOND: f32 = 0.9;
-const UPDATE_INTERVAL: Duration = Duration::from_millis(30);
+const UPDATE_INTERVAL: Duration = Duration::from_millis(16);
 
 pub(crate) const MIC_SIGNAL_THRESHOLD: f32 = 0.004;
 pub(crate) const MIC_SILENCE_AFTER: Duration = Duration::from_secs(6);
@@ -50,7 +50,7 @@ fn silence_condition(
         && now.duration_since(last_loud) >= MIC_SILENCE_AFTER
 }
 
-/// Polls both audio channels at 30 fps and owns the smoothed/peak meter state.
+/// Polls both audio channels at roughly 60 fps and owns the smoothed/peak meter state.
 /// Rendering this entity only repaints the meters, not the whole live view.
 pub(crate) struct AudioMeters {
     handle: Handle,
@@ -157,7 +157,7 @@ impl AudioMeters {
 }
 
 impl Render for AudioMeters {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .h_flex()
             .items_start()
@@ -169,7 +169,6 @@ impl Render for AudioMeters {
                 "Microphone",
                 self.mic,
                 self.mic_peak,
-                window,
                 cx,
             ))
             .child(meter_column(
@@ -177,7 +176,6 @@ impl Render for AudioMeters {
                 "System audio",
                 self.system,
                 self.system_peak,
-                window,
                 cx,
             ))
     }

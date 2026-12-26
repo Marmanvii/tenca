@@ -286,17 +286,9 @@ pub(crate) fn meter_bar(
     label: &'static str,
     level: f32,
     peak: f32,
-    window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
-    let easing = cx.theme().motion_tokens().easing_move.clone();
-    let animated = transition(
-        id,
-        meter_curve(level),
-        Transition::new(Duration::from_millis(80)).easing(easing),
-        window,
-        cx,
-    );
+    let level_curve = meter_curve(level);
     let peak_curve = meter_curve(peak);
     let percent = meter_percent(level);
     let mut bar = div()
@@ -318,11 +310,11 @@ pub(crate) fn meter_bar(
                 .left(px(0.))
                 .top(px(0.))
                 .bottom(px(0.))
-                .w(relative(animated))
+                .w(relative(level_curve))
                 .rounded_full()
                 .bg(cx.theme().primary),
         );
-    if peak_curve > animated + 0.02 {
+    if peak_curve > level_curve + 0.02 {
         bar = bar.child(
             div()
                 .absolute()
@@ -341,7 +333,6 @@ pub(crate) fn meter_column(
     label: &'static str,
     level: f32,
     peak: f32,
-    window: &mut Window,
     cx: &mut App,
 ) -> Div {
     let percent = meter_percent(level);
@@ -366,5 +357,5 @@ pub(crate) fn meter_column(
                         .text_color(muted),
                 ),
         )
-        .child(meter_bar(id, label, level, peak, window, cx))
+        .child(meter_bar(id, label, level, peak, cx))
 }

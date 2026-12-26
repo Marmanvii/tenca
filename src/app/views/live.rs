@@ -149,7 +149,7 @@ impl Tenca {
             ));
             transcript_rows = transcript_rows.child(row.with_animation(
                 format!("live-line-enter-{index}"),
-                Animation::new(Duration::from_millis(240)).with_easing(ease_out_cubic),
+                Animation::new(Duration::from_millis(120)).with_easing(ease_out_cubic),
                 |row, delta| row.opacity(delta),
             ));
         }

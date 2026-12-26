@@ -235,7 +235,6 @@ impl Render for RecordingControl {
                                 "Microphone",
                                 mic,
                                 mic_peak,
-                                window,
                                 cx,
                             )),
                     )
@@ -263,7 +262,6 @@ impl Render for RecordingControl {
                                 "System audio",
                                 system,
                                 system_peak,
-                                window,
                                 cx,
                             )),
                     ),
