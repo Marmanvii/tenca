@@ -95,6 +95,7 @@ impl Tenca {
             return;
         }
         self.stop_playback();
+        self.flush_note_collapse(cx);
         let title = title_of(&entry);
         self.attach_title(&entry.path, title, window, cx);
         self.viewing = Some(Open {

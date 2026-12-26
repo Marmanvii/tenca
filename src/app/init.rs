@@ -244,6 +244,7 @@ impl Tenca {
             copied: None,
             copied_seq: 0,
             note_collapse: None,
+            pulse_seen: HashMap::new(),
             follow_playback: true,
             audio_bar_bounds: Rc::new(Cell::new(Bounds::default())),
             download_rates: HashMap::new(),

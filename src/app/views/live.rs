@@ -50,17 +50,24 @@ fn listening_dots(cx: &mut Context<Tenca>) -> Div {
     row
 }
 
-fn section_heading(title: &'static str, detail: String, cx: &mut Context<Tenca>) -> Div {
+fn section_heading(
+    title: &'static str,
+    detail: String,
+    animate: bool,
+    cx: &mut Context<Tenca>,
+) -> Div {
+    let text = format!("({detail})");
+    let badge: AnyElement = if animate {
+        count_pulse(format!("live-count-{title}-{detail}"), text, cx).into_any_element()
+    } else {
+        count_label(text, cx).into_any_element()
+    };
     div()
         .h_flex()
         .items_center()
         .gap_2()
         .child(section_label(title))
-        .child(count_pulse(
-            format!("live-count-{title}-{detail}"),
-            format!("({detail})"),
-            cx,
-        ))
+        .child(badge)
 }
 
 impl Tenca {
@@ -299,6 +306,8 @@ impl Tenca {
 
         let at_bottom = self.live_scroll.max_offset().y + self.live_scroll.offset().y <= px(24.);
         let line_count = self.lines.len();
+        let lines_changed = self.count_changed("live-lines", line_count);
+        let notes_changed = self.count_changed("live-notes", self.notes.len());
         let line_detail = format!(
             "{line_count} {}",
             if line_count == 1 { "line" } else { "lines" }
@@ -322,7 +331,7 @@ impl Tenca {
             .items_center()
             .gap_3()
             .w_full()
-            .child(section_heading("Transcript", line_detail, cx))
+            .child(section_heading("Transcript", line_detail, lines_changed, cx))
             .children(batch_badge)
             .child(div().flex_1())
             .children((!at_bottom && !self.lines.is_empty()).then(|| {
@@ -427,7 +436,12 @@ impl Tenca {
                     .items_center()
                     .gap_2()
                     .w_full()
-                    .child(section_heading("Notes", self.notes.len().to_string(), cx))
+                    .child(section_heading(
+                        "Notes",
+                        self.notes.len().to_string(),
+                        notes_changed,
+                        cx,
+                    ))
                     .child(div().flex_1())
                     .child(add_note),
             )

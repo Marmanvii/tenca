@@ -46,7 +46,7 @@ pub(crate) fn meeting_context_menu(
                 .icon(IconName::Copy)
                 .on_click(move |_, _, _| {
                     if let Ok(text) = std::fs::read_to_string(&copy_path) {
-                        platform::copy(&text);
+                        let _ = platform::copy(&text);
                     }
                 }),
         )

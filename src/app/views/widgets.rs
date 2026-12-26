@@ -11,12 +11,7 @@ pub(crate) fn concentric(inner: f32, padding: f32) -> Pixels {
     px(inner + padding)
 }
 
-pub(crate) fn count_pulse(
-    id: impl Into<ElementId>,
-    text: impl Into<SharedString>,
-    cx: &mut Context<Tenca>,
-) -> impl IntoElement {
-    let primary = cx.theme().primary;
+pub(crate) fn count_label(text: impl Into<SharedString>, cx: &mut Context<Tenca>) -> Div {
     let muted = cx.theme().muted_foreground;
     let mono = cx.theme().mono_font_family.clone();
     div()
@@ -29,11 +24,19 @@ pub(crate) fn count_pulse(
                 .font_family(mono)
                 .text_color(muted),
         )
-        .with_animation(
-            id,
-            Animation::new(Duration::from_millis(520)).with_easing(ease_out_cubic),
-            move |el, delta| el.bg(primary.opacity(0.16 * (1.0 - delta))),
-        )
+}
+
+pub(crate) fn count_pulse(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    cx: &mut Context<Tenca>,
+) -> impl IntoElement {
+    let primary = cx.theme().primary;
+    count_label(text, cx).with_animation(
+        id,
+        Animation::new(Duration::from_millis(520)).with_easing(ease_out_cubic),
+        move |el, delta| el.bg(primary.opacity(0.16 * (1.0 - delta))),
+    )
 }
 
 pub(crate) fn brand_mark() -> Img {

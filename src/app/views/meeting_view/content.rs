@@ -218,7 +218,7 @@ impl Tenca {
                     bar = bar.child(div().flex_1());
                 }
                 let summary_path = path.to_path_buf();
-                let copied_summary = self.copied == Some(Copied::Summary);
+                let copied_summary = self.copied_active(Copied::Summary, path);
                 bar = bar
                     .child(self.summary_preset_button(cx))
                     .child(

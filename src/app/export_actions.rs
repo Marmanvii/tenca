@@ -3,27 +3,47 @@ use crate::app::*;
 
 impl Tenca {
     pub(crate) fn copy_export(&mut self, kind: ExportKind, cx: &mut Context<Self>) {
+        let Some(path) = self.current_meeting_path().map(Path::to_path_buf) else {
+            return;
+        };
         let Some(meeting) = self.viewing.as_ref().map(|open| &open.meeting) else {
             return;
         };
-        platform::copy(&kind.text(meeting));
-        self.notice = Some(Notice::info(format!("Copied {}.", kind.label())));
-        let target = match kind {
-            ExportKind::Transcript => Copied::Transcript,
-            ExportKind::Summary => Copied::Summary,
-        };
-        self.flash_copied(target, cx);
-    }
-
-    pub(crate) fn copy_markdown(&mut self, path: &Path, cx: &mut Context<Self>) {
-        if let Ok(text) = std::fs::read_to_string(path) {
-            platform::copy(&text);
-            self.flash_copied(Copied::Markdown, cx);
+        if platform::copy(&kind.text(meeting)) {
+            self.notice = Some(Notice::info(format!("Copied {}.", kind.label())));
+            let target = match kind {
+                ExportKind::Transcript => Copied::Transcript,
+                ExportKind::Summary => Copied::Summary,
+            };
+            self.flash_copied(target, path, cx);
+        } else {
+            self.notice = Some(Notice::error(
+                format!("Couldn't copy the {} to the clipboard.", kind.label()),
+                None,
+            ));
+            cx.notify();
         }
     }
 
-    fn flash_copied(&mut self, target: Copied, cx: &mut Context<Self>) {
-        self.copied = Some(target);
+    pub(crate) fn copy_markdown(&mut self, path: &Path, cx: &mut Context<Self>) {
+        let Ok(text) = std::fs::read_to_string(path) else {
+            self.notice = Some(Notice::error(
+                "Couldn't read the meeting file to copy it.",
+                None,
+            ));
+            cx.notify();
+            return;
+        };
+        if platform::copy(&text) {
+            self.flash_copied(Copied::Markdown, path.to_path_buf(), cx);
+        } else {
+            self.notice = Some(Notice::error("Couldn't copy to the clipboard.", None));
+            cx.notify();
+        }
+    }
+
+    fn flash_copied(&mut self, target: Copied, path: PathBuf, cx: &mut Context<Self>) {
+        self.copied = Some(CopiedFlash { target, path });
         self.copied_seq = self.copied_seq.wrapping_add(1);
         let seq = self.copied_seq;
         cx.notify();

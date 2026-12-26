@@ -183,6 +183,7 @@ impl Tenca {
     }
 
     pub(crate) fn begin(&mut self, cx: &mut Context<Self>) {
+        self.flush_note_collapse(cx);
         self.stop_playback();
         let session = match Session::create() {
             Ok(session) => session,
@@ -233,6 +234,8 @@ impl Tenca {
         self.session = Some(session);
         self.lines.clear();
         self.notes.clear();
+        self.pulse_seen.remove("live-lines");
+        self.pulse_seen.remove("live-notes");
         self.clear_note_edit();
         self.transcript_scroll = ScrollHandle::new();
         self.summary_error = None;
@@ -256,6 +259,7 @@ impl Tenca {
     }
 
     pub(crate) fn stop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.flush_note_collapse(cx);
         let Some(path) = self.session.as_ref().map(|s| s.path().to_path_buf()) else {
             return;
         };
@@ -328,6 +332,7 @@ impl Tenca {
     }
 
     pub(crate) fn finish_meeting(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.flush_note_collapse(cx);
         self.close_control_window(cx);
         self.session = None;
         self.finishing = None;

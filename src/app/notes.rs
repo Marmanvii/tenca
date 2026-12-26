@@ -131,19 +131,23 @@ impl Tenca {
                     .timer(Duration::from_millis(180))
                     .await;
                 let _ = this.update(&mut cx, |this, cx| {
-                    let Some(collapse) = this.note_collapse.take() else {
-                        return;
-                    };
-                    if collapse.live {
-                        this.delete_live_note(collapse.index, cx);
-                    } else {
-                        this.delete_note(&collapse.path, collapse.index, cx);
-                    }
-                    cx.notify();
+                    this.flush_note_collapse(cx);
                 });
             }
         })
         .detach();
+    }
+
+    pub(crate) fn flush_note_collapse(&mut self, cx: &mut Context<Self>) {
+        let Some(collapse) = self.note_collapse.take() else {
+            return;
+        };
+        if collapse.live {
+            self.delete_live_note_at(&collapse.path, collapse.index, cx);
+        } else {
+            self.delete_note(&collapse.path, collapse.index, cx);
+        }
+        cx.notify();
     }
 
     pub(crate) fn delete_note(&mut self, path: &Path, index: usize, cx: &mut Context<Self>) {
@@ -156,13 +160,17 @@ impl Tenca {
             cx.notify();
             return;
         }
-        self.clear_note_edit();
         self.undo_note = removed.map(|note| UndoNote {
             path: path.to_path_buf(),
             index,
             note,
         });
-        self.reload_meeting(path, cx);
+        if self.current_meeting_path() == Some(path) {
+            self.clear_note_edit();
+            self.reload_meeting(path, cx);
+        } else {
+            cx.notify();
+        }
     }
 
     pub(crate) fn undo_delete_note(&mut self, cx: &mut Context<Self>) {
@@ -180,6 +188,11 @@ impl Tenca {
         if let Some(editing) = self.editing_note.as_mut() {
             if index <= *editing {
                 *editing += 1;
+            }
+        }
+        if let Some(collapse) = self.note_collapse.as_mut() {
+            if !collapse.live && collapse.path == path && index <= collapse.index {
+                collapse.index += 1;
             }
         }
         self.undo_note = None;
@@ -210,25 +223,27 @@ impl Tenca {
         cx.notify();
     }
 
-    pub(crate) fn delete_live_note(&mut self, index: usize, cx: &mut Context<Self>) {
-        let Some(path) = self.session.as_ref().map(|s| s.path().to_path_buf()) else {
-            return;
-        };
-        if let Err(err) = meeting::remove_note(&path, index) {
+    fn delete_live_note_at(&mut self, path: &Path, index: usize, cx: &mut Context<Self>) {
+        if let Err(err) = meeting::remove_note(path, index) {
             eprintln!("note: {err:#}");
             self.notice = Some(Notice::error(err.to_string(), None));
             cx.notify();
             return;
         }
-        if index < self.notes.len() {
-            self.notes.remove(index);
-        }
-        if self.editing_note_live {
-            match self.editing_note {
-                Some(editing) if editing == index => self.clear_note_edit(),
-                Some(editing) if editing > index => self.editing_note = Some(editing - 1),
-                _ => {}
+        let is_session = self.session.as_ref().is_some_and(|s| s.path() == path);
+        if is_session {
+            if index < self.notes.len() {
+                self.notes.remove(index);
             }
+            if self.editing_note_live {
+                match self.editing_note {
+                    Some(editing) if editing == index => self.clear_note_edit(),
+                    Some(editing) if editing > index => self.editing_note = Some(editing - 1),
+                    _ => {}
+                }
+            }
+        } else if self.current_meeting_path() == Some(path) {
+            self.reload_meeting(path, cx);
         }
         cx.notify();
     }

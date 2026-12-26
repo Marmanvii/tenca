@@ -101,7 +101,7 @@ let title_row = if self.renaming {
         .on_click(move |_, _, _| {
             platform::reveal(&for_reveal);
         });
-    let copied_markdown = self.copied == Some(Copied::Markdown);
+    let copied_markdown = self.copied_active(Copied::Markdown, path);
     let mut copy = Button::new("copy")
         .accessibility_id("meeting-copy")
         .ghost()
@@ -283,7 +283,7 @@ let top = div()
                 );
             }
             let transcript_path = path.to_path_buf();
-            let copied_transcript = self.copied == Some(Copied::Transcript);
+            let copied_transcript = self.copied_active(Copied::Transcript, path);
             bar = bar
                 .child(
                     Button::new("copy-transcript")
