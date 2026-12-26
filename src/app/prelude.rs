@@ -7,7 +7,7 @@ pub use gpui_kit::component::menu::{
     ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem,
 };
 pub use gpui_kit::component::progress::Progress;
-pub use gpui_kit::base::{transition, ElementExt, Transition};
+pub use gpui_kit::base::ElementExt;
 pub use gpui_kit::component::spinner::Spinner;
 pub use gpui_kit::component::switch::Switch;
 pub use gpui_kit::component::tab::{Tab as UiTab, TabBar};

@@ -11,7 +11,7 @@ pub(crate) fn concentric(inner: f32, padding: f32) -> Pixels {
     px(inner + padding)
 }
 
-pub(crate) fn count_label(text: impl Into<SharedString>, cx: &mut Context<Tenca>) -> Div {
+pub(crate) fn count_label(text: impl Into<SharedString>, cx: &mut App) -> Div {
     let muted = cx.theme().muted_foreground;
     let mono = cx.theme().mono_font_family.clone();
     div()
@@ -29,12 +29,14 @@ pub(crate) fn count_label(text: impl Into<SharedString>, cx: &mut Context<Tenca>
 pub(crate) fn count_pulse(
     id: impl Into<ElementId>,
     text: impl Into<SharedString>,
-    cx: &mut Context<Tenca>,
+    cx: &mut App,
 ) -> impl IntoElement {
     let primary = cx.theme().primary;
     count_label(text, cx).with_animation(
         id,
-        Animation::new(Duration::from_millis(520)).with_easing(ease_out_cubic),
+        Animation::new(COUNT_PULSE_DURATION)
+            .with_easing(ease_out_cubic)
+            .with_max_fps(24.0),
         move |el, delta| el.bg(primary.opacity(0.16 * (1.0 - delta))),
     )
 }
@@ -286,17 +288,9 @@ pub(crate) fn meter_bar(
     label: &'static str,
     level: f32,
     peak: f32,
-    window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
-    let easing = cx.theme().motion_tokens().easing_move.clone();
-    let animated = transition(
-        id,
-        meter_curve(level),
-        Transition::new(Duration::from_millis(80)).easing(easing),
-        window,
-        cx,
-    );
+    let level_curve = meter_curve(level);
     let peak_curve = meter_curve(peak);
     let percent = meter_percent(level);
     let mut bar = div()
@@ -318,11 +312,11 @@ pub(crate) fn meter_bar(
                 .left(px(0.))
                 .top(px(0.))
                 .bottom(px(0.))
-                .w(relative(animated))
+                .w(relative(level_curve))
                 .rounded_full()
                 .bg(cx.theme().primary),
         );
-    if peak_curve > animated + 0.02 {
+    if peak_curve > level_curve + 0.02 {
         bar = bar.child(
             div()
                 .absolute()
@@ -341,7 +335,6 @@ pub(crate) fn meter_column(
     label: &'static str,
     level: f32,
     peak: f32,
-    window: &mut Window,
     cx: &mut App,
 ) -> Div {
     let percent = meter_percent(level);
@@ -366,5 +359,5 @@ pub(crate) fn meter_column(
                         .text_color(muted),
                 ),
         )
-        .child(meter_bar(id, label, level, peak, window, cx))
+        .child(meter_bar(id, label, level, peak, cx))
 }

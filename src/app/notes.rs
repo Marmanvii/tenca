@@ -24,6 +24,7 @@ impl Tenca {
             return;
         }
         self.notes.push(Note { at, text });
+        self.note_enter = Some((self.notes.len() - 1, Instant::now()));
         self.note_input
             .update(cx, |input, cx| input.set_value("", window, cx));
         cx.notify();
@@ -123,6 +124,7 @@ impl Tenca {
             return;
         }
         self.note_collapse = Some(NoteCollapse { path, index, live });
+        self.note_collapse_at = Some(Instant::now());
         cx.notify();
         cx.spawn(move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let mut cx = cx.clone();
@@ -142,6 +144,7 @@ impl Tenca {
         let Some(collapse) = self.note_collapse.take() else {
             return;
         };
+        self.note_collapse_at = None;
         if collapse.live {
             self.delete_live_note_at(&collapse.path, collapse.index, cx);
         } else {
@@ -235,6 +238,7 @@ impl Tenca {
             if index < self.notes.len() {
                 self.notes.remove(index);
             }
+            self.note_enter = None;
             if self.editing_note_live {
                 match self.editing_note {
                     Some(editing) if editing == index => self.clear_note_edit(),

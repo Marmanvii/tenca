@@ -89,7 +89,23 @@ impl Render for Tenca {
             return root.child(self.welcome_view(cx)).into_any_element();
         }
 
-        let sidebar = self.sidebar(window, cx);
+        let sidebar_signature = self.sidebar_signature();
+        self.sidebar_view.update(cx, |view, cx| {
+            if view.sync(sidebar_signature) {
+                cx.notify();
+            }
+        });
+        let sidebar_width = if self.config.ui.sidebar_collapsed {
+            64.
+        } else {
+            272.
+        };
+        let sidebar = self.sidebar_view.clone().cached(
+            gpui::StyleRefinement::default()
+                .w(px(sidebar_width))
+                .h_full()
+                .flex_shrink_0(),
+        );
         let body = if self.finishing.is_some() {
             self.finishing_view(cx).into_any_element()
         } else if self.live && self.handle.is_some() {

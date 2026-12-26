@@ -27,6 +27,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const FRAME_MS: u32 = 30;
+pub(crate) const MIC_SIGNAL_THRESHOLD: f32 = 0.004;
 const HANG_FRAMES: usize = 16;
 const PRE_FRAMES: usize = 6;
 const MAX_SECS: usize = 30;

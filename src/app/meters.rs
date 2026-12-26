@@ -3,13 +3,12 @@
 use crate::app::prelude::*;
 use crate::app::views::meter_column;
 
-const ATTACK_TAU: f32 = 0.045;
-const RELEASE_TAU: f32 = 0.16;
+const ATTACK_TAU: f32 = 0.02;
+const RELEASE_TAU: f32 = 0.08;
 const PEAK_HOLD: Duration = Duration::from_millis(600);
 const PEAK_FALL_PER_SECOND: f32 = 0.9;
-const UPDATE_INTERVAL: Duration = Duration::from_millis(30);
+const TARGET_METER_INTERVAL: Duration = Duration::from_micros(33_333);
 
-pub(crate) const MIC_SIGNAL_THRESHOLD: f32 = 0.004;
 pub(crate) const MIC_SILENCE_AFTER: Duration = Duration::from_secs(6);
 
 pub(crate) fn smooth_level(previous: f32, raw: f32, dt: f32) -> f32 {
@@ -41,16 +40,11 @@ fn track_peak(
     }
 }
 
-fn silence_condition(
-    listening_since: Instant,
-    last_loud: Instant,
-    now: Instant,
-) -> bool {
-    now.duration_since(listening_since) >= MIC_SILENCE_AFTER
-        && now.duration_since(last_loud) >= MIC_SILENCE_AFTER
+fn silence_condition(heard_signal: bool, listening_for: Duration) -> bool {
+    !heard_signal && listening_for >= MIC_SILENCE_AFTER
 }
 
-/// Polls both audio channels at 30 fps and owns the smoothed/peak meter state.
+/// Polls both audio channels at roughly 30 fps and owns the smoothed/peak meter state.
 /// Rendering this entity only repaints the meters, not the whole live view.
 pub(crate) struct AudioMeters {
     handle: Handle,
@@ -61,32 +55,14 @@ pub(crate) struct AudioMeters {
     mic_peak_at: Instant,
     system_peak_at: Instant,
     listening_since: Instant,
-    last_loud: Instant,
     mic_silent: bool,
     last_tick: Instant,
+    ticker_windows: Vec<u64>,
 }
 
 impl AudioMeters {
-    pub(crate) fn new(handle: Handle, cx: &mut Context<Self>) -> Self {
+    pub(crate) fn new(handle: Handle, _cx: &mut Context<Self>) -> Self {
         let now = Instant::now();
-        cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let mut cx = cx.clone();
-            async move {
-                loop {
-                    cx.background_executor().timer(UPDATE_INTERVAL).await;
-                    if this
-                        .update(&mut cx, |this, cx| {
-                            this.tick();
-                            cx.notify();
-                        })
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-            }
-        })
-        .detach();
         Self {
             handle,
             mic: 0.0,
@@ -96,14 +72,22 @@ impl AudioMeters {
             mic_peak_at: now,
             system_peak_at: now,
             listening_since: now,
-            last_loud: now,
             mic_silent: false,
             last_tick: now,
+            ticker_windows: Vec::new(),
         }
     }
 
-    fn tick(&mut self) {
-        let now = Instant::now();
+    pub(crate) fn ensure_ticker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let window_id = window.window_handle().window_id().as_u64();
+        if self.ticker_windows.contains(&window_id) {
+            return;
+        }
+        self.ticker_windows.push(window_id);
+        schedule_meter_frame(cx.weak_entity(), window);
+    }
+
+    fn tick(&mut self, now: Instant) {
         let dt = now
             .duration_since(self.last_tick)
             .as_secs_f32()
@@ -112,10 +96,10 @@ impl AudioMeters {
 
         let raw_mic = self.handle.level().clamp(0.0, 1.0);
         let raw_system = self.handle.system_level().clamp(0.0, 1.0);
-        if raw_mic >= MIC_SIGNAL_THRESHOLD {
-            self.last_loud = now;
-        }
-        self.mic_silent = silence_condition(self.listening_since, self.last_loud, now);
+        self.mic_silent = silence_condition(
+            self.handle.heard_signal(),
+            now.duration_since(self.listening_since),
+        );
 
         self.mic = smooth_level(self.mic, raw_mic, dt);
         self.system = smooth_level(self.system, raw_system, dt);
@@ -156,8 +140,41 @@ impl AudioMeters {
     }
 }
 
+fn meter_update_period(refresh: Option<Duration>) -> (Duration, Duration) {
+    let refresh = refresh
+        .filter(|interval| !interval.is_zero())
+        .unwrap_or(TARGET_METER_INTERVAL);
+    let frames = (TARGET_METER_INTERVAL.as_secs_f64() / refresh.as_secs_f64())
+        .round()
+        .max(1.0) as u32;
+    let period = refresh
+        .checked_mul(frames)
+        .unwrap_or(TARGET_METER_INTERVAL);
+    (period, refresh / 2)
+}
+
+fn schedule_meter_frame(weak: WeakEntity<AudioMeters>, window: &mut Window) {
+    window.on_next_frame(move |window, cx| {
+        let (period, tolerance) = meter_update_period(window.refresh_interval(cx));
+        let now = Instant::now();
+        let next = weak.clone();
+        let alive = weak
+            .update(cx, |this, cx| {
+                if now.duration_since(this.last_tick) + tolerance >= period {
+                    this.tick(now);
+                    cx.notify();
+                }
+            })
+            .is_ok();
+        if alive {
+            schedule_meter_frame(next, window);
+        }
+    });
+}
+
 impl Render for AudioMeters {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.ensure_ticker(window, cx);
         div()
             .h_flex()
             .items_start()
@@ -169,7 +186,6 @@ impl Render for AudioMeters {
                 "Microphone",
                 self.mic,
                 self.mic_peak,
-                window,
                 cx,
             ))
             .child(meter_column(
@@ -177,8 +193,34 @@ impl Render for AudioMeters {
                 "System audio",
                 self.system,
                 self.system_peak,
-                window,
                 cx,
             ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{meter_update_period, silence_condition, MIC_SILENCE_AFTER};
+    use std::time::Duration;
+
+    #[test]
+    fn silence_warning_only_shows_before_any_input() {
+        assert!(!silence_condition(false, Duration::from_secs(5)));
+        assert!(silence_condition(false, MIC_SILENCE_AFTER));
+        assert!(!silence_condition(true, MIC_SILENCE_AFTER));
+        assert!(!silence_condition(true, Duration::from_secs(60)));
+    }
+
+    #[test]
+    fn meter_updates_land_on_display_frame_multiples() {
+        for hz in [60.0, 90.0, 120.0, 144.0, 240.0] {
+            let refresh = Duration::from_secs_f64(1.0 / hz);
+            let (period, tolerance) = meter_update_period(Some(refresh));
+            assert_eq!(tolerance, refresh / 2);
+            assert!(period >= refresh);
+            assert_eq!(period.as_nanos() % refresh.as_nanos(), 0);
+            assert!(period >= Duration::from_millis(30));
+            assert!(period <= Duration::from_millis(35));
+        }
     }
 }

@@ -69,6 +69,15 @@ impl Tenca {
                 .submit_on_enter(true)
                 .autocorrect(true)
         });
+        let transcript = cx.new(|_| LiveTranscript::new());
+        let notes_weak = cx.weak_entity();
+        let notes_view = cx.new(move |_| {
+            crate::app::views::live::LiveNotesCache::new(notes_weak)
+        });
+        let sidebar_weak = cx.weak_entity();
+        let sidebar_view = cx.new(move |_| {
+            crate::app::views::sidebar::SidebarCache::new(sidebar_weak)
+        });
         let summary_endpoint = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(config.summary.base_url.clone())
@@ -198,7 +207,9 @@ impl Tenca {
             notice: None,
             meters: None,
             mic_silent: false,
-            lines: Vec::new(),
+            transcript,
+            notes_view,
+            sidebar_view,
             handle: None,
             finishing: None,
             session: None,
@@ -244,6 +255,8 @@ impl Tenca {
             copied: None,
             copied_seq: 0,
             note_collapse: None,
+            note_collapse_at: None,
+            note_enter: None,
             pulse_seen: HashMap::new(),
             follow_playback: true,
             audio_bar_bounds: Rc::new(Cell::new(Bounds::default())),

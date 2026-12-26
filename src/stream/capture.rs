@@ -23,6 +23,7 @@ pub(super) struct CaptureLoop {
     pub(super) stop: Arc<AtomicBool>,
     pub(super) level: Arc<AtomicU32>,
     pub(super) system_level: Arc<AtomicU32>,
+    pub(super) heard_signal: Arc<AtomicBool>,
     pub(super) done: Arc<AtomicBool>,
     pub(super) pending: Arc<AtomicUsize>,
     pub(super) mic_sink: Arc<Mutex<Vec<f32>>>,
@@ -40,6 +41,7 @@ pub(super) fn run_capture_loop(ctx: CaptureLoop) {
         stop,
         level,
         system_level,
+        heard_signal,
         done,
         pending,
         mic_sink,
@@ -150,7 +152,11 @@ pub(super) fn run_capture_loop(ctx: CaptureLoop) {
 
         if initialized {
             let mic_chunk = std::mem::take(&mut *mic_sink.lock().unwrap());
-            level.store(peak(&mic_chunk).to_bits(), Ordering::Relaxed);
+            let mic_peak = peak(&mic_chunk);
+            level.store(mic_peak.to_bits(), Ordering::Relaxed);
+            if mic_peak >= MIC_SIGNAL_THRESHOLD {
+                heard_signal.store(true, Ordering::Relaxed);
+            }
             let mine = mic_gate.as_mut().expect("mic gate");
             let mut mic_segments = mine.push(&mic_chunk);
             let mut sys_segments = Vec::new();

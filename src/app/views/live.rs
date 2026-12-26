@@ -2,66 +2,65 @@ use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::util::*;
 use crate::app::views::*;
-use gpui::Animation;
 
-const LISTENING_DOTS: [&str; 3] = [
-    "live-listening-dot-0",
-    "live-listening-dot-1",
-    "live-listening-dot-2",
-];
+const LISTENING_DOT_COUNT: usize = 3;
+const NOTE_ENTER_FADE: Duration = Duration::from_millis(240);
+const NOTE_COLLAPSE_FADE: Duration = Duration::from_millis(160);
 
-fn rec_dot(cx: &mut Context<Tenca>) -> impl IntoElement {
-    let dot = div()
+fn rec_dot(elapsed: f64, cx: &mut Context<Tenca>) -> impl IntoElement {
+    let opacity = if cx.reduce_motion() {
+        1.0
+    } else {
+        let progress = (elapsed / 1.4).fract() as f32;
+        let wave = 1.0 - (2.0 * progress - 1.0).abs();
+        1.0 - 0.65 * wave
+    };
+    div()
         .size(px(10.))
         .rounded_full()
         .flex_shrink_0()
-        .bg(cx.theme().danger);
-    dot.with_animation(
-        "live-rec-dot",
-        Animation::new(Duration::from_millis(1400)).repeat(),
-        |dot, delta| {
-            let wave = 1.0 - (2.0 * delta - 1.0).abs();
-            dot.opacity(1.0 - 0.65 * wave)
-        },
-    )
+        .bg(cx.theme().danger)
+        .opacity(opacity)
 }
 
-fn listening_dots(cx: &mut Context<Tenca>) -> Div {
+pub(crate) fn listening_dots(elapsed: f64, animate: bool, cx: &mut App) -> Div {
     let color = cx.theme().primary;
-    let count = LISTENING_DOTS.len() as f32;
     let mut row = div()
         .h_flex()
         .items_center()
         .gap(px(3.))
         .flex_shrink_0();
-    for (index, id) in LISTENING_DOTS.iter().enumerate() {
-        let dot = div().size(px(4.)).rounded_full().bg(color);
-        let shift = index as f32 / count;
-        row = row.child(dot.with_animation(
-            *id,
-            Animation::new(Duration::from_millis(900)).repeat(),
-            move |dot, delta| {
-                let phase = (delta + shift) % 1.0;
-                let wave = (phase * std::f32::consts::PI).sin();
-                dot.opacity(0.25 + 0.75 * wave)
-            },
-        ));
+    for index in 0..LISTENING_DOT_COUNT {
+        let opacity = if animate {
+            let shift = index as f64 / LISTENING_DOT_COUNT as f64;
+            let phase = ((elapsed / 0.9 + shift) % 1.0) as f32;
+            let wave = (phase * std::f32::consts::PI).sin();
+            0.25 + 0.75 * wave
+        } else {
+            0.7
+        };
+        row = row.child(
+            div()
+                .size(px(4.))
+                .rounded_full()
+                .bg(color)
+                .opacity(opacity),
+        );
     }
     row
 }
 
-fn section_heading(
+pub(crate) fn section_heading(
     title: &'static str,
     detail: String,
-    animate: bool,
-    cx: &mut Context<Tenca>,
+    glow: f32,
+    cx: &mut App,
 ) -> Div {
     let text = format!("({detail})");
-    let badge: AnyElement = if animate {
-        count_pulse(format!("live-count-{title}-{detail}"), text, cx).into_any_element()
-    } else {
-        count_label(text, cx).into_any_element()
-    };
+    let mut badge = count_label(text, cx);
+    if glow > 0.0 {
+        badge = badge.bg(cx.theme().primary.opacity(0.16 * glow));
+    }
     div()
         .h_flex()
         .items_center()
@@ -70,7 +69,226 @@ fn section_heading(
         .child(badge)
 }
 
+pub(crate) struct LiveNotesCache {
+    tenca: WeakEntity<Tenca>,
+    signature: Option<u64>,
+    stack_notes: bool,
+    notes_height_px: f32,
+    animating: bool,
+}
+
+impl LiveNotesCache {
+    pub(crate) fn new(tenca: WeakEntity<Tenca>) -> Self {
+        Self {
+            tenca,
+            signature: None,
+            stack_notes: false,
+            notes_height_px: 0.0,
+            animating: false,
+        }
+    }
+
+    pub(crate) fn sync(
+        &mut self,
+        signature: u64,
+        stack_notes: bool,
+        notes_height_px: f32,
+        animating: bool,
+    ) -> bool {
+        let notify = self.signature != Some(signature) || animating || self.animating;
+        self.signature = Some(signature);
+        self.stack_notes = stack_notes;
+        self.notes_height_px = notes_height_px;
+        self.animating = animating;
+        notify
+    }
+}
+
+impl Render for LiveNotesCache {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let stack_notes = self.stack_notes;
+        let notes_height_px = self.notes_height_px;
+        self.tenca
+            .update(cx, |tenca, cx| {
+                tenca.live_notes_pane(stack_notes, notes_height_px, cx)
+            })
+            .unwrap_or_else(|_| div().into_any_element())
+    }
+}
+
 impl Tenca {
+    pub(crate) fn live_notes_signature(
+        &self,
+        stack_notes: bool,
+        notes_height_px: f32,
+    ) -> u64 {
+        use std::hash::{Hash, Hasher};
+
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        stack_notes.hash(&mut hash);
+        notes_height_px.to_bits().hash(&mut hash);
+        self.notes.len().hash(&mut hash);
+        for note in &self.notes {
+            note.at.to_bits().hash(&mut hash);
+            note.text.hash(&mut hash);
+        }
+        self.editing_note.hash(&mut hash);
+        self.editing_note_live.hash(&mut hash);
+        self.note_edit.is_some().hash(&mut hash);
+        self.note_collapse
+            .as_ref()
+            .map(|collapse| (collapse.index, collapse.live))
+            .hash(&mut hash);
+        self.note_enter.map(|(index, _)| index).hash(&mut hash);
+        hash.finish()
+    }
+
+    pub(crate) fn live_notes_pane(
+        &mut self,
+        stack_notes: bool,
+        notes_height_px: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        let border = cx.theme().border;
+        let sample_surface = cx.theme().popover;
+        let reduce_motion = cx.reduce_motion();
+        let notes_glow = if reduce_motion {
+            0.0
+        } else {
+            self.count_glow("live-notes", self.notes.len())
+        };
+        let collapsing_note = self
+            .note_collapse
+            .as_ref()
+            .filter(|collapse| collapse.live)
+            .map(|collapse| {
+                let opacity = self
+                    .note_collapse_at
+                    .map(|at| {
+                        if reduce_motion {
+                            0.0
+                        } else {
+                            let progress = (at.elapsed().as_secs_f32()
+                                / NOTE_COLLAPSE_FADE.as_secs_f32())
+                                .min(1.0);
+                            1.0 - ease_out_cubic(progress)
+                        }
+                    })
+                    .unwrap_or(0.0);
+                (collapse.index, opacity)
+            });
+        let mut note_rows = div().v_flex().gap_1();
+        if self.notes.is_empty() {
+            note_rows = note_rows.child(
+                Label::new("No notes yet")
+                    .text_sm()
+                    .text_color(muted),
+            );
+        }
+        let entering_note = (!reduce_motion)
+            .then(|| self.note_enter)
+            .flatten()
+            .and_then(|(index, at)| {
+                let elapsed = at.elapsed();
+                (elapsed < NOTE_ENTER_FADE).then(|| {
+                    (
+                        index,
+                        ease_out_cubic(elapsed.as_secs_f32() / NOTE_ENTER_FADE.as_secs_f32()),
+                    )
+                })
+            });
+        for (index, note) in self.notes.iter().enumerate() {
+            if self.editing_note == Some(index) && self.editing_note_live {
+                if let Some(input) = self.note_edit.as_ref() {
+                    note_rows = note_rows.child(live_note_edit_row(index, note.at, input, cx));
+                    continue;
+                }
+            }
+            let row = div().w_full().child(live_note_row(
+                format!("live-note-{index}"),
+                index,
+                note,
+                cx,
+            ));
+            if let Some((_, opacity)) = collapsing_note.filter(|(at, _)| *at == index) {
+                note_rows = note_rows.child(row.opacity(opacity));
+            } else if let Some((_, opacity)) = entering_note.filter(|(at, _)| *at == index) {
+                note_rows = note_rows.child(row.opacity(opacity));
+            } else {
+                note_rows = note_rows.child(row);
+            }
+        }
+
+        let mut notes_card = div()
+            .v_flex()
+            .min_h_0()
+            .w_full()
+            .rounded_lg()
+            .border_1()
+            .border_color(border)
+            .bg(sample_surface)
+            .overflow_hidden()
+            .child(
+                div()
+                    .id("live-notes")
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_y_scrollbar()
+                    .px_4()
+                    .py_3()
+                    .child(note_rows),
+            );
+        if stack_notes {
+            notes_card = notes_card
+                .h(px(notes_height_px))
+                .flex_shrink_0();
+        } else {
+            notes_card = notes_card.flex_1();
+        }
+
+        let add_note = Button::new("add-note")
+            .accessibility_id("add-live-note")
+            .outline()
+            .compact()
+            .label("Add note")
+            .tooltip("Enter saves, Shift+Enter adds a line")
+            .on_click(cx.listener(|this, _, window, cx| this.add_note(window, cx)));
+        let mut notes_pane = div()
+            .v_flex()
+            .gap_3()
+            .min_h_0()
+            .child(
+                div()
+                    .h_flex()
+                    .items_center()
+                    .gap_2()
+                    .w_full()
+                    .child(section_heading(
+                        "Notes",
+                        self.notes.len().to_string(),
+                        notes_glow,
+                        cx,
+                    ))
+                    .child(div().flex_1())
+                    .child(add_note),
+            )
+            .child(
+                Textarea::new(&self.note_input)
+                    .accessibility_id("live-note-input")
+                    .aria_label("Add a note")
+                    .w_full(),
+            )
+            .child(notes_card);
+        if stack_notes {
+            notes_pane = notes_pane.w_full().flex_shrink_0();
+        } else {
+            notes_pane = notes_pane.w(px(280.)).h_full().flex_shrink_0();
+        }
+        notes_pane.into_any_element()
+    }
+
     pub(crate) fn live_view(
         &mut self,
         window: &mut Window,
@@ -92,9 +310,7 @@ impl Tenca {
             .unwrap_or_else(|| "Meeting".to_string());
         let subtitle = format!("{session_title}, saving to Documents/Tenca");
         let meters = self.meters.clone();
-        let muted = cx.theme().muted_foreground;
         let border = cx.theme().border;
-        let sample_surface = cx.theme().popover;
         let status_surface = cx.theme().muted;
 
         let sidebar_width = if self.config.ui.sidebar_collapsed {
@@ -110,90 +326,7 @@ impl Tenca {
         let transcript_height_px = (viewport_height * 0.4).clamp(220.0, 320.0);
         let notes_height_px = (viewport_height * 0.34).clamp(200.0, 280.0);
 
-        let mut transcript_rows = div().v_flex().gap_0();
-        if self.lines.is_empty() {
-            let waiting = match self.config.transcription_mode {
-                TranscriptionMode::Streaming => {
-                    "Listening for speech…"
-                }
-                TranscriptionMode::Batch => {
-                    "Recording. Transcript appears when you stop."
-                }
-            };
-            transcript_rows = transcript_rows.child(
-                div()
-                    .h_flex()
-                    .items_start()
-                    .gap_2()
-                    .w_full()
-                    .child(div().pt(px(6.)).child(listening_dots(cx)))
-                    .child(
-                        Label::new(waiting)
-                            .text_sm()
-                            .text_color(muted)
-                            .flex_1(),
-                    ),
-            );
-        }
-        for (index, line) in self.lines.iter().enumerate() {
-            let row = div().w_full().child(line_row(
-                format!("live-line-{index}"),
-                line.channel,
-                line.speaker,
-                line.at,
-                &line.text,
-                false,
-                cx,
-                None,
-                None,
-            ));
-            transcript_rows = transcript_rows.child(row.with_animation(
-                format!("live-line-enter-{index}"),
-                Animation::new(Duration::from_millis(240)).with_easing(ease_out_cubic),
-                |row, delta| row.opacity(delta),
-            ));
-        }
-
-        let collapsing_note = self
-            .note_collapse
-            .as_ref()
-            .filter(|collapse| collapse.live)
-            .map(|collapse| collapse.index);
-        let mut note_rows = div().v_flex().gap_1();
-        if self.notes.is_empty() {
-            note_rows = note_rows.child(
-                Label::new("No notes yet")
-                    .text_sm()
-                    .text_color(muted),
-            );
-        }
-        for (index, note) in self.notes.iter().enumerate() {
-            if self.editing_note == Some(index) && self.editing_note_live {
-                if let Some(input) = self.note_edit.as_ref() {
-                    note_rows = note_rows.child(live_note_edit_row(index, note.at, input, cx));
-                    continue;
-                }
-            }
-            let row = div().w_full().child(live_note_row(
-                format!("live-note-{index}"),
-                index,
-                note,
-                cx,
-            ));
-            if collapsing_note == Some(index) {
-                note_rows = note_rows.child(row.with_animation(
-                    format!("live-note-collapse-{index}"),
-                    Animation::new(Duration::from_millis(160)).with_easing(ease_out_cubic),
-                    |row, delta| row.opacity(1.0 - delta),
-                ));
-            } else {
-                note_rows = note_rows.child(row.with_animation(
-                    format!("live-note-enter-{index}"),
-                    Animation::new(Duration::from_millis(240)).with_easing(ease_out_cubic),
-                    |row, delta| row.opacity(delta),
-                ));
-            }
-        }
+        let reduce_motion = cx.reduce_motion();
 
         let stop_shortcut = if platform::MACOS { "⌘." } else { "Ctrl ." };
         let stop_tip = if self.config.transcription_mode == TranscriptionMode::Batch {
@@ -235,7 +368,7 @@ impl Tenca {
                     .items_center()
                     .gap_3()
                     .flex_shrink_0()
-                    .child(rec_dot(cx))
+                    .child(rec_dot(elapsed, cx))
                     .child(
                         div()
                             .id("live-recording-time")
@@ -304,112 +437,35 @@ impl Tenca {
                 })
         });
 
-        let at_bottom = self.live_scroll.max_offset().y + self.live_scroll.offset().y <= px(24.);
-        let line_count = self.lines.len();
-        let lines_changed = self.count_changed("live-lines", line_count);
-        let notes_changed = self.count_changed("live-notes", self.notes.len());
-        let line_detail = format!(
-            "{line_count} {}",
-            if line_count == 1 { "line" } else { "lines" }
-        );
-        let batch_badge = (self.config.transcription_mode == TranscriptionMode::Batch).then(|| {
-            div()
-                .rounded_full()
-                .border_1()
-                .border_color(border)
-                .bg(cx.theme().muted)
-                .px_2()
-                .py(px(1.))
-                .child(
-                    Label::new("Transcript after stop")
-                        .text_xs()
-                        .text_color(muted),
-                )
-        });
-        let transcript_header = div()
-            .h_flex()
-            .items_center()
-            .gap_3()
-            .w_full()
-            .child(section_heading("Transcript", line_detail, lines_changed, cx))
-            .children(batch_badge)
-            .child(div().flex_1())
-            .children((!at_bottom && !self.lines.is_empty()).then(|| {
-                Button::new("jump-latest")
-                    .accessibility_id("jump-to-latest")
-                    .ghost()
-                    .compact()
-                    .label("Jump to latest")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.live_scroll.scroll_to_bottom();
-                        cx.notify();
-                    }))
-            }));
-
-        let transcript_card = div()
-            .v_flex()
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .rounded_lg()
-            .border_1()
-            .border_color(border)
-            .bg(sample_surface)
-            .overflow_hidden()
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .child(
-                        div()
-                            .id("live-transcript")
-                            .size_full()
-                            .overflow_y_scroll()
-                            .track_scroll(&self.live_scroll)
-                            .px_4()
-                            .py_3()
-                            .child(transcript_rows),
-                    )
-                    .vertical_scrollbar(&self.live_scroll),
-            );
-
-        let mut notes_card = div()
-            .v_flex()
-            .min_h_0()
-            .w_full()
-            .rounded_lg()
-            .border_1()
-            .border_color(border)
-            .bg(sample_surface)
-            .overflow_hidden()
-            .child(
-                div()
-                    .id("live-notes")
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .overflow_y_scrollbar()
-                    .px_4()
-                    .py_3()
-                    .child(note_rows),
-            );
-        if stack_notes {
-            notes_card = notes_card
-                .h(px(notes_height_px))
-                .flex_shrink_0();
+        let transcript_width = if stack_notes {
+            content_width
         } else {
-            notes_card = notes_card.flex_1();
+            (content_width - px(304.)).max(px(0.))
+        };
+        let row_width = (transcript_width - px(34.)).max(px(0.));
+        let width_changed = self.transcript.read(cx).row_width() != row_width;
+        let animate_dots = self.transcript.read(cx).is_empty() && !reduce_motion;
+        let transcript_motion = self.transcript.read(cx).needs_motion_frame();
+        if width_changed || animate_dots || transcript_motion {
+            self.transcript.update(cx, |transcript, cx| {
+                if width_changed {
+                    transcript.set_row_width(row_width);
+                }
+                if animate_dots {
+                    transcript.set_motion_elapsed(elapsed);
+                }
+                cx.notify();
+            });
         }
-
         let mut transcript_pane = div()
             .v_flex()
-            .gap_3()
             .min_w_0()
             .min_h_0()
-            .child(transcript_header)
-            .child(transcript_card);
+            .child(
+                self.transcript
+                    .clone()
+                    .cached(gpui::StyleRefinement::default().size_full()),
+            );
         if stack_notes {
             transcript_pane = transcript_pane
                 .w_full()
@@ -419,44 +475,35 @@ impl Tenca {
             transcript_pane = transcript_pane.flex_1().h_full();
         }
 
-        let add_note = Button::new("add-note")
-            .accessibility_id("add-live-note")
-            .outline()
-            .compact()
-            .label("Add note")
-            .tooltip("Enter saves, Shift+Enter adds a line")
-            .on_click(cx.listener(|this, _, window, cx| this.add_note(window, cx)));
-        let mut notes_pane = div()
-            .v_flex()
-            .gap_3()
-            .min_h_0()
-            .child(
-                div()
-                    .h_flex()
-                    .items_center()
-                    .gap_2()
-                    .w_full()
-                    .child(section_heading(
-                        "Notes",
-                        self.notes.len().to_string(),
-                        notes_changed,
-                        cx,
-                    ))
-                    .child(div().flex_1())
-                    .child(add_note),
-            )
-            .child(
-                Textarea::new(&self.note_input)
-                    .accessibility_id("live-note-input")
-                    .aria_label("Add a note")
-                    .w_full(),
-            )
-            .child(notes_card);
-        if stack_notes {
-            notes_pane = notes_pane.w_full().flex_shrink_0();
+        let notes_signature = self.live_notes_signature(stack_notes, notes_height_px);
+        let notes_animating = !reduce_motion
+            && (self.note_enter.is_some_and(|(_, at)| at.elapsed() < NOTE_ENTER_FADE)
+                || (self.note_collapse_at.is_some_and(|at| at.elapsed() < NOTE_COLLAPSE_FADE)
+                    && self.note_collapse.as_ref().is_some_and(|collapse| collapse.live))
+                || self.count_pulse_active("live-notes"));
+        self.notes_view.update(cx, |view, cx| {
+            if view.sync(
+                notes_signature,
+                stack_notes,
+                notes_height_px,
+                notes_animating,
+            ) {
+                cx.notify();
+            }
+        });
+        let notes_pane = if stack_notes {
+            self.notes_view.clone().into_any_element()
         } else {
-            notes_pane = notes_pane.w(px(280.)).h_full().flex_shrink_0();
-        }
+            self.notes_view
+                .clone()
+                .cached(
+                    gpui::StyleRefinement::default()
+                        .w(px(280.))
+                        .h_full()
+                        .flex_shrink_0(),
+                )
+                .into_any_element()
+        };
 
         let panes = if stack_notes {
             div()

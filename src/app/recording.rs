@@ -232,16 +232,19 @@ impl Tenca {
         self.follow_playback = true;
         self.renaming = false;
         self.session = Some(session);
-        self.lines.clear();
+        self.live_scroll = ScrollHandle::new();
+        let mode = self.config.transcription_mode;
+        self.transcript.update(cx, |transcript, cx| {
+            transcript.reset(mode, cx);
+        });
         self.notes.clear();
-        self.pulse_seen.remove("live-lines");
+        self.note_enter = None;
         self.pulse_seen.remove("live-notes");
         self.clear_note_edit();
         self.transcript_scroll = ScrollHandle::new();
         self.summary_error = None;
         self.speaker = SpeakerFilter::All;
         self.confirm_delete = false;
-        self.live_scroll = ScrollHandle::new();
         self.live_page_scroll = ScrollHandle::new();
         self.checking = false;
         self.viewing = None;
@@ -345,7 +348,9 @@ impl Tenca {
         self.note_focus_pending = false;
         self.live = false;
         self.sync_tray();
-        self.lines.clear();
+        self.transcript.update(cx, |transcript, cx| {
+            transcript.clear(cx);
+        });
         self.summary_error = None;
         self.speaker = SpeakerFilter::All;
         self.confirm_delete = false;
@@ -459,9 +464,12 @@ pub(crate) fn pump(lines: Receiver<Line>, handle: Handle, cx: &mut Context<Tenca
                                     this.notice = Some(Notice::error(err.to_string(), None));
                                 }
                             }
-                            this.lines.push(line);
-                            if this.live_scroll.max_offset().y + this.live_scroll.offset().y
-                                <= px(24.)
+                            this.transcript
+                                .update(cx, |transcript, cx| transcript.push(line, cx));
+                            if this.finishing.is_some()
+                                && this.live_scroll.max_offset().y
+                                    + this.live_scroll.offset().y
+                                    <= px(24.)
                             {
                                 this.live_scroll.scroll_to_bottom();
                             }

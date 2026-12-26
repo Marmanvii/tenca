@@ -6,6 +6,7 @@ pub(crate) mod engine_ctl;
 pub(crate) mod export_actions;
 pub(crate) mod init;
 pub(crate) mod library;
+pub(crate) mod live_transcript;
 pub(crate) mod meters;
 pub(crate) mod notes;
 pub(crate) mod onboarding;
@@ -20,11 +21,16 @@ pub(crate) mod util;
 pub(crate) mod views;
 pub(crate) mod window;
 
+use crate::app::live_transcript::LiveTranscript;
 use crate::app::meters::AudioMeters;
+use crate::app::views::live::LiveNotesCache;
+use crate::app::views::sidebar::SidebarCache;
 use crate::app::prelude::*;
 use crate::app::util::DownloadRate;
 
-#[derive(Clone, PartialEq)]
+pub(crate) const COUNT_PULSE_DURATION: Duration = Duration::from_millis(320);
+
+#[derive(Clone, PartialEq, Hash)]
 pub(crate) enum Route {
     Welcome,
     Meetings,
@@ -232,7 +238,9 @@ pub(crate) struct Tenca {
     notice: Option<Notice>,
     meters: Option<Entity<AudioMeters>>,
     mic_silent: bool,
-    lines: Vec<Line>,
+    transcript: Entity<LiveTranscript>,
+    notes_view: Entity<LiveNotesCache>,
+    sidebar_view: Entity<SidebarCache>,
     handle: Option<Handle>,
     finishing: Option<Finishing>,
     session: Option<Session>,
@@ -278,7 +286,9 @@ pub(crate) struct Tenca {
     copied: Option<CopiedFlash>,
     copied_seq: u64,
     note_collapse: Option<NoteCollapse>,
-    pulse_seen: HashMap<&'static str, usize>,
+    note_collapse_at: Option<Instant>,
+    note_enter: Option<(usize, Instant)>,
+    pulse_seen: HashMap<&'static str, (usize, Option<Instant>)>,
     follow_playback: bool,
     audio_bar_bounds: Rc<Cell<Bounds<Pixels>>>,
     download_rates: HashMap<String, DownloadRate>,
@@ -307,6 +317,33 @@ impl Tenca {
         }
     }
 
+    pub(crate) fn sidebar_signature(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        self.config.ui.sidebar_collapsed.hash(&mut hash);
+        self.search_query.hash(&mut hash);
+        self.sessions.len().hash(&mut hash);
+        for entry in &self.sessions {
+            entry.name.hash(&mut hash);
+            entry.title.hash(&mut hash);
+            entry.path.hash(&mut hash);
+        }
+        self.search_results.len().hash(&mut hash);
+        for entry in &self.search_results {
+            entry.name.hash(&mut hash);
+            entry.title.hash(&mut hash);
+            entry.path.hash(&mut hash);
+        }
+        self.route.hash(&mut hash);
+        self.checking.hash(&mut hash);
+        self.live.hash(&mut hash);
+        self.handle.is_some().hash(&mut hash);
+        self.finishing.is_some().hash(&mut hash);
+        self.summary_target.hash(&mut hash);
+        hash.finish()
+    }
+
     pub(crate) fn copied_active(&self, target: Copied, path: &Path) -> bool {
         self.copied
             .as_ref()
@@ -314,9 +351,50 @@ impl Tenca {
     }
 
     pub(crate) fn count_changed(&mut self, key: &'static str, count: usize) -> bool {
-        match self.pulse_seen.insert(key, count) {
-            Some(previous) => previous != count,
-            None => false,
+        let now = Instant::now();
+        match self.pulse_seen.get(key).copied() {
+            Some((previous, _)) if previous != count => {
+                self.pulse_seen.insert(key, (count, Some(now)));
+                true
+            }
+            Some((_, Some(started))) => {
+                now.duration_since(started) < COUNT_PULSE_DURATION
+            }
+            _ => {
+                self.pulse_seen.insert(key, (count, None));
+                false
+            }
+        }
+    }
+
+    pub(crate) fn count_pulse_active(&self, key: &'static str) -> bool {
+        self.pulse_seen.get(key).is_some_and(|(_, started)| {
+            started.is_some_and(|at| at.elapsed() < COUNT_PULSE_DURATION)
+        })
+    }
+
+    pub(crate) fn count_glow(&mut self, key: &'static str, count: usize) -> f32 {
+        let now = Instant::now();
+        match self.pulse_seen.get(key).copied() {
+            Some((previous, _)) if previous != count => {
+                self.pulse_seen.insert(key, (count, Some(now)));
+                1.0
+            }
+            Some((_, Some(started))) => {
+                let elapsed = now.duration_since(started);
+                if elapsed < COUNT_PULSE_DURATION {
+                    1.0 - crate::app::views::widgets::ease_out_cubic(
+                        elapsed.as_secs_f32() / COUNT_PULSE_DURATION.as_secs_f32(),
+                    )
+                } else {
+                    0.0
+                }
+            }
+            Some((_, None)) => 0.0,
+            None => {
+                self.pulse_seen.insert(key, (count, None));
+                0.0
+            }
         }
     }
 }
