@@ -293,6 +293,8 @@ impl Tenca {
 
     pub(crate) fn close_control_window(&mut self, cx: &mut Context<Self>) {
         if let Some(handle) = self.control_window.take() {
+            let window_id = handle.window_id().as_u64();
+            self.live_ticker_windows.retain(|id| *id != window_id);
             cx.defer(move |cx| {
                 let _ = handle.update(cx, |_, window, _| window.remove_window());
             });
