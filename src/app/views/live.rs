@@ -74,7 +74,6 @@ pub(crate) struct LiveNotesCache {
     signature: Option<u64>,
     stack_notes: bool,
     notes_height_px: f32,
-    animating: bool,
 }
 
 impl LiveNotesCache {
@@ -84,7 +83,6 @@ impl LiveNotesCache {
             signature: None,
             stack_notes: false,
             notes_height_px: 0.0,
-            animating: false,
         }
     }
 
@@ -93,13 +91,11 @@ impl LiveNotesCache {
         signature: u64,
         stack_notes: bool,
         notes_height_px: f32,
-        animating: bool,
     ) -> bool {
-        let notify = self.signature != Some(signature) || animating || self.animating;
+        let notify = self.signature != Some(signature);
         self.signature = Some(signature);
         self.stack_notes = stack_notes;
         self.notes_height_px = notes_height_px;
-        self.animating = animating;
         notify
     }
 }
@@ -117,6 +113,19 @@ impl Render for LiveNotesCache {
 }
 
 impl Tenca {
+    pub(crate) fn notes_motion_active(&self, reduce_motion: bool) -> bool {
+        !reduce_motion
+            && (self.note_enter.is_some_and(|(_, at)| at.elapsed() < NOTE_ENTER_FADE)
+                || (self
+                    .note_collapse_at
+                    .is_some_and(|at| at.elapsed() < NOTE_COLLAPSE_FADE)
+                    && self
+                        .note_collapse
+                        .as_ref()
+                        .is_some_and(|collapse| collapse.live))
+                || self.count_pulse_active("live-notes"))
+    }
+
     pub(crate) fn live_notes_signature(
         &self,
         stack_notes: bool,
@@ -294,6 +303,7 @@ impl Tenca {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        self.ensure_live_ticker(window, cx);
         if self.note_focus_pending {
             self.note_focus_pending = false;
             let focus = self.note_input.read(cx).focus_handle(cx);
@@ -325,8 +335,6 @@ impl Tenca {
         let viewport_height = window.viewport_size().height.as_f32();
         let transcript_height_px = (viewport_height * 0.4).clamp(220.0, 320.0);
         let notes_height_px = (viewport_height * 0.34).clamp(200.0, 280.0);
-
-        let reduce_motion = cx.reduce_motion();
 
         let stop_shortcut = if platform::MACOS { "⌘." } else { "Ctrl ." };
         let stop_tip = if self.config.transcription_mode == TranscriptionMode::Batch {
@@ -443,17 +451,9 @@ impl Tenca {
             (content_width - px(304.)).max(px(0.))
         };
         let row_width = (transcript_width - px(34.)).max(px(0.));
-        let width_changed = self.transcript.read(cx).row_width() != row_width;
-        let animate_dots = self.transcript.read(cx).is_empty() && !reduce_motion;
-        let transcript_motion = self.transcript.read(cx).needs_motion_frame();
-        if width_changed || animate_dots || transcript_motion {
+        if self.transcript.read(cx).row_width() != row_width {
             self.transcript.update(cx, |transcript, cx| {
-                if width_changed {
-                    transcript.set_row_width(row_width);
-                }
-                if animate_dots {
-                    transcript.set_motion_elapsed(elapsed);
-                }
+                transcript.set_row_width(row_width);
                 cx.notify();
             });
         }
@@ -476,18 +476,8 @@ impl Tenca {
         }
 
         let notes_signature = self.live_notes_signature(stack_notes, notes_height_px);
-        let notes_animating = !reduce_motion
-            && (self.note_enter.is_some_and(|(_, at)| at.elapsed() < NOTE_ENTER_FADE)
-                || (self.note_collapse_at.is_some_and(|at| at.elapsed() < NOTE_COLLAPSE_FADE)
-                    && self.note_collapse.as_ref().is_some_and(|collapse| collapse.live))
-                || self.count_pulse_active("live-notes"));
         self.notes_view.update(cx, |view, cx| {
-            if view.sync(
-                notes_signature,
-                stack_notes,
-                notes_height_px,
-                notes_animating,
-            ) {
+            if view.sync(notes_signature, stack_notes, notes_height_px) {
                 cx.notify();
             }
         });

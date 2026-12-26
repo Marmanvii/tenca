@@ -220,8 +220,10 @@ impl Tenca {
             }
         };
         let pump_handle = handle.clone();
-        self.meters = Some(cx.new(|cx| AudioMeters::new(handle.clone(), cx)));
+        self.meters = Some(cx.new(|_| AudioMeters::new(handle.clone())));
         self.mic_silent = false;
+        self.live_tick_last = None;
+        self.live_notes_motion = false;
         self.handle = Some(handle);
         self.finishing = None;
         self.notice = None;
@@ -388,6 +390,38 @@ impl Tenca {
         self.finish_meeting(finishing.path, cx);
     }
 
+    pub(crate) fn ensure_live_ticker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let window_id = window.window_handle().window_id().as_u64();
+        if self.live_ticker_windows.contains(&window_id) {
+            return;
+        }
+        self.live_ticker_windows.push(window_id);
+        schedule_live_frame(cx.weak_entity(), window_id, window);
+    }
+
+    fn live_tick(&mut self, now: Instant, cx: &mut Context<Self>) {
+        if let Some(meters) = self.meters.clone() {
+            meters.update(cx, |meters, cx| {
+                meters.tick(now);
+                cx.notify();
+            });
+        }
+        if !(self.live && self.handle.is_some() && self.finishing.is_none()) {
+            return;
+        }
+        let reduce_motion = cx.reduce_motion();
+        self.transcript.update(cx, |transcript, cx| {
+            if transcript.wants_frames(now, reduce_motion) {
+                cx.notify();
+            }
+        });
+        let notes_motion = self.notes_motion_active(reduce_motion);
+        if notes_motion || self.live_notes_motion {
+            self.notes_view.update(cx, |_, cx| cx.notify());
+        }
+        self.live_notes_motion = notes_motion;
+    }
+
     pub(crate) fn clock(&mut self, cx: &mut Context<Self>) {
         cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let mut cx = cx.clone();
@@ -443,6 +477,38 @@ impl Tenca {
         })
         .detach();
     }
+}
+
+fn schedule_live_frame(weak: WeakEntity<Tenca>, window_id: u64, window: &mut Window) {
+    window.on_next_frame(move |window, cx| {
+        let (period, tolerance) =
+            crate::app::meters::meter_update_period(window.refresh_interval(cx));
+        let now = Instant::now();
+        let next = weak.clone();
+        let alive = weak
+            .update(cx, |this, cx| {
+                let is_main = this.main_window.window_id().as_u64() == window_id;
+                let keep = this.handle.is_some()
+                    && this.meters.is_some()
+                    && (!is_main || this.live);
+                if !keep {
+                    this.live_ticker_windows.retain(|id| *id != window_id);
+                    return false;
+                }
+                let due = this
+                    .live_tick_last
+                    .map_or(true, |last| now.duration_since(last) + tolerance >= period);
+                if due {
+                    this.live_tick_last = Some(now);
+                    this.live_tick(now, cx);
+                }
+                true
+            })
+            .unwrap_or(false);
+        if alive {
+            schedule_live_frame(next, window_id, window);
+        }
+    });
 }
 
 pub(crate) fn pump(lines: Receiver<Line>, handle: Handle, cx: &mut Context<Tenca>) {
