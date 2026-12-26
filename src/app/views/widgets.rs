@@ -11,7 +11,7 @@ pub(crate) fn concentric(inner: f32, padding: f32) -> Pixels {
     px(inner + padding)
 }
 
-pub(crate) fn count_label(text: impl Into<SharedString>, cx: &mut Context<Tenca>) -> Div {
+pub(crate) fn count_label(text: impl Into<SharedString>, cx: &mut App) -> Div {
     let muted = cx.theme().muted_foreground;
     let mono = cx.theme().mono_font_family.clone();
     div()
@@ -29,7 +29,7 @@ pub(crate) fn count_label(text: impl Into<SharedString>, cx: &mut Context<Tenca>
 pub(crate) fn count_pulse(
     id: impl Into<ElementId>,
     text: impl Into<SharedString>,
-    cx: &mut Context<Tenca>,
+    cx: &mut App,
 ) -> impl IntoElement {
     let primary = cx.theme().primary;
     count_label(text, cx).with_animation(

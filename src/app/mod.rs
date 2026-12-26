@@ -6,6 +6,7 @@ pub(crate) mod engine_ctl;
 pub(crate) mod export_actions;
 pub(crate) mod init;
 pub(crate) mod library;
+pub(crate) mod live_transcript;
 pub(crate) mod meters;
 pub(crate) mod notes;
 pub(crate) mod onboarding;
@@ -20,6 +21,7 @@ pub(crate) mod util;
 pub(crate) mod views;
 pub(crate) mod window;
 
+use crate::app::live_transcript::LiveTranscript;
 use crate::app::meters::AudioMeters;
 use crate::app::prelude::*;
 use crate::app::util::DownloadRate;
@@ -232,7 +234,7 @@ pub(crate) struct Tenca {
     notice: Option<Notice>,
     meters: Option<Entity<AudioMeters>>,
     mic_silent: bool,
-    lines: Vec<Line>,
+    transcript: Entity<LiveTranscript>,
     handle: Option<Handle>,
     finishing: Option<Finishing>,
     session: Option<Session>,

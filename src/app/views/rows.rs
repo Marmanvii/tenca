@@ -151,7 +151,7 @@ pub(crate) fn line_row(
     at: f64,
     text: &str,
     active: bool,
-    cx: &mut Context<Tenca>,
+    cx: &mut App,
     focus: Option<FocusHandle>,
     on_click: Option<Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>>,
 ) -> impl IntoElement {

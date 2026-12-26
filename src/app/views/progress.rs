@@ -116,8 +116,9 @@ impl Tenca {
             .label("Cancel")
             .on_click(cx.listener(|this, _, _, cx| this.cancel_finishing(cx)));
         let batch = self.config.transcription_mode == TranscriptionMode::Batch;
+        let lines = self.transcript.read(cx).lines().to_vec();
         let mut transcript_rows = div().v_flex().gap_0();
-        if self.lines.is_empty() {
+        if lines.is_empty() {
             transcript_rows = transcript_rows.child(
                 Label::new(if batch {
                     "Transcribing both channels. The transcript appears when the full recording is ready."
@@ -128,7 +129,7 @@ impl Tenca {
                 .text_color(cx.theme().muted_foreground),
             );
         }
-        for (index, line) in self.lines.iter().enumerate() {
+        for (index, line) in lines.iter().enumerate() {
             transcript_rows = transcript_rows.child(line_row(
                 format!("finishing-line-{index}"),
                 line.channel,

@@ -69,6 +69,7 @@ impl Tenca {
                 .submit_on_enter(true)
                 .autocorrect(true)
         });
+        let transcript = cx.new(|_| LiveTranscript::new());
         let summary_endpoint = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(config.summary.base_url.clone())
@@ -198,7 +199,7 @@ impl Tenca {
             notice: None,
             meters: None,
             mic_silent: false,
-            lines: Vec::new(),
+            transcript,
             handle: None,
             finishing: None,
             session: None,
