@@ -181,6 +181,26 @@ pub(crate) struct UndoSummary {
     model: Option<String>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Copied {
+    Markdown,
+    Transcript,
+    Summary,
+}
+
+#[derive(Clone)]
+pub(crate) struct CopiedFlash {
+    target: Copied,
+    path: PathBuf,
+}
+
+#[derive(Clone)]
+pub(crate) struct NoteCollapse {
+    path: PathBuf,
+    index: usize,
+    live: bool,
+}
+
 pub(crate) struct PresetDraft {
     index: Option<usize>,
     name: Entity<InputState>,
@@ -255,6 +275,10 @@ pub(crate) struct Tenca {
     confirm_audio_delete: bool,
     undo_note: Option<UndoNote>,
     undo_summary: Option<UndoSummary>,
+    copied: Option<CopiedFlash>,
+    copied_seq: u64,
+    note_collapse: Option<NoteCollapse>,
+    pulse_seen: HashMap<&'static str, usize>,
     follow_playback: bool,
     audio_bar_bounds: Rc<Cell<Bounds<Pixels>>>,
     download_rates: HashMap<String, DownloadRate>,
@@ -272,5 +296,27 @@ pub(crate) struct Tenca {
 impl Drop for Tenca {
     fn drop(&mut self) {
         self.engine.shutdown();
+    }
+}
+
+impl Tenca {
+    pub(crate) fn current_meeting_path(&self) -> Option<&Path> {
+        match &self.route {
+            Route::Meeting(path) => Some(path.as_path()),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn copied_active(&self, target: Copied, path: &Path) -> bool {
+        self.copied
+            .as_ref()
+            .is_some_and(|flash| flash.target == target && flash.path == path)
+    }
+
+    pub(crate) fn count_changed(&mut self, key: &'static str, count: usize) -> bool {
+        match self.pulse_seen.insert(key, count) {
+            Some(previous) => previous != count,
+            None => false,
+        }
     }
 }

@@ -2,6 +2,7 @@ use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::util::*;
 use crate::app::views::*;
+use gpui::Animation;
 
 impl Tenca {
     pub(crate) fn meeting_transcript_rows(
@@ -83,6 +84,11 @@ impl Tenca {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let mut rows: Vec<AnyElement> = Vec::new();
+        let collapsing = self
+            .note_collapse
+            .as_ref()
+            .filter(|collapse| !collapse.live && collapse.path.as_path() == path)
+            .map(|collapse| collapse.index);
         if notes.is_empty() {
             rows.push(
                 Label::new("No notes yet")
@@ -141,16 +147,26 @@ impl Tenca {
                         .into_any_element(),
                 );
             } else {
-                rows.push(
-                    saved_note_row(
-                        format!("saved-note-{index}"),
-                        index,
-                        note,
-                        path,
-                        cx,
-                    )
-                    .into_any_element(),
-                );
+                let row = div().w_full().child(saved_note_row(
+                    format!("saved-note-{index}"),
+                    index,
+                    note,
+                    path,
+                    cx,
+                ));
+                if collapsing == Some(index) {
+                    rows.push(
+                        row.with_animation(
+                            format!("saved-note-collapse-{index}"),
+                            Animation::new(Duration::from_millis(160))
+                                .with_easing(ease_out_cubic),
+                            |row, delta| row.opacity(1.0 - delta),
+                        )
+                        .into_any_element(),
+                    );
+                } else {
+                    rows.push(row.into_any_element());
+                }
             }
         }
         rows
@@ -202,6 +218,7 @@ impl Tenca {
                     bar = bar.child(div().flex_1());
                 }
                 let summary_path = path.to_path_buf();
+                let copied_summary = self.copied_active(Copied::Summary, path);
                 bar = bar
                     .child(self.summary_preset_button(cx))
                     .child(
@@ -210,8 +227,17 @@ impl Tenca {
                             .ghost()
                             .compact()
                             .flex_shrink_0()
-                            .icon(IconName::Copy)
+                            .icon(if copied_summary {
+                                IconName::Check
+                            } else {
+                                IconName::Copy
+                            })
                             .label("Copy summary")
+                            .accessibility_label(if copied_summary {
+                                "Copied summary"
+                            } else {
+                                "Copy summary"
+                            })
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.copy_export(ExportKind::Summary, cx)
                             })),

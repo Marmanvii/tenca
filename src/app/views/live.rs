@@ -50,17 +50,24 @@ fn listening_dots(cx: &mut Context<Tenca>) -> Div {
     row
 }
 
-fn section_heading(title: &'static str, detail: String, cx: &mut Context<Tenca>) -> Div {
+fn section_heading(
+    title: &'static str,
+    detail: String,
+    animate: bool,
+    cx: &mut Context<Tenca>,
+) -> Div {
+    let text = format!("({detail})");
+    let badge: AnyElement = if animate {
+        count_pulse(format!("live-count-{title}-{detail}"), text, cx).into_any_element()
+    } else {
+        count_label(text, cx).into_any_element()
+    };
     div()
         .h_flex()
         .items_center()
         .gap_2()
         .child(section_label(title))
-        .child(
-            Label::new(format!("({detail})"))
-                .text_xs()
-                .text_color(cx.theme().muted_foreground),
-        )
+        .child(badge)
 }
 
 impl Tenca {
@@ -129,7 +136,7 @@ impl Tenca {
             );
         }
         for (index, line) in self.lines.iter().enumerate() {
-            transcript_rows = transcript_rows.child(line_row(
+            let row = div().w_full().child(line_row(
                 format!("live-line-{index}"),
                 line.channel,
                 line.speaker,
@@ -140,8 +147,18 @@ impl Tenca {
                 None,
                 None,
             ));
+            transcript_rows = transcript_rows.child(row.with_animation(
+                format!("live-line-enter-{index}"),
+                Animation::new(Duration::from_millis(240)).with_easing(ease_out_cubic),
+                |row, delta| row.opacity(delta),
+            ));
         }
 
+        let collapsing_note = self
+            .note_collapse
+            .as_ref()
+            .filter(|collapse| collapse.live)
+            .map(|collapse| collapse.index);
         let mut note_rows = div().v_flex().gap_1();
         if self.notes.is_empty() {
             note_rows = note_rows.child(
@@ -157,12 +174,25 @@ impl Tenca {
                     continue;
                 }
             }
-            note_rows = note_rows.child(live_note_row(
+            let row = div().w_full().child(live_note_row(
                 format!("live-note-{index}"),
                 index,
                 note,
                 cx,
             ));
+            if collapsing_note == Some(index) {
+                note_rows = note_rows.child(row.with_animation(
+                    format!("live-note-collapse-{index}"),
+                    Animation::new(Duration::from_millis(160)).with_easing(ease_out_cubic),
+                    |row, delta| row.opacity(1.0 - delta),
+                ));
+            } else {
+                note_rows = note_rows.child(row.with_animation(
+                    format!("live-note-enter-{index}"),
+                    Animation::new(Duration::from_millis(240)).with_easing(ease_out_cubic),
+                    |row, delta| row.opacity(delta),
+                ));
+            }
         }
 
         let stop_shortcut = if platform::MACOS { "⌘." } else { "Ctrl ." };
@@ -237,7 +267,7 @@ impl Tenca {
                 .gap_3()
                 .w_full()
                 .flex_shrink_0()
-                .rounded_md()
+                .rounded(concentric(6., 12.))
                 .border_1()
                 .border_color(cx.theme().danger.opacity(0.28))
                 .bg(cx.theme().danger.opacity(0.06))
@@ -276,6 +306,8 @@ impl Tenca {
 
         let at_bottom = self.live_scroll.max_offset().y + self.live_scroll.offset().y <= px(24.);
         let line_count = self.lines.len();
+        let lines_changed = self.count_changed("live-lines", line_count);
+        let notes_changed = self.count_changed("live-notes", self.notes.len());
         let line_detail = format!(
             "{line_count} {}",
             if line_count == 1 { "line" } else { "lines" }
@@ -299,7 +331,7 @@ impl Tenca {
             .items_center()
             .gap_3()
             .w_full()
-            .child(section_heading("Transcript", line_detail, cx))
+            .child(section_heading("Transcript", line_detail, lines_changed, cx))
             .children(batch_badge)
             .child(div().flex_1())
             .children((!at_bottom && !self.lines.is_empty()).then(|| {
@@ -404,7 +436,12 @@ impl Tenca {
                     .items_center()
                     .gap_2()
                     .w_full()
-                    .child(section_heading("Notes", self.notes.len().to_string(), cx))
+                    .child(section_heading(
+                        "Notes",
+                        self.notes.len().to_string(),
+                        notes_changed,
+                        cx,
+                    ))
                     .child(div().flex_1())
                     .child(add_note),
             )

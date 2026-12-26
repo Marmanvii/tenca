@@ -46,7 +46,7 @@ pub(crate) fn meeting_context_menu(
                 .icon(IconName::Copy)
                 .on_click(move |_, _, _| {
                     if let Ok(text) = std::fs::read_to_string(&copy_path) {
-                        platform::copy(&text);
+                        let _ = platform::copy(&text);
                     }
                 }),
         )
@@ -83,7 +83,7 @@ pub(crate) fn sidebar_library_row(
         .w_full()
         .h(px(52.))
         .px_2()
-        .rounded_lg()
+        .rounded(concentric(6., 8.))
         .selected(active)
         .accessibility_label(title.clone())
         .on_click(on_click);
@@ -268,7 +268,7 @@ pub(crate) fn live_note_row(
                         .tooltip("Delete note")
                         .accessibility_label("Delete note")
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.delete_live_note(index, cx)
+                            this.request_delete_live_note(index, cx)
                         })),
                 ),
         )
@@ -405,7 +405,7 @@ pub(crate) fn saved_note_row(
                 .icon(IconName::Trash)
                 .label("Delete")
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.delete_note(&delete_path, index, cx)
+                    this.request_delete_note(&delete_path, index, cx)
                 })),
         )
 }

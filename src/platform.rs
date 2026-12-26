@@ -359,7 +359,7 @@ mod desktop_tests {
     }
 }
 
-pub fn copy(text: &str) {
+pub fn copy(text: &str) -> bool {
     #[cfg(target_os = "macos")]
     let candidates: &[(&str, &[&str])] = &[("pbcopy", &[])];
     #[cfg(target_os = "windows")]
@@ -385,12 +385,16 @@ pub fn copy(text: &str) {
         let Ok(mut child) = command.spawn() else {
             continue;
         };
-        if let Some(mut stdin) = child.stdin.take() {
-            let _ = stdin.write_all(text.as_bytes());
-        }
+        let wrote = match child.stdin.take() {
+            Some(mut stdin) => stdin.write_all(text.as_bytes()).is_ok(),
+            None => false,
+        };
         // wl-copy and xclip fork a server; waiting keeps the pipe open until
         // the text is handed over.
-        let _ = child.wait();
-        return;
+        let status = child.wait();
+        if wrote && matches!(status, Ok(status) if status.success()) {
+            return true;
+        }
     }
+    false
 }

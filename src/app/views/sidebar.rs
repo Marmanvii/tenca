@@ -164,12 +164,17 @@ impl Tenca {
         }
         let meetings_active = !self.live && route == Route::Meetings;
         let meeting_count = self.sessions.len();
-        let count_badge = (!collapsed && meeting_count > 0).then(|| {
-            Label::new(meeting_count.to_string())
-                .text_xs()
-                .text_color(muted)
-                .into_any_element()
-        });
+        let meetings_changed = self.count_changed("meetings", meeting_count);
+        let count_badge = if !collapsed && meeting_count > 0 {
+            let text = meeting_count.to_string();
+            Some(if meetings_changed {
+                count_pulse(format!("meetings-count-{meeting_count}"), text, cx).into_any_element()
+            } else {
+                count_label(text, cx).into_any_element()
+            })
+        } else {
+            None
+        };
         let meetings_click = cx.listener(|this, _, _, cx| {
             if this.finishing.is_some() {
                 this.live = true;
