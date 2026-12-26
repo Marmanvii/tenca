@@ -10,23 +10,44 @@ const LISTENING_DOTS: [&str; 3] = [
     "live-listening-dot-2",
 ];
 
-fn rec_dot(cx: &mut Context<Tenca>) -> impl IntoElement {
+fn rec_dot(elapsed: f64, cx: &mut Context<Tenca>) -> impl IntoElement {
+    let opacity = if cx.reduce_motion() {
+        1.0
+    } else {
+        let progress = (elapsed / 1.4).fract() as f32;
+        let wave = 1.0 - (2.0 * progress - 1.0).abs();
+        1.0 - 0.65 * wave
+    };
     div()
         .size(px(10.))
         .rounded_full()
         .flex_shrink_0()
         .bg(cx.theme().danger)
+        .opacity(opacity)
 }
 
 pub(crate) fn listening_dots(cx: &mut App) -> Div {
     let color = cx.theme().primary;
+    let count = LISTENING_DOTS.len() as f32;
     let mut row = div()
         .h_flex()
         .items_center()
         .gap(px(3.))
         .flex_shrink_0();
-    for _ in 0..LISTENING_DOTS.len() {
-        row = row.child(div().size(px(4.)).rounded_full().bg(color));
+    for (index, id) in LISTENING_DOTS.iter().enumerate() {
+        let dot = div().size(px(4.)).rounded_full().bg(color);
+        let shift = index as f32 / count;
+        row = row.child(dot.with_animation(
+            *id,
+            Animation::new(Duration::from_millis(900))
+                .repeat()
+                .with_max_fps(30.0),
+            move |dot, delta| {
+                let phase = (delta + shift) % 1.0;
+                let wave = (phase * std::f32::consts::PI).sin();
+                dot.opacity(0.25 + 0.75 * wave)
+            },
+        ));
     }
     row
 }
@@ -120,13 +141,17 @@ impl Tenca {
             if collapsing_note == Some(index) {
                 note_rows = note_rows.child(row.with_animation(
                     format!("live-note-collapse-{index}"),
-                    Animation::new(Duration::from_millis(160)).with_easing(ease_out_cubic),
+                    Animation::new(Duration::from_millis(160))
+                        .with_easing(ease_out_cubic)
+                        .with_max_fps(60.0),
                     |row, delta| row.opacity(1.0 - delta),
                 ));
             } else {
                 note_rows = note_rows.child(row.with_animation(
                     format!("live-note-enter-{index}"),
-                    Animation::new(Duration::from_millis(240)).with_easing(ease_out_cubic),
+                    Animation::new(Duration::from_millis(240))
+                        .with_easing(ease_out_cubic)
+                        .with_max_fps(60.0),
                     |row, delta| row.opacity(delta),
                 ));
             }
@@ -172,7 +197,7 @@ impl Tenca {
                     .items_center()
                     .gap_3()
                     .flex_shrink_0()
-                    .child(rec_dot(cx))
+                    .child(rec_dot(elapsed, cx))
                     .child(
                         div()
                             .id("live-recording-time")

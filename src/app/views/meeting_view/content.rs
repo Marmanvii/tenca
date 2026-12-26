@@ -159,7 +159,8 @@ impl Tenca {
                         row.with_animation(
                             format!("saved-note-collapse-{index}"),
                             Animation::new(Duration::from_millis(160))
-                                .with_easing(ease_out_cubic),
+                                .with_easing(ease_out_cubic)
+                                .with_max_fps(60.0),
                             |row, delta| row.opacity(1.0 - delta),
                         )
                         .into_any_element(),

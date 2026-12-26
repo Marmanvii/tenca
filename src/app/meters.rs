@@ -41,13 +41,8 @@ fn track_peak(
     }
 }
 
-fn silence_condition(
-    listening_since: Instant,
-    last_loud: Instant,
-    now: Instant,
-) -> bool {
-    now.duration_since(listening_since) >= MIC_SILENCE_AFTER
-        && now.duration_since(last_loud) >= MIC_SILENCE_AFTER
+fn silence_condition(heard_signal: bool, listening_for: Duration) -> bool {
+    !heard_signal && listening_for >= MIC_SILENCE_AFTER
 }
 
 /// Polls both audio channels at roughly 60 fps and owns the smoothed/peak meter state.
@@ -61,7 +56,7 @@ pub(crate) struct AudioMeters {
     mic_peak_at: Instant,
     system_peak_at: Instant,
     listening_since: Instant,
-    last_loud: Instant,
+    heard_signal: bool,
     mic_silent: bool,
     last_tick: Instant,
 }
@@ -96,7 +91,7 @@ impl AudioMeters {
             mic_peak_at: now,
             system_peak_at: now,
             listening_since: now,
-            last_loud: now,
+            heard_signal: false,
             mic_silent: false,
             last_tick: now,
         }
@@ -113,9 +108,12 @@ impl AudioMeters {
         let raw_mic = self.handle.level().clamp(0.0, 1.0);
         let raw_system = self.handle.system_level().clamp(0.0, 1.0);
         if raw_mic >= MIC_SIGNAL_THRESHOLD {
-            self.last_loud = now;
+            self.heard_signal = true;
         }
-        self.mic_silent = silence_condition(self.listening_since, self.last_loud, now);
+        self.mic_silent = silence_condition(
+            self.heard_signal,
+            now.duration_since(self.listening_since),
+        );
 
         self.mic = smooth_level(self.mic, raw_mic, dt);
         self.system = smooth_level(self.system, raw_system, dt);
@@ -178,5 +176,19 @@ impl Render for AudioMeters {
                 self.system_peak,
                 cx,
             ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{silence_condition, MIC_SILENCE_AFTER};
+    use std::time::Duration;
+
+    #[test]
+    fn silence_warning_only_shows_before_any_input() {
+        assert!(!silence_condition(false, Duration::from_secs(5)));
+        assert!(silence_condition(false, MIC_SILENCE_AFTER));
+        assert!(!silence_condition(true, MIC_SILENCE_AFTER));
+        assert!(!silence_condition(true, Duration::from_secs(60)));
     }
 }

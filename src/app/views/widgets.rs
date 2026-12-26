@@ -34,7 +34,9 @@ pub(crate) fn count_pulse(
     let primary = cx.theme().primary;
     count_label(text, cx).with_animation(
         id,
-        Animation::new(Duration::from_millis(520)).with_easing(ease_out_cubic),
+        Animation::new(COUNT_PULSE_DURATION)
+            .with_easing(ease_out_cubic)
+            .with_max_fps(30.0),
         move |el, delta| el.bg(primary.opacity(0.16 * (1.0 - delta))),
     )
 }

@@ -2,15 +2,19 @@
 
 use std::rc::Rc;
 
+use gpui::Animation;
 use gpui_kit::base::{v_virtual_list, VirtualListScrollHandle};
 
 use crate::app::prelude::*;
 use crate::app::views::live::{listening_dots, section_heading};
 use crate::app::views::*;
 
+const LINE_FADE: Duration = Duration::from_millis(240);
+
 pub(crate) struct LiveTranscript {
     mode: TranscriptionMode,
     lines: Vec<Line>,
+    fading_lines: Vec<(usize, std::time::Instant)>,
     row_width: Pixels,
     measured_width: Pixels,
     measured_count: usize,
@@ -24,6 +28,7 @@ impl LiveTranscript {
         Self {
             mode: TranscriptionMode::Streaming,
             lines: Vec::new(),
+            fading_lines: Vec::new(),
             row_width: px(0.),
             measured_width: px(0.),
             measured_count: 0,
@@ -36,6 +41,7 @@ impl LiveTranscript {
     pub(crate) fn reset(&mut self, mode: TranscriptionMode, cx: &mut Context<Self>) {
         self.mode = mode;
         self.lines.clear();
+        self.fading_lines.clear();
         self.measured_count = 0;
         self.sizes = Rc::new(Vec::new());
         self.scroll = VirtualListScrollHandle::new();
@@ -45,6 +51,7 @@ impl LiveTranscript {
 
     pub(crate) fn clear(&mut self, cx: &mut Context<Self>) {
         self.lines.clear();
+        self.fading_lines.clear();
         self.measured_count = 0;
         self.sizes = Rc::new(Vec::new());
         cx.notify();
@@ -57,6 +64,10 @@ impl LiveTranscript {
     pub(crate) fn push(&mut self, line: Line, cx: &mut Context<Self>) {
         self.auto_scroll =
             self.scroll.max_offset().y + self.scroll.offset().y <= px(24.);
+        let now = std::time::Instant::now();
+        self.fading_lines
+            .retain(|(_, started)| now.duration_since(*started) < LINE_FADE);
+        self.fading_lines.push((self.lines.len(), now));
         self.lines.push(line);
         cx.notify();
     }
@@ -118,12 +129,13 @@ impl Render for LiveTranscript {
             "live-transcript-rows",
             self.sizes.clone(),
             |this, range, _, cx| {
-                let mut items = Vec::with_capacity(range.len());
+                let mut items: Vec<AnyElement> = Vec::with_capacity(range.len());
+                let now = std::time::Instant::now();
                 for index in range {
                     let Some(line) = this.lines.get(index) else {
                         continue;
                     };
-                    items.push(div().id(("live-line", index)).w_full().child(line_row(
+                    let row = div().id(("live-line", index)).w_full().child(line_row(
                         format!("live-line-{index}"),
                         line.channel,
                         line.speaker,
@@ -133,7 +145,24 @@ impl Render for LiveTranscript {
                         cx,
                         None,
                         None,
-                    )));
+                    ));
+                    let fading = this.fading_lines.iter().any(|(fading, started)| {
+                        *fading == index && now.duration_since(*started) < LINE_FADE
+                    });
+                    if fading {
+                        items.push(
+                            row.with_animation(
+                                ("live-line-enter", index),
+                                Animation::new(LINE_FADE)
+                                    .with_easing(ease_out_cubic)
+                                    .with_max_fps(60.0),
+                                |row, delta| row.opacity(delta),
+                            )
+                            .into_any_element(),
+                        );
+                    } else {
+                        items.push(row.into_any_element());
+                    }
                 }
                 items
             },
@@ -167,7 +196,7 @@ impl Render for LiveTranscript {
             .items_center()
             .gap_3()
             .w_full()
-            .child(section_heading("Transcript", line_detail, false, cx))
+            .child(section_heading("Transcript", line_detail, line_count > 0, cx))
             .children(batch_badge)
             .child(div().flex_1())
             .children((!at_bottom && !self.lines.is_empty()).then(|| {

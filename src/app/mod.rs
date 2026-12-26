@@ -26,6 +26,8 @@ use crate::app::meters::AudioMeters;
 use crate::app::prelude::*;
 use crate::app::util::DownloadRate;
 
+pub(crate) const COUNT_PULSE_DURATION: Duration = Duration::from_millis(520);
+
 #[derive(Clone, PartialEq)]
 pub(crate) enum Route {
     Welcome,
@@ -280,7 +282,7 @@ pub(crate) struct Tenca {
     copied: Option<CopiedFlash>,
     copied_seq: u64,
     note_collapse: Option<NoteCollapse>,
-    pulse_seen: HashMap<&'static str, usize>,
+    pulse_seen: HashMap<&'static str, (usize, Option<Instant>)>,
     follow_playback: bool,
     audio_bar_bounds: Rc<Cell<Bounds<Pixels>>>,
     download_rates: HashMap<String, DownloadRate>,
@@ -316,9 +318,19 @@ impl Tenca {
     }
 
     pub(crate) fn count_changed(&mut self, key: &'static str, count: usize) -> bool {
-        match self.pulse_seen.insert(key, count) {
-            Some(previous) => previous != count,
-            None => false,
+        let now = Instant::now();
+        match self.pulse_seen.get(key).copied() {
+            Some((previous, _)) if previous != count => {
+                self.pulse_seen.insert(key, (count, Some(now)));
+                true
+            }
+            Some((_, Some(started))) => {
+                now.duration_since(started) < COUNT_PULSE_DURATION
+            }
+            _ => {
+                self.pulse_seen.insert(key, (count, None));
+                false
+            }
         }
     }
 }
