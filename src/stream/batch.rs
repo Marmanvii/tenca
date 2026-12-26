@@ -15,6 +15,7 @@ pub fn start_batch(
         cancel: cancel.clone(),
         level: Arc::new(AtomicU32::new(0)),
         system_level: Arc::new(AtomicU32::new(0)),
+        heard_signal: Arc::new(AtomicBool::new(false)),
         done: Arc::new(AtomicBool::new(true)),
         pending: Arc::new(AtomicUsize::new(0)),
         inflight: Arc::new(AtomicUsize::new(0)),

@@ -491,17 +491,19 @@ impl Tenca {
                 cx.notify();
             }
         });
-        let notes_style = if stack_notes {
-            gpui::StyleRefinement::default()
-                .w_full()
-                .flex_shrink_0()
+        let notes_pane = if stack_notes {
+            self.notes_view.clone().into_any_element()
         } else {
-            gpui::StyleRefinement::default()
-                .w(px(280.))
-                .h_full()
-                .flex_shrink_0()
+            self.notes_view
+                .clone()
+                .cached(
+                    gpui::StyleRefinement::default()
+                        .w(px(280.))
+                        .h_full()
+                        .flex_shrink_0(),
+                )
+                .into_any_element()
         };
-        let notes_pane = self.notes_view.clone().cached(notes_style);
 
         let panes = if stack_notes {
             div()

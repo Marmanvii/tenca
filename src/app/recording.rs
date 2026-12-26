@@ -466,6 +466,13 @@ pub(crate) fn pump(lines: Receiver<Line>, handle: Handle, cx: &mut Context<Tenca
                             }
                             this.transcript
                                 .update(cx, |transcript, cx| transcript.push(line, cx));
+                            if this.finishing.is_some()
+                                && this.live_scroll.max_offset().y
+                                    + this.live_scroll.offset().y
+                                    <= px(24.)
+                            {
+                                this.live_scroll.scroll_to_bottom();
+                            }
                             cx.notify();
                         });
                         handle.line_consumed();

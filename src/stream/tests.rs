@@ -43,6 +43,7 @@ fn handle_tracks_pending_and_inflight_work() {
         cancel: Arc::new(AtomicBool::new(false)),
         level: Arc::new(AtomicU32::new(0)),
         system_level: Arc::new(AtomicU32::new(0)),
+        heard_signal: Arc::new(AtomicBool::new(false)),
         done: Arc::new(AtomicBool::new(false)),
         pending: Arc::new(AtomicUsize::new(0)),
         inflight: Arc::new(AtomicUsize::new(0)),
@@ -68,6 +69,7 @@ fn handle_reports_microphone_and_system_levels() {
         cancel: Arc::new(AtomicBool::new(false)),
         level: Arc::new(AtomicU32::new(0)),
         system_level: Arc::new(AtomicU32::new(0)),
+        heard_signal: Arc::new(AtomicBool::new(false)),
         done: Arc::new(AtomicBool::new(false)),
         pending: Arc::new(AtomicUsize::new(0)),
         inflight: Arc::new(AtomicUsize::new(0)),
@@ -82,6 +84,10 @@ fn handle_reports_microphone_and_system_levels() {
         .store(0.5f32.to_bits(), Ordering::Relaxed);
     assert_eq!(handle.level(), 0.25);
     assert_eq!(handle.system_level(), 0.5);
+    handle
+        .heard_signal
+        .store(true, Ordering::Relaxed);
+    assert!(handle.heard_signal());
 }
 
 #[test]
@@ -142,6 +148,7 @@ fn capture_loop_keeps_recording_across_system_restart() {
         stop: stop.clone(),
         level,
         system_level: system_level.clone(),
+        heard_signal: Arc::new(AtomicBool::new(false)),
         done: done.clone(),
         pending,
         mic_sink: mic_sink.clone(),
@@ -202,6 +209,7 @@ fn capture_loop_reports_system_peak() {
         stop: stop.clone(),
         level,
         system_level: system_level.clone(),
+        heard_signal: Arc::new(AtomicBool::new(false)),
         done: done.clone(),
         pending: Arc::new(AtomicUsize::new(0)),
         mic_sink,
@@ -225,6 +233,53 @@ fn capture_loop_reports_system_peak() {
         thread::sleep(Duration::from_millis(5));
     }
     assert!(observed > 0.4, "system peak={observed}");
+    stop.store(true, Ordering::SeqCst);
+    handle.join().unwrap();
+    assert!(done.load(Ordering::SeqCst));
+    drop(work_rx);
+}
+
+#[test]
+fn capture_loop_latches_microphone_signal() {
+    let mic_sink = Arc::new(Mutex::new(vec![0.1f32; 4800]));
+    let mic_rate = Arc::new(Mutex::new(Some(48_000)));
+    let (events_tx, events_rx) = mpsc::channel();
+    let (work_tx, work_rx) = mpsc::sync_channel::<Segment>(16);
+    let stop = Arc::new(AtomicBool::new(false));
+    let done = Arc::new(AtomicBool::new(false));
+    let level = Arc::new(AtomicU32::new(0));
+    let system_level = Arc::new(AtomicU32::new(0));
+    let heard_signal = Arc::new(AtomicBool::new(false));
+    let sink = crate::system::SampleSink::new();
+    sink.extend(&vec![0.0f32; 4800]);
+    events_tx
+        .send(SystemEvent::Ready {
+            sink,
+            rate: 48_000,
+        })
+        .unwrap();
+    let ctx = CaptureLoop {
+        stop: stop.clone(),
+        level,
+        system_level,
+        heard_signal: heard_signal.clone(),
+        done: done.clone(),
+        pending: Arc::new(AtomicUsize::new(0)),
+        mic_sink,
+        mic_rate,
+        sys_events: events_rx,
+        work_tx,
+        recorder: None,
+        started: Instant::now(),
+        streaming: false,
+        echo_ranges: Arc::new(Mutex::new(Vec::new())),
+    };
+    let handle = thread::spawn(move || run_capture_loop(ctx));
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !heard_signal.load(Ordering::Relaxed) && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert!(heard_signal.load(Ordering::Relaxed));
     stop.store(true, Ordering::SeqCst);
     handle.join().unwrap();
     assert!(done.load(Ordering::SeqCst));

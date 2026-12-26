@@ -9,7 +9,6 @@ const PEAK_HOLD: Duration = Duration::from_millis(600);
 const PEAK_FALL_PER_SECOND: f32 = 0.9;
 const TARGET_METER_INTERVAL: Duration = Duration::from_micros(33_333);
 
-pub(crate) const MIC_SIGNAL_THRESHOLD: f32 = 0.004;
 pub(crate) const MIC_SILENCE_AFTER: Duration = Duration::from_secs(6);
 
 pub(crate) fn smooth_level(previous: f32, raw: f32, dt: f32) -> f32 {
@@ -45,7 +44,7 @@ fn silence_condition(heard_signal: bool, listening_for: Duration) -> bool {
     !heard_signal && listening_for >= MIC_SILENCE_AFTER
 }
 
-/// Polls both audio channels at roughly 60 fps and owns the smoothed/peak meter state.
+/// Polls both audio channels at roughly 30 fps and owns the smoothed/peak meter state.
 /// Rendering this entity only repaints the meters, not the whole live view.
 pub(crate) struct AudioMeters {
     handle: Handle,
@@ -56,7 +55,6 @@ pub(crate) struct AudioMeters {
     mic_peak_at: Instant,
     system_peak_at: Instant,
     listening_since: Instant,
-    heard_signal: bool,
     mic_silent: bool,
     last_tick: Instant,
     ticker_windows: Vec<u64>,
@@ -74,7 +72,6 @@ impl AudioMeters {
             mic_peak_at: now,
             system_peak_at: now,
             listening_since: now,
-            heard_signal: false,
             mic_silent: false,
             last_tick: now,
             ticker_windows: Vec::new(),
@@ -99,11 +96,8 @@ impl AudioMeters {
 
         let raw_mic = self.handle.level().clamp(0.0, 1.0);
         let raw_system = self.handle.system_level().clamp(0.0, 1.0);
-        if raw_mic >= MIC_SIGNAL_THRESHOLD {
-            self.heard_signal = true;
-        }
         self.mic_silent = silence_condition(
-            self.heard_signal,
+            self.handle.heard_signal(),
             now.duration_since(self.listening_since),
         );
 

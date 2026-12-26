@@ -18,6 +18,7 @@ pub fn start_with_audio(
     let cancel = Arc::new(AtomicBool::new(false));
     let level = Arc::new(AtomicU32::new(0));
     let system_level = Arc::new(AtomicU32::new(0));
+    let heard_signal = Arc::new(AtomicBool::new(false));
     let done = Arc::new(AtomicBool::new(false));
     let pending = Arc::new(AtomicUsize::new(0));
     let inflight = Arc::new(AtomicUsize::new(0));
@@ -62,6 +63,7 @@ pub fn start_with_audio(
             stop: stop.clone(),
             level: level.clone(),
             system_level: system_level.clone(),
+            heard_signal: heard_signal.clone(),
             done: done.clone(),
             pending: pending.clone(),
             mic_sink: mic_sink.clone(),
@@ -247,6 +249,7 @@ pub fn start_with_audio(
             cancel,
             level,
             system_level,
+            heard_signal,
             done,
             pending,
             inflight,
