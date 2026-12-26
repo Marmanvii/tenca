@@ -62,8 +62,27 @@ pub(crate) fn outline_button(id: impl Into<ElementId>) -> Button {
     Button::new(id).outline().compact()
 }
 
-pub(crate) fn primary_outline_button(id: impl Into<ElementId>) -> Button {
-    Button::new(id).primary().outline().compact()
+pub(crate) fn primary_outline_button(
+    id: impl Into<ElementId>,
+    cx: &mut Context<Tenca>,
+) -> Button {
+    let primary = cx.theme().primary;
+    let normal_text = cx.theme().primary_hover;
+    let active_text = cx.theme().primary_active;
+    Button::new(id)
+        .custom(
+            ButtonCustomVariant::new(cx)
+                .color(primary)
+                .foreground(normal_text)
+                .hover_foreground(active_text)
+                .hover(primary.opacity(0.16))
+                .active(primary.opacity(0.24)),
+        )
+        .bg(primary.opacity(0.10))
+        .border_1()
+        .border_color(primary)
+        .active(|style| style.text_color(active_text))
+        .compact()
 }
 
 pub(crate) fn toolbar(cx: &mut Context<Tenca>) -> Div {

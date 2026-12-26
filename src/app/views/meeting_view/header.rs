@@ -266,7 +266,7 @@ let top = div()
             let mut bar = toolbar(cx).child(filter_group);
             if active_line.is_some() && !self.follow_playback {
                 bar = bar.child(
-                    primary_outline_button("current-line")
+                    primary_outline_button("current-line", cx)
                         .accessibility_id("transcript-current-line")
                         .flex_shrink_0()
                         .icon(IconName::ArrowDown)
