@@ -1,6 +1,6 @@
 [package]
 name = "tenca"
-version = "0.17.4"
+version = "0.17.5"
 edition = "2021"
 description = "Local-first meeting transcription"
 build = "build.rs"
