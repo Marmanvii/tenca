@@ -88,7 +88,7 @@ impl Tenca {
         let muted = cx.theme().muted_foreground;
         let border = cx.theme().border;
         let sample_surface = cx.theme().popover;
-        let status_surface = cx.theme().muted.opacity(0.65);
+        let status_surface = cx.theme().muted;
 
         let sidebar_width = if self.config.ui.sidebar_collapsed {
             64.
@@ -285,7 +285,7 @@ impl Tenca {
                 .rounded_full()
                 .border_1()
                 .border_color(border)
-                .bg(cx.theme().muted.opacity(0.65))
+                .bg(cx.theme().muted)
                 .px_2()
                 .py(px(1.))
                 .child(

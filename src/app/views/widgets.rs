@@ -31,8 +31,8 @@ pub(crate) fn icon_tile(icon: IconName, cx: &mut Context<Tenca>) -> Div {
         .h(px(32.))
         .flex_shrink_0()
         .rounded_md()
-        .bg(cx.theme().primary.opacity(0.10))
-        .child(Icon::new(icon).text_color(cx.theme().primary))
+        .bg(cx.theme().muted)
+        .child(Icon::new(icon).text_color(cx.theme().muted_foreground))
 }
 
 pub(crate) fn reveal_label() -> &'static str {
@@ -49,7 +49,7 @@ pub(crate) fn danger_ghost(cx: &mut Context<Tenca>) -> ButtonCustomVariant {
     let danger = cx.theme().danger;
     ButtonCustomVariant::new(cx)
         .foreground(danger)
-        .hover_foreground(danger)
+        .hover_foreground(cx.theme().danger_active)
         .hover(danger.opacity(0.12))
         .active(danger.opacity(0.18))
 }
@@ -110,13 +110,13 @@ pub(crate) fn page_icon(icon: IconName, cx: &mut Context<Tenca>) -> Div {
         .size(px(42.))
         .flex_shrink_0()
         .rounded_lg()
-        .bg(cx.theme().primary.opacity(0.09))
+        .bg(cx.theme().muted)
         .border_1()
-        .border_color(cx.theme().primary.opacity(0.10))
+        .border_color(cx.theme().border)
         .child(
             Icon::new(icon)
                 .size(px(20.))
-                .text_color(cx.theme().primary),
+                .text_color(cx.theme().muted_foreground),
         )
 }
 

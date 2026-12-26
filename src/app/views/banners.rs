@@ -142,7 +142,6 @@ pub(crate) fn update_available_banner(release: &updates::Release, cx: &mut Conte
 }
 
 pub(crate) fn update_consent_banner(cx: &mut Context<Tenca>) -> Div {
-    let primary = cx.theme().primary;
     let muted = cx.theme().muted_foreground;
     div()
         .h_flex()
@@ -151,11 +150,11 @@ pub(crate) fn update_consent_banner(cx: &mut Context<Tenca>) -> Div {
         .w_full()
         .rounded_lg()
         .border_1()
-        .border_color(primary.opacity(0.22))
-        .bg(primary.opacity(0.05))
+        .border_color(cx.theme().border)
+        .bg(cx.theme().muted)
         .px_4()
         .py_3()
-        .child(Icon::new(IconName::Bell).text_color(primary))
+        .child(Icon::new(IconName::Bell).text_color(muted))
         .child(
             div()
                 .v_flex()

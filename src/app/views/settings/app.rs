@@ -110,7 +110,7 @@ impl Tenca {
                         .w_full()
                         .child(
                             Icon::new(IconName::Bell)
-                                .text_color(cx.theme().primary)
+                                .text_color(cx.theme().muted_foreground)
                                 .mt(px(2.)),
                         )
                         .child(

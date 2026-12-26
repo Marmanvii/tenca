@@ -32,8 +32,8 @@ impl Tenca {
             .aria_label("Search meetings")
             .cleanable(true)
             .rounded_lg()
-            .bg(cx.theme().popover.opacity(0.78))
-            .border_color(cx.theme().border)
+            .bg(cx.theme().popover)
+            .border_color(cx.theme().input)
             .prefix(
                 Icon::new(IconName::Search)
                     .size(px(14.))
