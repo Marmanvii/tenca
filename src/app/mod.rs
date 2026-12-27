@@ -111,7 +111,7 @@ impl SettingsSection {
             Self::Transcription => "Engine, models and timing",
             Self::Summary => "Model, presets and auto summary",
             Self::Recordings => "Meeting folder and files",
-            Self::App => "Updates and uninstall",
+            Self::App => "Appearance, updates and uninstall",
         }
     }
 
@@ -120,7 +120,7 @@ impl SettingsSection {
             Self::Transcription => "Choose where audio is transcribed and when the transcript appears.",
             Self::Summary => "Send finished transcripts and notes to an OpenAI-compatible model.",
             Self::Recordings => "Where Tenca keeps meeting notes and audio files.",
-            Self::App => "Version, updates and removing Tenca from this Mac.",
+            Self::App => "Theme, version, updates and removing Tenca from this Mac.",
         }
     }
 

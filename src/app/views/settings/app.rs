@@ -8,9 +8,63 @@ impl Tenca {
             .v_flex()
             .gap_5()
             .w_full()
+            .child(self.appearance_card(cx))
             .child(self.about_card(cx))
             .child(self.uninstall_card(cx))
             .into_any_element()
+    }
+
+    pub(crate) fn appearance_card(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let appearance = self.config.ui.appearance;
+        settings_surface(cx)
+            .child(settings_group_heading(
+                "Appearance",
+                "Choose a light or dark interface, or follow the system.",
+                cx,
+            ))
+            .child(
+                div()
+                    .h_flex()
+                    .items_stretch()
+                    .gap_3()
+                    .w_full()
+                    .child(settings_option(
+                        "appearance-light",
+                        IconName::Sun,
+                        "Light",
+                        "Bright surfaces, dark text.",
+                        appearance == AppearanceMode::Light,
+                        false,
+                        cx,
+                        |this, window, cx| {
+                            this.set_appearance(AppearanceMode::Light, window, cx)
+                        },
+                    ))
+                    .child(settings_option(
+                        "appearance-dark",
+                        IconName::Moon,
+                        "Dark",
+                        "Dim surfaces, light text.",
+                        appearance == AppearanceMode::Dark,
+                        false,
+                        cx,
+                        |this, window, cx| {
+                            this.set_appearance(AppearanceMode::Dark, window, cx)
+                        },
+                    ))
+                    .child(settings_option(
+                        "appearance-system",
+                        IconName::Monitor,
+                        "System",
+                        "Follow the system appearance.",
+                        appearance == AppearanceMode::System,
+                        false,
+                        cx,
+                        |this, window, cx| {
+                            this.set_appearance(AppearanceMode::System, window, cx)
+                        },
+                    )),
+            )
     }
 
     pub(crate) fn about_card(&mut self, cx: &mut Context<Self>) -> impl IntoElement {

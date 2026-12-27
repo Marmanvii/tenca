@@ -274,6 +274,17 @@ impl Tenca {
             control_pos: None,
             tray: None,
         };
+        let saved_appearance = this.config.ui.appearance;
+        crate::app::theme::apply(saved_appearance, Some(&mut *window), cx);
+        let appearance_observer = cx.observe_window_appearance(window, |this, window, cx| {
+            if this.config.ui.appearance == AppearanceMode::System {
+                let target: ThemeMode = window.appearance().into();
+                if Theme::global(cx).is_dark() != target.is_dark() {
+                    crate::app::theme::apply(AppearanceMode::System, Some(window), cx);
+                }
+            }
+        });
+        this.subscriptions.push(appearance_observer);
         if !this.config.onboarded {
             this.route = Route::Welcome;
         }
