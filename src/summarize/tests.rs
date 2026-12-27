@@ -10,6 +10,8 @@ fn sample() -> Meeting {
         title: "Budget review".to_string(),
         started: "2026-12-10 15:50".to_string(),
         duration: None,
+        language: None,
+        summary_language: None,
         lines: vec![
             Line {
                 at: 2.0,
@@ -163,10 +165,67 @@ fn system_prompt_carries_the_selected_preset() {
     assert_eq!(preset.id, "custom-client-brief");
     settings.preset = preset.id.clone();
     settings.presets.push(preset);
-    let prompt = system_prompt(&settings);
+    let prompt = system_prompt(&settings, &sample());
     assert!(prompt.contains("Summary preset: Client brief"));
     assert!(prompt.contains("Keep it under 150 words."));
     assert!(prompt.contains("do not use em dashes"));
+}
+
+#[test]
+fn spanish_meeting_uses_spanish_prompt_and_preset() {
+    let mut meeting = sample();
+    meeting.lines = vec![
+        Line {
+            at: 1.0,
+            channel: 1,
+            speaker: None,
+            text: "Tenemos que revisar el presupuesto y las notas de la reunión antes del viernes."
+                .to_string(),
+        },
+        Line {
+            at: 5.0,
+            channel: 0,
+            speaker: None,
+            text: "Sí, voy a compartir el resumen con el equipo.".to_string(),
+        },
+    ];
+    let settings = SummaryConfig::default();
+    assert_eq!(meeting_language(&meeting), Some(Language::Spanish));
+    let prompt = system_prompt(&settings, &meeting);
+    assert!(
+        prompt.contains("Write the summary in Spanish, the language of the meeting."),
+        "{prompt}"
+    );
+    assert!(prompt.contains("Summary preset: Estándar"), "{prompt}");
+    assert!(prompt.contains("Usa secciones breves"), "{prompt}");
+}
+
+#[test]
+fn explicit_summary_language_overrides_the_meeting_language() {
+    let mut meeting = sample();
+    meeting.lines = vec![Line {
+        at: 1.0,
+        channel: 1,
+        speaker: None,
+        text: "Tenemos que revisar el presupuesto y las notas de la reunión antes del viernes."
+            .to_string(),
+    }];
+    meeting.summary_language = Some("en".to_string());
+    let settings = SummaryConfig::default();
+    let prompt = system_prompt(&settings, &meeting);
+    assert!(prompt.contains("Write the summary in English."), "{prompt}");
+    assert!(prompt.contains("Summary preset: Standard"), "{prompt}");
+    assert!(prompt.contains("Use short sections"), "{prompt}");
+}
+
+#[test]
+fn stored_meeting_language_skips_detection() {
+    let mut meeting = sample();
+    meeting.language = Some("es".to_string());
+    assert_eq!(meeting_language(&meeting), Some(Language::Spanish));
+    assert_eq!(summary_language(&meeting), Some(Language::Spanish));
+    meeting.summary_language = Some("en".to_string());
+    assert_eq!(summary_language(&meeting), Some(Language::English));
 }
 
 #[test]

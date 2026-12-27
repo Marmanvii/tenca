@@ -222,6 +222,7 @@ impl Tenca {
                 let summary_path = path.to_path_buf();
                 let copied_summary = self.copied_active(Copied::Summary, path);
                 bar = bar
+                    .child(self.summary_language_button(path, cx))
                     .child(self.summary_preset_button(cx))
                     .child(
                         Button::new("copy-summary")
@@ -342,7 +343,15 @@ impl Tenca {
                                         this.generate_summary(generate_path.clone(), cx)
                                     })),
                             )
-                            .child(self.summary_preset_button(cx))
+                            .child(
+                                div()
+                                    .h_flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(self.summary_preset_button(cx))
+                                    .child(self.summary_language_button(path, cx)),
+                            )
                             .into_any_element(),
                     );
                 }

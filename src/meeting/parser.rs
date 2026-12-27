@@ -82,6 +82,18 @@ pub fn parse(text: &str) -> Meeting {
                         "title" => meeting.title = value.trim().to_string(),
                         "started" => meeting.started = value.trim().to_string(),
                         "duration" => meeting.duration = value.trim().parse().ok(),
+                        "language" => {
+                            let language = value.trim().to_string();
+                            if !language.is_empty() {
+                                meeting.language = Some(language);
+                            }
+                        }
+                        "summary_language" => {
+                            let language = value.trim().to_string();
+                            if !language.is_empty() {
+                                meeting.summary_language = Some(language);
+                            }
+                        }
                         "summary_model" => {
                             let model = value.trim().to_string();
                             if !model.is_empty() {

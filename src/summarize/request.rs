@@ -173,7 +173,7 @@ pub fn summarize(settings: &SummaryConfig, meeting: &Meeting) -> Result<String> 
         "model": settings.model.trim(),
         "temperature": 0.2,
         "messages": [
-            { "role": "system", "content": system_prompt(settings) },
+            { "role": "system", "content": system_prompt(settings, meeting) },
             { "role": "user", "content": user_prompt(meeting) },
         ],
     });

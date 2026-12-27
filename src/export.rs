@@ -119,6 +119,8 @@ mod tests {
             title: "Budget review".to_string(),
             started: "2026-12-15 14:37".to_string(),
             duration: None,
+        language: None,
+        summary_language: None,
             lines: vec![
                 Line {
                     at: 2.0,

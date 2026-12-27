@@ -9,7 +9,10 @@ mod parser;
 #[cfg(test)]
 mod tests;
 
-pub use notes::{add_note, insert_note, note_line, remove_note, transcript_line, update_note, write_notes, write_summary};
+pub use notes::{
+    add_note, insert_note, note_line, remove_note, transcript_line, update_note, write_language,
+    write_notes, write_summary, write_summary_language,
+};
 pub use parser::{active_line, parse, read};
 
 
@@ -60,6 +63,10 @@ pub struct Meeting {
     pub title: String,
     pub started: String,
     pub duration: Option<u64>,
+    /// Language detected from the transcript, as a short code such as `en` or `es`.
+    pub language: Option<String>,
+    /// Explicit summary language chosen in the summary view; `None` follows the meeting.
+    pub summary_language: Option<String>,
     pub lines: Vec<Line>,
     pub notes: Vec<Note>,
     pub summary: Option<Summary>,

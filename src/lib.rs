@@ -5,6 +5,7 @@ pub mod engine;
 pub mod errors;
 pub mod export;
 pub mod i18n;
+pub mod language;
 pub mod legacy;
 pub mod meeting;
 pub mod platform;

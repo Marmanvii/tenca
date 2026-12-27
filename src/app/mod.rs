@@ -186,6 +186,7 @@ pub(crate) struct UndoSummary {
     path: PathBuf,
     markdown: String,
     model: Option<String>,
+    summary_language: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

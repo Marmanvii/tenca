@@ -358,7 +358,15 @@ impl Tenca {
         self.speaker = SpeakerFilter::All;
         self.confirm_delete = false;
         self.confirm_audio_delete = false;
-        let meeting = meeting::read(&path).unwrap_or_default();
+        let mut meeting = meeting::read(&path).unwrap_or_default();
+        if meeting.language.is_none() {
+            if let Some(language) = summarize::meeting_language(&meeting) {
+                meeting.language = Some(language.code().to_string());
+                if let Err(err) = meeting::write_language(&path, language.code()) {
+                    eprintln!("meeting language: {err:#}");
+                }
+            }
+        }
         let auto = self.config.summary.auto
             && summarize::configured(&self.config.summary)
             && summarize::has_content(&meeting)

@@ -231,3 +231,71 @@ pub fn write_summary(path: &Path, markdown: &str, model: &str) -> Result<()> {
     })?;
     Ok(())
 }
+
+fn set_front_matter(path: &Path, key: &str, value: Option<&str>) -> Result<()> {
+    let text = std::fs::read_to_string(path).map_err(|err| {
+        anyhow!(
+            "{}",
+            tr!(
+                "Couldn't read the meeting file at {path}: {reason}.",
+                path = path.display(),
+                reason = errors::io_problem(&err)
+            )
+        )
+    })?;
+    let mut lines: Vec<String> = text.lines().map(|line| line.to_string()).collect();
+    if lines.first().map(|line| line.trim() == "---").unwrap_or(false) {
+        let close = lines
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find(|(_, line)| line.trim() == "---")
+            .map(|(index, _)| index);
+        if let Some(close) = close {
+            let prefix = format!("{key}:");
+            let existing = lines[..close]
+                .iter()
+                .position(|line| line.starts_with(&prefix));
+            match (existing, value) {
+                (Some(index), Some(value)) => {
+                    lines[index] = format!("{key}: {}", value.trim());
+                }
+                (None, Some(value)) => {
+                    lines.insert(close, format!("{key}: {}", value.trim()));
+                }
+                (Some(index), None) => {
+                    lines.remove(index);
+                }
+                (None, None) => return Ok(()),
+            }
+        }
+    }
+    let mut out = lines.join("\n");
+    out.push('\n');
+    std::fs::write(path, out).map_err(|err| {
+        anyhow!(
+            "{}",
+            tr!(
+                "Couldn't save the meeting file at {path}: {reason}.",
+                path = path.display(),
+                reason = errors::io_problem(&err)
+            )
+        )
+    })?;
+    Ok(())
+}
+
+/// Record the meeting language in the front matter.
+pub fn write_language(path: &Path, language: &str) -> Result<()> {
+    let language = language.trim();
+    if language.is_empty() {
+        return Ok(());
+    }
+    set_front_matter(path, "language", Some(language))
+}
+
+/// Record or clear the explicit summary language in the front matter.
+pub fn write_summary_language(path: &Path, language: Option<&str>) -> Result<()> {
+    let language = language.map(str::trim).filter(|value| !value.is_empty());
+    set_front_matter(path, "summary_language", language)
+}

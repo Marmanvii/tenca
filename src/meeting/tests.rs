@@ -341,3 +341,48 @@ fn insert_note_restores_a_removed_note_at_its_index() {
     insert_note(&path, 99, Note { at: 30.0, text: "third".to_string() }).unwrap();
     assert_eq!(read(&path).unwrap().notes.last().unwrap().text, "third");
 }
+
+#[test]
+fn reads_language_and_summary_language_front_matter() {
+    let text = "---\ntitle: Reunión\nstarted: 2026-12-10 15:44\n\
+                language: es\nsummary_language: en\n---\n\n## Transcript\n";
+    let meeting = parse(text);
+    assert_eq!(meeting.language.as_deref(), Some("es"));
+    assert_eq!(meeting.summary_language.as_deref(), Some("en"));
+}
+
+#[test]
+fn writes_and_clears_language_metadata() {
+    let dir = std::env::temp_dir().join("tenca-language-meta-test");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("language.md");
+    std::fs::write(
+        &path,
+        "---\ntitle: Language test\nstarted: 2026-12-10 15:50\n---\n\n\
+         ## Transcript\n**You** `00:01` · hola\n",
+    )
+    .unwrap();
+
+    write_summary_language(&path, Some("en")).unwrap();
+    write_language(&path, "es").unwrap();
+    let meeting = read(&path).unwrap();
+    assert_eq!(meeting.language.as_deref(), Some("es"));
+    assert_eq!(meeting.summary_language.as_deref(), Some("en"));
+
+    write_summary_language(&path, None).unwrap();
+    let meeting = read(&path).unwrap();
+    assert_eq!(meeting.language.as_deref(), Some("es"));
+    assert_eq!(meeting.summary_language, None);
+
+    write_summary_language(&path, Some("es")).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(
+        text.lines().filter(|line| line.starts_with("summary_language:")).count(),
+        1
+    );
+    assert_eq!(
+        text.lines().filter(|line| line.starts_with("language:")).count(),
+        1
+    );
+}
