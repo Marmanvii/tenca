@@ -2239,8 +2239,6 @@ dependencies = [
 [[package]]
 name = "esaxx-rs"
 version = "0.1.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d817e038c30374a4bcb22f94d0a8a0e216958d4c3dcde369b1439fec4bdda6e6"
 dependencies = [
  "cc",
 ]
@@ -8341,7 +8339,7 @@ dependencies = [
 [[package]]
 name = "stt-bridge"
 version = "0.1.11"
-source = "git+https://github.com/Marmanvii/stt-bridge?rev=3995694#3995694bb22785b8703fa1fedf16858a40a9aeb6"
+source = "git+https://github.com/Marmanvii/stt-bridge?rev=479f7b4#479f7b4bccf34f1f697582dcb0720b17284c9f9b"
 dependencies = [
  "anyhow",
  "flate2",
@@ -8734,7 +8732,7 @@ dependencies = [
 [[package]]
 name = "tinyasr"
 version = "0.1.0"
-source = "git+https://github.com/Marmanvii/stt-bridge?rev=3995694#3995694bb22785b8703fa1fedf16858a40a9aeb6"
+source = "git+https://github.com/Marmanvii/stt-bridge?rev=479f7b4#479f7b4bccf34f1f697582dcb0720b17284c9f9b"
 
 [[package]]
 name = "tinystr"
