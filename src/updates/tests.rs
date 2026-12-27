@@ -247,7 +247,10 @@ fn the_windows_zip_swap_replaces_binaries() {
     apply_windows_archive_to(&archive, &target, &exe, 0, false)
         .expect("the update helper should start");
     for _ in 0..200 {
-        if std::fs::read(&exe).ok().as_deref() == Some(b"new tenca".as_slice()) {
+        let exe_done = std::fs::read(&exe).ok().as_deref() == Some(b"new tenca".as_slice());
+        let uv_done =
+            std::fs::read(target.join("uv.exe")).ok().as_deref() == Some(b"new uv".as_slice());
+        if exe_done && uv_done {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
