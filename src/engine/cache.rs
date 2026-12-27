@@ -16,6 +16,9 @@ pub fn cached_model_ids(models: &[String]) -> HashMap<String, bool> {
 }
 
 pub fn model_is_cached(model: &str) -> bool {
+    if let Some(entry) = stt_bridge::tinyasr::entry(model) {
+        return stt_bridge::tinyasr::is_cached(&entry);
+    }
     if let Some(files) = llama_files(model) {
         let dir = llama_model_dir(model);
         return files.iter().all(|file| {
