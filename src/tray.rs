@@ -6,6 +6,7 @@ use std::sync::Arc;
 use anyhow::{anyhow, Context, Result};
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
+use crate::tr;
 
 const OPEN_ID: &str = "tenca.open";
 const TOGGLE_ID: &str = "tenca.toggle";
@@ -38,10 +39,12 @@ pub enum TrayStatus {
 impl TrayStatus {
     pub fn toggle_label(self) -> String {
         match self {
-            Self::Idle => "Start meeting".to_string(),
-            Self::Starting => "Starting meeting…".to_string(),
-            Self::Recording { elapsed } => format!("Stop recording ({})", clock(elapsed)),
-            Self::Finishing => "Finishing transcription…".to_string(),
+            Self::Idle => tr!("Start meeting"),
+            Self::Starting => tr!("Starting meeting…"),
+            Self::Recording { elapsed } => {
+                tr!("Stop recording ({time})", time = clock(elapsed))
+            }
+            Self::Finishing => tr!("Finishing transcription…"),
         }
     }
 
@@ -56,9 +59,11 @@ impl TrayStatus {
     pub fn tooltip(self) -> String {
         match self {
             Self::Idle => "Tenca".to_string(),
-            Self::Starting => "Tenca: starting meeting".to_string(),
-            Self::Recording { elapsed } => format!("Tenca: recording {}", clock(elapsed)),
-            Self::Finishing => "Tenca: finishing transcription".to_string(),
+            Self::Starting => tr!("Tenca: starting meeting"),
+            Self::Recording { elapsed } => {
+                tr!("Tenca: recording {time}", time = clock(elapsed))
+            }
+            Self::Finishing => tr!("Tenca: finishing transcription"),
         }
     }
 }
@@ -98,7 +103,9 @@ fn recording_icon() -> Result<Icon> {
 
 pub struct Tray {
     icon: TrayIcon,
+    open: MenuItem,
     toggle: MenuItem,
+    quit: MenuItem,
     status: TrayStatus,
     _menu: Menu,
 }
@@ -111,7 +118,7 @@ impl Tray {
 
         let open = MenuItem::builder()
             .id(MenuId::new(OPEN_ID))
-            .text("Open Tenca")
+            .text(tr!("Open Tenca"))
             .build();
         let toggle = MenuItem::builder()
             .id(MenuId::new(TOGGLE_ID))
@@ -120,7 +127,7 @@ impl Tray {
             .build();
         let quit = MenuItem::builder()
             .id(MenuId::new(QUIT_ID))
-            .text("Quit Tenca")
+            .text(tr!("Quit Tenca"))
             .build();
 
         let menu = Menu::new();
@@ -151,12 +158,23 @@ impl Tray {
         Ok((
             Self {
                 icon,
+                open,
                 toggle,
+                quit,
                 status: TrayStatus::Idle,
                 _menu: menu,
             },
             rx,
         ))
+    }
+
+    pub fn refresh_labels(&mut self) {
+        self.open.set_text(tr!("Open Tenca"));
+        self.quit.set_text(tr!("Quit Tenca"));
+        self.toggle.set_text(self.status.toggle_label());
+        if let Err(err) = self.icon.set_tooltip(Some(self.status.tooltip())) {
+            eprintln!("tray tooltip: {err}");
+        }
     }
 
     pub fn set_status(&mut self, status: TrayStatus) {

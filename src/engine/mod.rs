@@ -12,6 +12,7 @@ mod llama;
 mod python;
 mod runtime;
 
+use crate::tr;
 pub use cache::{cached_model_ids, model_is_cached};
 pub use llama::is_llama_model;
 pub use runtime::local_endpoint_port;
@@ -95,7 +96,7 @@ impl DownloadState {
 
     pub fn detail(&self) -> String {
         if self.total == 0 {
-            return "Preparing download…".to_string();
+            return tr!("Preparing download…");
         }
         let file = if self.file.is_empty() {
             String::new()

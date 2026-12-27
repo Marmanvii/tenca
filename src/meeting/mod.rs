@@ -32,6 +32,17 @@ pub fn speaker_name(channel: usize, speaker: Option<usize>) -> String {
     }
 }
 
+/// Display label for a speaker; the stored names stay English.
+pub fn speaker_label(channel: usize, speaker: Option<usize>) -> String {
+    if channel == 0 {
+        crate::tr!("You")
+    } else if let Some(number) = speaker {
+        crate::tr!("Them {number}", number = number)
+    } else {
+        crate::tr!("Them")
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Note {
     pub at: f64,

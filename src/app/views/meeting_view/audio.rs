@@ -2,6 +2,7 @@ use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::util::*;
 use crate::app::views::*;
+use tenca::tr;
 
 impl Tenca {
     pub(crate) fn meeting_audio_card(
@@ -30,10 +31,10 @@ impl Tenca {
         .unwrap_or(0.0);
     let paused = active.map(|player| player.is_paused()).unwrap_or(false);
     let (label, icon) = match active {
-        Some(_) if finished => ("Replay", IconName::RotateCcw),
-        Some(_) if paused => ("Resume", IconName::Play),
-        Some(_) => ("Pause", IconName::Pause),
-        None => ("Play", IconName::Play),
+        Some(_) if finished => (tr!("Replay"), IconName::RotateCcw),
+        Some(_) if paused => (tr!("Resume"), IconName::Play),
+        Some(_) => (tr!("Pause"), IconName::Pause),
+        None => (tr!("Play"), IconName::Play),
     };
     let play_path = path.to_path_buf();
     Some(
@@ -54,14 +55,14 @@ impl Tenca {
                             .flex_1()
                             .min_w_0()
                             .child(
-                                Label::new("Meeting audio")
+                                Label::new(tr!("Meeting audio"))
                                     .text_base()
                                     .font_weight(FontWeight::MEDIUM),
                             )
                             .child(
-                                Label::new(format!(
-                                    "WAV, 16 kHz, {}",
-                                    clock(duration)
+                                Label::new(tr!(
+                                    "WAV, 16 kHz, {time}",
+                                    time = clock(duration)
                                 ))
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground),
@@ -80,7 +81,7 @@ impl Tenca {
                             .custom(danger_ghost(cx))
                             .compact()
                             .icon(IconName::Trash)
-                            .label("Delete audio")
+                            .label(tr!("Delete audio"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.stop_playback();
                                 this.confirm_delete = false;
@@ -119,11 +120,11 @@ impl Tenca {
                             .track_focus(&scrubber_focus)
                             .tab_index(0)
                             .role(gpui::Role::Slider)
-                            .aria_label("Meeting audio position")
-                            .aria_value(format!(
-                                "{} of {}",
-                                clock(fraction as f64 * duration),
-                                clock(duration)
+                            .aria_label(tr!("Meeting audio position"))
+                            .aria_value(tr!(
+                                "{position} of {duration}",
+                                position = clock(fraction as f64 * duration),
+                                duration = clock(duration)
                             ))
                             .focus_visible(|style| {
                                 style.bg(cx.theme().muted.opacity(0.45))
@@ -174,7 +175,7 @@ impl Tenca {
                             )
                             .child(progress_bar(
                                 "audio-progress",
-                                "Meeting audio progress",
+                                tr!("Meeting audio progress"),
                                 fraction,
                                 false,
                                 cx,

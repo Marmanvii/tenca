@@ -1,6 +1,7 @@
 //! Talks to stt-bridge over its OpenAI-compatible route.
 
 use anyhow::{anyhow, Result};
+use crate::tr;
 use std::time::Duration;
 
 pub const DEFAULT_BASE: &str = "http://127.0.0.1:8477/v1";
@@ -32,7 +33,7 @@ fn error_detail(text: &str) -> String {
     }
     let trimmed = text.trim();
     if trimmed.is_empty() {
-        "empty response".to_string()
+        tr!("empty response")
     } else {
         trimmed.chars().take(300).collect()
     }
@@ -124,19 +125,27 @@ fn request(
         .send(&body)
         .map_err(|_| {
             anyhow!(
-                "The local transcription engine didn't answer. Check that it is running, then try again."
+                "{}",
+                tr!("The local transcription engine didn't answer. Check that it is running, then try again.")
             )
         })?;
     let status = response.status().as_u16();
     let text = response.body_mut().read_to_string().unwrap_or_default();
     if !(200..300).contains(&status) {
         return Err(anyhow!(
-            "The local engine couldn't transcribe this clip (HTTP {status}): {}.",
-            error_detail(&text)
+            "{}",
+            tr!(
+                "The local engine couldn't transcribe this clip (HTTP {status}): {detail}.",
+                status = status,
+                detail = error_detail(&text)
+            )
         ));
     }
     let json: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|_| anyhow!("The local engine returned a response Tenca couldn't read."))?;
+        .map_err(|_| anyhow!(
+            "{}",
+            tr!("The local engine returned a response Tenca couldn't read.")
+        ))?;
     Ok(parse_transcript_json(&json))
 }
 
@@ -185,22 +194,33 @@ pub fn listen_channels(wav: &[u8], base: &str) -> Result<Vec<String>> {
         .send(wav)
         .map_err(|_| {
             anyhow!(
-                "The local transcription engine didn't answer. Check that it is running, then try again."
+                "{}",
+                tr!("The local transcription engine didn't answer. Check that it is running, then try again.")
             )
         })?;
     let status = response.status().as_u16();
     let text = response.body_mut().read_to_string().unwrap_or_default();
     if !(200..300).contains(&status) {
         return Err(anyhow!(
-            "The local engine couldn't transcribe this clip (HTTP {status}): {}.",
-            error_detail(&text)
+            "{}",
+            tr!(
+                "The local engine couldn't transcribe this clip (HTTP {status}): {detail}.",
+                status = status,
+                detail = error_detail(&text)
+            )
         ));
     }
     let json: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|_| anyhow!("The local engine returned a response Tenca couldn't read."))?;
+        .map_err(|_| anyhow!(
+            "{}",
+            tr!("The local engine returned a response Tenca couldn't read.")
+        ))?;
     let channels = json["results"]["channels"]
         .as_array()
-        .ok_or_else(|| anyhow!("The local engine returned a response without channels."))?;
+        .ok_or_else(|| anyhow!(
+            "{}",
+            tr!("The local engine returned a response without channels.")
+        ))?;
     Ok(channels
         .iter()
         .map(|channel| {
@@ -216,11 +236,14 @@ pub fn health(base: &str) -> Result<serde_json::Value> {
     let response = agent()
         .get(&format!("{}/health", base.trim_end_matches("/v1")))
         .call()
-        .map_err(|_| anyhow!("The local transcription engine didn't answer."))?;
+        .map_err(|_| anyhow!("{}", tr!("The local transcription engine didn't answer.")))?;
     response
         .into_body()
         .read_json()
-        .map_err(|_| anyhow!("The local engine returned a health response Tenca couldn't read."))
+        .map_err(|_| anyhow!(
+            "{}",
+            tr!("The local engine returned a health response Tenca couldn't read.")
+        ))
 }
 
 #[cfg(test)]

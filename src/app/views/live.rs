@@ -2,6 +2,7 @@ use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::util::*;
 use crate::app::views::*;
+use tenca::tr;
 
 const LISTENING_DOT_COUNT: usize = 3;
 const NOTE_ENTER_FADE: Duration = Duration::from_millis(240);
@@ -51,7 +52,7 @@ pub(crate) fn listening_dots(elapsed: f64, animate: bool, cx: &mut App) -> Div {
 }
 
 pub(crate) fn section_heading(
-    title: &'static str,
+    title: impl Into<SharedString>,
     detail: String,
     glow: f32,
     cx: &mut App,
@@ -136,6 +137,7 @@ impl Tenca {
         let mut hash = std::collections::hash_map::DefaultHasher::new();
         stack_notes.hash(&mut hash);
         notes_height_px.to_bits().hash(&mut hash);
+        tenca::i18n::language().hash(&mut hash);
         self.notes.len().hash(&mut hash);
         for note in &self.notes {
             note.at.to_bits().hash(&mut hash);
@@ -190,7 +192,7 @@ impl Tenca {
         let mut note_rows = div().v_flex().gap_1();
         if self.notes.is_empty() {
             note_rows = note_rows.child(
-                Label::new("No notes yet")
+                Label::new(tr!("No notes yet"))
                     .text_sm()
                     .text_color(muted),
             );
@@ -261,8 +263,8 @@ impl Tenca {
             .accessibility_id("add-live-note")
             .outline()
             .compact()
-            .label("Add note")
-            .tooltip("Enter saves, Shift+Enter adds a line")
+            .label(tr!("Add note"))
+            .tooltip(tr!("Enter saves, Shift+Enter adds a line"))
             .on_click(cx.listener(|this, _, window, cx| this.add_note(window, cx)));
         let mut notes_pane = div()
             .v_flex()
@@ -275,7 +277,7 @@ impl Tenca {
                     .gap_2()
                     .w_full()
                     .child(section_heading(
-                        "Notes",
+                        tr!("Notes"),
                         self.notes.len().to_string(),
                         notes_glow,
                         cx,
@@ -286,7 +288,7 @@ impl Tenca {
             .child(
                 Textarea::new(&self.note_input)
                     .accessibility_id("live-note-input")
-                    .aria_label("Add a note")
+                    .aria_label(tr!("Add a note"))
                     .w_full(),
             )
             .child(notes_card);
@@ -317,8 +319,11 @@ impl Tenca {
             .session
             .as_ref()
             .map(|session| session.display_title())
-            .unwrap_or_else(|| "Meeting".to_string());
-        let subtitle = format!("{session_title}, saving to Documents/Tenca");
+            .unwrap_or_else(|| tr!("Meeting"));
+        let subtitle = tr!(
+            "{title}, saving to Documents/Tenca",
+            title = session_title
+        );
         let meters = self.meters.clone();
         let border = cx.theme().border;
         let status_surface = cx.theme().muted;
@@ -338,15 +343,15 @@ impl Tenca {
 
         let stop_shortcut = if platform::MACOS { "⌘." } else { "Ctrl ." };
         let stop_tip = if self.config.transcription_mode == TranscriptionMode::Batch {
-            format!("Stop recording and transcribe ({stop_shortcut})")
+            tr!("Stop recording and transcribe ({shortcut})", shortcut = stop_shortcut)
         } else {
-            format!("Stop recording ({stop_shortcut})")
+            tr!("Stop recording ({shortcut})", shortcut = stop_shortcut)
         };
         let stop = Button::new("stop")
             .accessibility_id("stop-recording")
             .danger()
             .icon(IconName::Square)
-            .label("Stop")
+            .label(tr!("Stop"))
             .tooltip(stop_tip)
             .on_click(cx.listener(|this, _, window, cx| this.stop(window, cx)));
 
@@ -355,7 +360,7 @@ impl Tenca {
             .gap_4()
             .w_full()
             .flex_shrink_0()
-            .child(page_heading(IconName::Mic, "Recording", subtitle, stop, cx))
+            .child(page_heading(IconName::Mic, tr!("Recording"), subtitle, stop, cx))
             .child(divider(cx));
 
         let status = div()
@@ -381,7 +386,7 @@ impl Tenca {
                         div()
                             .id("live-recording-time")
                             .role(gpui::Role::Label)
-                            .aria_label("Recording time")
+                            .aria_label(tr!("Recording time"))
                             .aria_value(elapsed_text.clone())
                             .child(
                                 Label::new(elapsed_text)
@@ -416,7 +421,7 @@ impl Tenca {
                 .py_2()
                 .child(Icon::new(IconName::CircleAlert).text_color(cx.theme().danger))
                 .child(
-                    Label::new("No microphone signal. Check the input device or permissions.")
+                    Label::new(tr!("No microphone signal. Check the input device or permissions."))
                         .text_sm()
                         .flex_1(),
                 )
@@ -425,7 +430,7 @@ impl Tenca {
                         .accessibility_id("microphone-settings")
                         .outline()
                         .compact()
-                        .label("Open Settings")
+                        .label(tr!("Open Settings"))
                         .on_click(move |_, _, _| platform::open(url))
                         .into_any_element()
                 } else {
@@ -433,7 +438,7 @@ impl Tenca {
                         .accessibility_id("microphone-settings")
                         .outline()
                         .compact()
-                        .label("Open Settings")
+                        .label(tr!("Open Settings"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.stop_playback();
                             this.route = Route::Settings;

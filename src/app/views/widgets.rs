@@ -2,6 +2,7 @@ use crate::app::assets::TENCA_ICON_ASSET;
 use crate::app::prelude::*;
 use crate::app::*;
 use gpui::Animation;
+use tenca::tr;
 
 pub(crate) fn ease_out_cubic(t: f32) -> f32 {
     1.0 - (1.0 - t).powi(3)
@@ -74,13 +75,13 @@ pub(crate) fn icon_tile(icon: IconName, cx: &mut Context<Tenca>) -> Div {
         .child(Icon::new(icon).text_color(cx.theme().muted_foreground))
 }
 
-pub(crate) fn reveal_label() -> &'static str {
+pub(crate) fn reveal_label() -> String {
     if platform::MACOS {
-        "Reveal in Finder"
+        tr!("Reveal in Finder")
     } else if platform::WINDOWS {
-        "Show in File Explorer"
+        tr!("Show in File Explorer")
     } else {
-        "Show in Folder"
+        tr!("Show in Folder")
     }
 }
 
@@ -222,7 +223,7 @@ pub(crate) fn page_heading(
 }
 
 pub(crate) fn field_block(
-    label: &str,
+    label: impl Into<SharedString>,
     help: Option<&str>,
     input: impl IntoElement,
     cx: &mut Context<Tenca>,
@@ -232,7 +233,7 @@ pub(crate) fn field_block(
         .gap(px(6.))
         .w_full()
         .child(
-            Label::new(label.to_string())
+            Label::new(label)
                 .text_sm()
                 .font_weight(FontWeight::MEDIUM),
         )
@@ -285,11 +286,12 @@ pub(crate) fn meter_percent(level: f32) -> u32 {
 
 pub(crate) fn meter_bar(
     id: &'static str,
-    label: &'static str,
+    label: impl Into<SharedString>,
     level: f32,
     peak: f32,
     cx: &mut App,
 ) -> impl IntoElement {
+    let label: SharedString = label.into();
     let level_curve = meter_curve(level);
     let peak_curve = meter_curve(peak);
     let percent = meter_percent(level);
@@ -304,7 +306,7 @@ pub(crate) fn meter_bar(
         .bg(cx.theme().muted)
         .overflow_hidden()
         .role(gpui::Role::ProgressIndicator)
-        .aria_label(format!("{label} level"))
+        .aria_label(tr!("{label} level", label = label))
         .aria_value(format!("{percent}%"))
         .child(
             div()

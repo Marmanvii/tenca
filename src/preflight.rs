@@ -1,6 +1,7 @@
 //! What has to be true before a session starts, checked in the background.
 
 use crate::audio;
+use crate::tr;
 use anyhow::{anyhow, Result};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -40,7 +41,7 @@ impl Report {
         if let Some(reason) = &self.mic {
             return reason.clone();
         }
-        "Ready".to_string()
+        tr!("Ready")
     }
 
     pub fn fix(&self) -> Option<&'static str> {
@@ -60,8 +61,11 @@ fn bridge_ok(base: &str) -> Result<()> {
         .map(|_| ())
         .map_err(|_| {
             anyhow!(
-                "Couldn't reach the transcription endpoint at {}. Check that the server is running and that the URL in Settings is correct.",
-                base.trim_end_matches('/')
+                "{}",
+                tr!(
+                    "Couldn't reach the transcription endpoint at {url}. Check that the server is running and that the URL in Settings is correct.",
+                    url = base.trim_end_matches('/')
+                )
             )
         })
 }
@@ -96,7 +100,8 @@ fn mic_ok() -> Result<()> {
         std::thread::sleep(Duration::from_millis(50));
     }
     Err(anyhow!(
-        "No sound reached the microphone. Check that it is connected, unmuted, and selected in your system's input settings."
+        "{}",
+        tr!("No sound reached the microphone. Check that it is connected, unmuted, and selected in your system's input settings.")
     ))
 }
 
@@ -117,12 +122,15 @@ fn check_audio_and_mic(report: &mut Report) {
     if let Err(err) = system_audio_ok() {
         log(&format!("preflight audio failed: {err:#}"));
         let message = err.to_string();
-        report.audio = Some(if message.to_ascii_lowercase().starts_with("system audio") {
+        let lower = message.to_ascii_lowercase();
+        let already_named = lower.contains("system audio")
+            || lower.contains(tr!("System audio").to_ascii_lowercase().as_str());
+        report.audio = Some(if already_named {
             message
         } else if crate::platform::MACOS {
-            format!("System audio is blocked. {message}")
+            tr!("System audio is blocked. {message}", message = message)
         } else {
-            format!("System audio isn't available. {message}")
+            tr!("System audio isn't available. {message}", message = message)
         });
         report.settings = AUDIO_SETTINGS;
         return;
@@ -131,13 +139,13 @@ fn check_audio_and_mic(report: &mut Report) {
     if let Err(err) = mic_ok() {
         log(&format!("preflight mic failed: {err:#}"));
         let message = err.to_string();
-        report.mic = Some(if message.starts_with("No microphone")
-            || message.starts_with("No sound")
-            || message.starts_with("The microphone")
-        {
+        let named = message.starts_with(&tr!("No microphone").as_str())
+            || message.starts_with(&tr!("No sound").as_str())
+            || message.starts_with(&tr!("The microphone").as_str());
+        report.mic = Some(if named {
             message
         } else {
-            format!("The microphone isn't sending audio. {message}")
+            tr!("The microphone isn't sending audio. {message}", message = message)
         });
         report.settings = MIC_SETTINGS;
     }

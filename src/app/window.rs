@@ -1,8 +1,24 @@
 use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::control::{RecordingControl, control_window_kind};
+use tenca::tr;
 
 impl Tenca {
+    pub(crate) fn set_language(&mut self, language: Language, cx: &mut Context<Self>) {
+        if self.config.ui.language == language {
+            return;
+        }
+        self.config.ui.language = language;
+        self.config.save();
+        tenca::i18n::set_language(language);
+        if let Some(tray) = self.tray.as_mut() {
+            tray.refresh_labels();
+        }
+        self.sync_tray();
+        cx.refresh_windows();
+        cx.notify();
+    }
+
     pub(crate) fn visibility_changed(&mut self, visible: bool, cx: &mut Context<Self>) {
         if self.main_visible == visible {
             return;
@@ -172,7 +188,7 @@ impl Tenca {
                 None
             } else {
                 Some(TitlebarOptions {
-                    title: Some("Tenca recording".into()),
+                    title: Some(tr!("Tenca recording").into()),
                     appears_transparent: true,
                     traffic_light_position: None,
                 })

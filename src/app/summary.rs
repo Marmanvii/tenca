@@ -1,6 +1,7 @@
 use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::views::ghost_button;
+use tenca::tr;
 
 impl Tenca {
     pub(crate) fn undo_summary_replace(&mut self, cx: &mut Context<Self>) {
@@ -61,12 +62,12 @@ impl Tenca {
         let name_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(name)
-                .placeholder("e.g. Client update")
+                .placeholder(tr!("e.g. Client update"))
         });
         let instructions_input = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .default_value(instructions)
-                .placeholder("Describe the sections, tone and length for the summary")
+                .placeholder(tr!("Describe the sections, tone and length for the summary"))
                 .auto_grow(3, 8)
         });
         let focus = name_input.read(cx).focus_handle(cx);
@@ -92,14 +93,14 @@ impl Tenca {
         };
         if name.is_empty() {
             if let Some(draft) = self.summary_preset_draft.as_mut() {
-                draft.error = Some("Give the preset a name.".to_string());
+                draft.error = Some(tr!("Give the preset a name."));
             }
             cx.notify();
             return;
         }
         if instructions.is_empty() {
             if let Some(draft) = self.summary_preset_draft.as_mut() {
-                draft.error = Some("Describe how the summary should be written.".to_string());
+                draft.error = Some(tr!("Describe how the summary should be written."));
             }
             cx.notify();
             return;
@@ -116,7 +117,7 @@ impl Tenca {
                 .any(|(i, preset)| Some(i) != index && preset.name.eq_ignore_ascii_case(&name));
         if duplicate {
             if let Some(draft) = self.summary_preset_draft.as_mut() {
-                draft.error = Some("A preset with that name already exists.".to_string());
+                draft.error = Some(tr!("A preset with that name already exists."));
             }
             cx.notify();
             return;
@@ -178,14 +179,17 @@ impl Tenca {
         ghost_button("summary-preset-menu")
             .flex_shrink_0()
             .dropdown_caret(true)
-            .label(format!("Preset: {}", active.name))
-            .tooltip("Choose how the summary is written")
+            .label(tr!(
+                "Preset: {name}",
+                name = summarize::preset_display_name(&active)
+            ))
+            .tooltip(tr!("Choose how the summary is written"))
             .dropdown_menu(move |mut menu, _, _| {
                 for preset in &presets {
                     let id = preset.id.clone();
                     let weak = weak.clone();
                     menu = menu.item(
-                        PopupMenuItem::new(preset.name.clone())
+                        PopupMenuItem::new(summarize::preset_display_name(preset))
                             .checked(preset.id == active_id)
                             .on_click(move |_, _, cx| {
                                 let id = id.clone();
@@ -197,7 +201,7 @@ impl Tenca {
                 }
                 let weak = weak.clone();
                 menu.separator().item(
-                    PopupMenuItem::new("Manage presets…")
+                    PopupMenuItem::new(tr!("Manage presets…"))
                         .icon(IconName::Settings)
                         .on_click(move |_, _, cx| {
                             let _ = weak.update(cx, |this, cx| {
@@ -219,7 +223,7 @@ impl Tenca {
         if !summarize::configured(&settings) {
             self.summary_error = Some((
                 path,
-                "Set a summary endpoint and model in Settings first.".to_string(),
+                tr!("Set a summary endpoint and model in Settings first."),
             ));
             cx.notify();
             return;
@@ -235,7 +239,7 @@ impl Tenca {
         if !summarize::has_content(&meeting) {
             self.summary_error = Some((
                 path,
-                "Nothing to summarize yet. This meeting has no transcript or notes.".to_string(),
+                tr!("Nothing to summarize yet. This meeting has no transcript or notes."),
             ));
             cx.notify();
             return;

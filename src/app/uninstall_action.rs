@@ -1,4 +1,5 @@
 use crate::app::prelude::*;
+use tenca::tr;
 use crate::app::*;
 
 impl Tenca {
@@ -16,9 +17,9 @@ impl Tenca {
             Err(err) => {
                 self.confirm_uninstall = false;
                 self.notice = Some(Notice::error(
-                    format!(
-                        "Couldn't start the uninstall: {}.",
-                        errors::io_problem(&err)
+                    tr!(
+                        "Couldn't start the uninstall: {reason}.",
+                        reason = errors::io_problem(&err)
                     ),
                     None,
                 ));

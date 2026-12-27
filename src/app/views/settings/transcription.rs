@@ -1,6 +1,7 @@
 use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::views::*;
+use tenca::tr;
 
 impl Tenca {
     pub(crate) fn settings_transcription(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -19,8 +20,8 @@ impl Tenca {
                     .gap_3()
                     .w_full()
                     .child(settings_group_heading(
-                        "Source",
-                        "Choose where Tenca sends meeting audio for transcription.",
+                        tr!("Source"),
+                        tr!("Choose where Tenca sends meeting audio for transcription."),
                         cx,
                     ))
                     .child(
@@ -32,8 +33,8 @@ impl Tenca {
                             .child(settings_option(
                                 "engine-mode-local",
                                 IconName::Laptop,
-                                "Local engine",
-                                "Runs the shared engine and model on this Mac.",
+                                tr!("Local engine"),
+                                tr!("Runs the shared engine and model on this Mac."),
                                 local_mode,
                                 mode_busy,
                                 cx,
@@ -44,8 +45,8 @@ impl Tenca {
                             .child(settings_option(
                                 "engine-mode-external",
                                 IconName::Cloud,
-                                "External endpoint",
-                                "Sends audio to a remote transcription provider.",
+                                tr!("External endpoint"),
+                                tr!("Sends audio to a remote transcription provider."),
                                 !local_mode,
                                 mode_busy,
                                 cx,
@@ -61,8 +62,8 @@ impl Tenca {
                     .gap_3()
                     .w_full()
                     .child(settings_group_heading(
-                        "Mode",
-                        "Pick when the transcript is written.",
+                        tr!("Mode"),
+                        tr!("Pick when the transcript is written."),
                         cx,
                     ))
                     .child(
@@ -74,8 +75,8 @@ impl Tenca {
                             .child(settings_option(
                                 "transcription-mode-streaming",
                                 IconName::AudioWaveform,
-                                "Streaming",
-                                "Transcript lines appear while the meeting runs.",
+                                tr!("Streaming"),
+                                tr!("Transcript lines appear while the meeting runs."),
                                 transcription_mode == TranscriptionMode::Streaming,
                                 mode_busy,
                                 cx,
@@ -89,8 +90,8 @@ impl Tenca {
                             .child(settings_option(
                                 "transcription-mode-batch",
                                 IconName::FileClock,
-                                "Batch",
-                                "Records both channels and transcribes when you stop.",
+                                tr!("Batch"),
+                                tr!("Records both channels and transcribes when you stop."),
                                 transcription_mode == TranscriptionMode::Batch,
                                 mode_busy,
                                 cx,
@@ -109,12 +110,12 @@ impl Tenca {
         }
         if !local_mode {
             let provider = self.config.remote.provider;
-            let model_help = format!("Leave blank for {}.", provider.default_model());
+            let model_help = tr!("Leave blank for {model}.", model = provider.default_model());
             transcription = transcription.child(
                 settings_surface(cx)
                     .child(settings_group_heading(
-                        "External endpoint",
-                        "Audio is sent to the configured HTTP provider.",
+                        tr!("External endpoint"),
+                        tr!("Audio is sent to the configured HTTP provider."),
                         cx,
                     ))
                     .child(
@@ -123,7 +124,7 @@ impl Tenca {
                             .gap_2()
                             .w_full()
                             .child(
-                                Label::new("Provider")
+                                Label::new(tr!("Provider"))
                                     .text_sm()
                                     .font_weight(FontWeight::MEDIUM),
                             )
@@ -163,36 +164,37 @@ impl Tenca {
                             ),
                     )
                     .child(field_block(
-                        "Endpoint",
-                        Some("Base URL. The provider route is added when sending."),
+                        tr!("Endpoint"),
+                        Some(&tr!("Base URL. The provider route is added when sending.")),
                         Input::new(&self.endpoint)
-                            .aria_label("Transcription endpoint"),
+                            .aria_label(tr!("Transcription endpoint")),
                         cx,
                     ))
                     .child(field_block(
-                        "Model",
+                        tr!("Model"),
                         Some(model_help.as_str()),
                         Input::new(&self.remote_model)
-                            .aria_label("Transcription model"),
+                            .aria_label(tr!("Transcription model")),
                         cx,
                     ))
                     .child(field_block(
-                        "API key",
-                        Some(if provider.needs_api_key() {
-                            "Required. Kept in config.json."
+                        tr!("API key"),
+                        Some((if provider.needs_api_key() {
+                            tr!("Required. Kept in config.json.")
                         } else {
-                            "Optional for compatible servers. Kept in config.json."
-                        }),
+                            tr!("Optional for compatible servers. Kept in config.json.")
+                        })
+                        .as_str()),
                         Input::new(&self.remote_key)
                             .mask_toggle()
-                            .aria_label("Transcription API key"),
+                            .aria_label(tr!("Transcription API key")),
                         cx,
                     ))
                     .child(field_block(
-                        "Language",
-                        Some("Optional code such as es, or multi for Deepgram. Blank or auto sends no language."),
+                        tr!("Language"),
+                        Some(&tr!("Optional code such as es, or multi for Deepgram. Blank or auto sends no language.")),
                         Input::new(&self.remote_language)
-                            .aria_label("Transcription language"),
+                            .aria_label(tr!("Transcription language")),
                         cx,
                     )),
             );

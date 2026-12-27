@@ -1,4 +1,5 @@
 use super::*;
+use crate::tr;
 
 impl Engine {
     pub fn new() -> Self {
@@ -101,9 +102,9 @@ impl Engine {
         };
         if !managed {
             out.phase = if local_endpoint {
-                format!("STT Bridge uses port {}", config.port)
+                tr!("STT Bridge uses port {port}", port = config.port)
             } else {
-                "Remote endpoint".to_string()
+                tr!("Remote endpoint")
             };
             return out;
         }
@@ -115,12 +116,12 @@ impl Engine {
             out.loaded = out.running;
             out.model = llama.model.clone();
             out.phase = if out.running {
-                "Running: model in memory".to_string()
+                tr!("Running: model in memory")
             } else {
                 shared
                     .custom_phase
                     .clone()
-                    .unwrap_or_else(|| "Starting llama.cpp…".to_string())
+                    .unwrap_or_else(|| tr!("Starting llama.cpp…"))
             };
             out.state = if out.error.is_some() {
                 EngineState::Error
@@ -139,7 +140,7 @@ impl Engine {
             out.phase = match &shared.custom_phase {
                 Some(phase) => phase.clone(),
                 None => match sup.phase.as_str() {
-                    "Starting…" => "Starting local engine…".to_string(),
+                    "Starting…" => tr!("Starting local engine…"),
                     other => other.to_string(),
                 },
             };
@@ -169,12 +170,12 @@ impl Engine {
                 out.model = health.model;
             }
             out.phase = if health.loaded {
-                "Running: model in memory".to_string()
+                tr!("Running: model in memory")
             } else {
-                "Running: weights released".to_string()
+                tr!("Running: weights released")
             };
         } else {
-            out.phase = "Stopped".to_string();
+            out.phase = tr!("Stopped");
         }
 
         if let Some(error) = &shared.error {
@@ -236,7 +237,10 @@ impl Engine {
             return Ok(());
         }
         if let Err(message) = config.validate() {
-            return self.fail(format!("STT Bridge config is invalid: {message}"));
+            return self.fail(tr!(
+                "STT Bridge config is invalid: {message}",
+                message = message
+            ));
         }
         let port = config.port;
 
@@ -287,28 +291,43 @@ impl Engine {
     pub fn apply_model(&self, base: &str, model: &str) -> Result<()> {
         let model = config::normalize_model(model);
         if model.is_empty() {
-            return self.fail("Choose a model or type a model ID first.".to_string());
+            return self.fail(tr!("Choose a model or type a model ID first."));
         }
         let current = self.shared_config();
         if !self.is_managed_with(&current, base) {
             return Err(anyhow!(
-                "Set the endpoint to http://127.0.0.1:{}/v1 to use the local engine.",
-                current.port
+                "{}",
+                tr!(
+                    "Set the endpoint to http://127.0.0.1:{port}/v1 to use the local engine.",
+                    port = current.port
+                )
             ));
         }
         if !self.owns_engine() && probe_health(current.port).is_some() {
             return Err(anyhow!(
-                "The local engine is running from another app (for example STT Bridge). Change the model there or close it first."
+                "{}",
+                tr!("The local engine is running from another app (for example STT Bridge). Change the model there or close it first.")
             ));
         }
         let mut config = EngineConfig::load();
         config.model = model;
         if let Err(message) = config.validate() {
-            return self.fail(format!("STT Bridge config is invalid: {message}"));
+            return self.fail(tr!(
+                "STT Bridge config is invalid: {message}",
+                message = message
+            ));
         }
         config
             .save()
-            .map_err(|err| anyhow!("Couldn't save the STT Bridge settings: {err}."))?;
+            .map_err(|err| {
+                anyhow!(
+                    "{}",
+                    tr!(
+                        "Couldn't save the STT Bridge settings: {error}.",
+                        error = err
+                    )
+                )
+            })?;
         let port = config.port;
         if let Ok(mut shared) = self.inner.lock() {
             shared.config = Some(config.clone());
@@ -365,7 +384,8 @@ impl Engine {
 
     pub(super) fn acquire_lock(&self) -> Result<()> {
         let dir = config::data_dir();
-        std::fs::create_dir_all(&dir).context("Couldn't create the STT Bridge data folder.")?;
+        std::fs::create_dir_all(&dir)
+            .context(tr!("Couldn't create the STT Bridge data folder."))?;
         let path = dir.join("engine.lock");
         let file = OpenOptions::new()
             .create(true)
@@ -375,9 +395,12 @@ impl Engine {
             .open(&path)
             .map_err(|err| {
                 anyhow!(
-                    "Couldn't open the engine lock file at {}: {}.",
-                    path.display(),
-                    errors::io_problem(&err)
+                    "{}",
+                    tr!(
+                        "Couldn't open the engine lock file at {path}: {reason}.",
+                        path = path.display(),
+                        reason = errors::io_problem(&err)
+                    )
                 )
             })?;        if file.try_lock().is_err() {
             // Another process is starting or owning the engine. Give it a
@@ -394,10 +417,9 @@ impl Engine {
                 }
                 std::thread::sleep(Duration::from_millis(250));
             }
-            return self.fail(
+            return self.fail(tr!(
                 "Another app is starting the local engine. Wait a moment and press Start again."
-                    .to_string(),
-            );
+            ));
         }
         if let Ok(mut shared) = self.inner.lock() {
             shared.lock = Some(file);

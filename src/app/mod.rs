@@ -27,6 +27,7 @@ use crate::app::views::live::LiveNotesCache;
 use crate::app::views::sidebar::SidebarCache;
 use crate::app::prelude::*;
 use crate::app::util::DownloadRate;
+use tenca::tr;
 
 pub(crate) const COUNT_PULSE_DURATION: Duration = Duration::from_millis(320);
 
@@ -97,30 +98,30 @@ impl SettingsSection {
         }
     }
 
-    fn label(self) -> &'static str {
+    fn label(self) -> String {
         match self {
-            Self::Transcription => "Transcription",
-            Self::Summary => "Summary",
-            Self::Recordings => "Recordings",
-            Self::App => "App",
+            Self::Transcription => tr!("Transcription"),
+            Self::Summary => tr!("Summary"),
+            Self::Recordings => tr!("Recordings"),
+            Self::App => tr!("App"),
         }
     }
 
-    fn description(self) -> &'static str {
+    fn description(self) -> String {
         match self {
-            Self::Transcription => "Engine, models and timing",
-            Self::Summary => "Model, presets and auto summary",
-            Self::Recordings => "Meeting folder and files",
-            Self::App => "Appearance, updates and uninstall",
+            Self::Transcription => tr!("Engine, models and timing"),
+            Self::Summary => tr!("Model, presets and auto summary"),
+            Self::Recordings => tr!("Meeting folder and files"),
+            Self::App => tr!("Appearance, language, updates and uninstall"),
         }
     }
 
-    fn intro(self) -> &'static str {
+    fn intro(self) -> String {
         match self {
-            Self::Transcription => "Choose where audio is transcribed and when the transcript appears.",
-            Self::Summary => "Send finished transcripts and notes to an OpenAI-compatible model.",
-            Self::Recordings => "Where Tenca keeps meeting notes and audio files.",
-            Self::App => "Theme, version, updates and removing Tenca from this Mac.",
+            Self::Transcription => tr!("Choose where audio is transcribed and when the transcript appears."),
+            Self::Summary => tr!("Send finished transcripts and notes to an OpenAI-compatible model."),
+            Self::Recordings => tr!("Where Tenca keeps meeting notes and audio files."),
+            Self::App => tr!("Theme, language, version, updates and removing Tenca from this Mac."),
         }
     }
 
@@ -325,6 +326,7 @@ impl Tenca {
 
         let mut hash = std::collections::hash_map::DefaultHasher::new();
         self.config.ui.sidebar_collapsed.hash(&mut hash);
+        self.config.ui.language.hash(&mut hash);
         self.search_query.hash(&mut hash);
         self.sessions.len().hash(&mut hash);
         for entry in &self.sessions {

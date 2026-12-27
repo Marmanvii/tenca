@@ -1,4 +1,5 @@
 use crate::app::prelude::*;
+use tenca::tr;
 use crate::app::*;
 
 impl Tenca {
@@ -18,9 +19,9 @@ impl Tenca {
         }
         self.checking = true;
         self.notice = Some(Notice::info(if platform::MACOS {
-            "Checking permissions. macOS may ask for your microphone and system audio."
+            tr!("Checking permissions. macOS may ask for your microphone and system audio.")
         } else {
-            "Checking the microphone and the audio monitor…"
+            tr!("Checking the microphone and the audio monitor…")
         }));
         cx.notify();
         cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {

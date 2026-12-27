@@ -1,4 +1,5 @@
 use super::*;
+use crate::tr;
 
 impl Engine {
     /// Downloads one model from the Settings list without changing which model
@@ -7,15 +8,15 @@ impl Engine {
         let model = config::normalize_model(input);
         if let Some(files) = llama_files(&model) {
             if model_is_cached(&model) {
-                return Err(anyhow!("{model} is already downloaded"));
+                return Err(anyhow!("{}", tr!("{model} is already downloaded", model = model)));
             }
             {
                 let shared = self
                     .inner
                     .lock()
-                    .map_err(|_| anyhow!("The local engine is busy. Wait a moment and try again."))?;
+                    .map_err(|_| anyhow!("{}", tr!("The local engine is busy. Wait a moment and try again.")))?;
                 if shared.downloads.contains_key(&model) {
-                    return Err(anyhow!("{model} is already downloading"));
+                    return Err(anyhow!("{}", tr!("{model} is already downloading", model = model)));
                 }
             }
             if let Ok(mut shared) = self.inner.lock() {
@@ -45,23 +46,30 @@ impl Engine {
         }
         if stt_bridge::uninstall::model_dir(&model).is_none() {
             return Err(anyhow!(
-                "{model:?} isn't a Hugging Face model ID Tenca can download. Use a repo ID like org/model."
+                "{}",
+                tr!(
+                    "{model} isn't a Hugging Face model ID Tenca can download. Use a repo ID like org/model.",
+                    model = format!("{model:?}")
+                )
             ));
         }
         if model_is_cached(&model) {
-            return Err(anyhow!("{model} is already downloaded"));
+            return Err(anyhow!("{}", tr!("{model} is already downloaded", model = model)));
         }
         {
             let shared = self
                 .inner
                 .lock()
-                .map_err(|_| anyhow!("The local engine is busy. Wait a moment and try again."))?;
+                .map_err(|_| anyhow!("{}", tr!("The local engine is busy. Wait a moment and try again.")))?;
             if shared.downloads.contains_key(&model) {
-                return Err(anyhow!("{model} is already downloading"));
+                return Err(anyhow!("{}", tr!("{model} is already downloading", model = model)));
             }
         }
         let script = stt_bridge::supervisor::downloader_script()
-            .map_err(|_| anyhow!("Tenca couldn't prepare the model downloader. Check that the STT Bridge folder is writable."))?;
+            .map_err(|_| anyhow!(
+                "{}",
+                tr!("Tenca couldn't prepare the model downloader. Check that the STT Bridge folder is writable.")
+            ))?;
         let dir = config::data_dir();
         let progress_path = dir.join(format!(
             "download-progress-row-{:016x}.json",
@@ -114,16 +122,21 @@ impl Engine {
                 let shared = self
                     .inner
                     .lock()
-                    .map_err(|_| anyhow!("The local engine is busy. Wait a moment and try again."))?;
+                    .map_err(|_| anyhow!("{}", tr!("The local engine is busy. Wait a moment and try again.")))?;
                 if shared.downloads.contains_key(&model) {
                     return Err(anyhow!(
-                        "Wait for the download to finish before deleting {model}."
+                        "{}",
+                        tr!(
+                            "Wait for the download to finish before deleting {model}.",
+                            model = model
+                        )
                     ));
                 }
                 if let Some(llama) = &shared.llama {
                     if llama.model == model {
                         return Err(anyhow!(
-                            "Stop the local engine before deleting the model it is using."
+                            "{}",
+                            tr!("Stop the local engine before deleting the model it is using.")
                         ));
                     }
                 }
@@ -140,9 +153,12 @@ impl Engine {
             if dir.exists() {
                 std::fs::remove_dir_all(&dir).map_err(|err| {
                     anyhow!(
-                        "Couldn't delete the cached model at {}: {}.",
-                        dir.display(),
-                        errors::io_problem(&err)
+                        "{}",
+                        tr!(
+                            "Couldn't delete the cached model at {path}: {reason}.",
+                            path = dir.display(),
+                            reason = errors::io_problem(&err)
+                        )
                     )
                 })?;
             }
@@ -153,18 +169,26 @@ impl Engine {
         }
         if stt_bridge::uninstall::model_dir(&model).is_none() {
             return Err(anyhow!(
-                "{model:?} isn't in Tenca's Hugging Face cache."
+                "{}",
+                tr!(
+                    "{model} isn't in Tenca's Hugging Face cache.",
+                    model = format!("{model:?}")
+                )
             ));
         }
         {
             let shared = self
                 .inner
                 .lock()
-                .map_err(|_| anyhow!("The local engine is busy. Wait a moment and try again."))?;
+                .map_err(|_| anyhow!("{}", tr!("The local engine is busy. Wait a moment and try again.")))?;
             if shared.downloads.contains_key(&model) {
                 return Err(anyhow!(
-                    "Wait for the download to finish before deleting {model}."
-                ));
+                        "{}",
+                        tr!(
+                            "Wait for the download to finish before deleting {model}.",
+                            model = model
+                        )
+                    ));
             }
             if let Some(supervisor) = &shared.supervisor {
                 let status = supervisor.status();
@@ -172,8 +196,9 @@ impl Engine {
                     && status.phase != "Stopped"
                 {
                     return Err(anyhow!(
-                        "Stop the local engine before deleting the model it is using."
-                    ));
+                            "{}",
+                            tr!("Stop the local engine before deleting the model it is using.")
+                        ));
                 }
             }
         }
@@ -182,8 +207,9 @@ impl Engine {
             if let Some(health) = probe_health(port) {
                 if health.model == model {
                     return Err(anyhow!(
-                        "Stop the local engine before deleting the model it is using."
-                    ));
+                            "{}",
+                            tr!("Stop the local engine before deleting the model it is using.")
+                        ));
                 }
             }
         }
@@ -193,9 +219,12 @@ impl Engine {
             freed += entry.size;
             std::fs::remove_dir_all(&entry.dir).map_err(|err| {
                 anyhow!(
-                    "Couldn't delete the cached model at {}: {}.",
-                    entry.dir.display(),
-                    errors::io_problem(&err)
+                    "{}",
+                    tr!(
+                        "Couldn't delete the cached model at {path}: {reason}.",
+                        path = entry.dir.display(),
+                        reason = errors::io_problem(&err)
+                    )
                 )
             })?;
             for blob in &entry.exclusive_blobs {

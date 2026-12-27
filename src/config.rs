@@ -1,5 +1,6 @@
 //! Endpoint selection, stored next to the app's other state.
 
+use crate::tr;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -12,11 +13,32 @@ pub enum AppearanceMode {
     Dark,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Language {
+    #[default]
+    #[serde(rename = "en")]
+    English,
+    #[serde(rename = "es")]
+    Spanish,
+}
+
+impl Language {
+    pub const ALL: [Self; 2] = [Self::English, Self::Spanish];
+
+    pub fn native_name(self) -> &'static str {
+        match self {
+            Self::English => "English",
+            Self::Spanish => "Español",
+        }
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Ui {
     pub sidebar_collapsed: bool,
     pub appearance: AppearanceMode,
+    pub language: Language,
 }
 
 pub const DEFAULT_SUMMARY_PRESET: &str = "standard";
@@ -88,11 +110,11 @@ pub enum RemoteProvider {
 impl RemoteProvider {
     pub const ALL: [Self; 3] = [Self::OpenAiCompatible, Self::OpenAi, Self::Deepgram];
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::OpenAiCompatible => "OpenAI compatible",
-            Self::OpenAi => "OpenAI",
-            Self::Deepgram => "Deepgram",
+            Self::OpenAiCompatible => tr!("OpenAI compatible"),
+            Self::OpenAi => "OpenAI".to_string(),
+            Self::Deepgram => "Deepgram".to_string(),
         }
     }
 
@@ -124,16 +146,16 @@ impl RemoteProvider {
         matches!(self, Self::OpenAi | Self::Deepgram)
     }
 
-    pub fn description(self) -> &'static str {
+    pub fn description(self) -> String {
         match self {
             Self::OpenAiCompatible => {
-                "Any server with POST /audio/transcriptions. API key and language are optional."
+                tr!("Any server with POST /audio/transcriptions. API key and language are optional.")
             }
             Self::OpenAi => {
-                "OpenAI transcription. Requires an API key; the default model is gpt-4o-mini-transcribe."
+                tr!("OpenAI transcription. Requires an API key; the default model is gpt-4o-mini-transcribe.")
             }
             Self::Deepgram => {
-                "Deepgram listen API. Requires an API key; the default model is nova-3."
+                tr!("Deepgram listen API. Requires an API key; the default model is nova-3.")
             }
         }
     }
@@ -257,6 +279,7 @@ mod tests {
         assert_eq!(config.base_url, "http://127.0.0.1:9000/v1");
         assert!(!config.ui.sidebar_collapsed);
         assert_eq!(config.ui.appearance, AppearanceMode::System);
+        assert_eq!(config.ui.language, Language::English);
         assert!(!config.summary.auto);
         assert!(config.summary.model.is_empty());
         assert_eq!(config.summary.preset, DEFAULT_SUMMARY_PRESET);
@@ -360,6 +383,20 @@ mod tests {
             serde_json::from_str(r#"{"ui":{"sidebar_collapsed":true}}"#).unwrap();
         assert!(legacy.ui.sidebar_collapsed);
         assert_eq!(legacy.ui.appearance, AppearanceMode::System);
+    }
+
+    #[test]
+    fn language_round_trips() {
+        let config: Config = serde_json::from_str("{}").unwrap();
+        assert_eq!(config.ui.language, Language::English);
+        let mut spanish = Config::default();
+        spanish.ui.language = Language::Spanish;
+        let text = serde_json::to_string(&spanish).unwrap();
+        assert!(text.contains("\"es\""));
+        let back: Config = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.ui.language, Language::Spanish);
+        assert_eq!(Language::ALL.len(), 2);
+        assert_eq!(Language::Spanish.native_name(), "Español");
     }
 
     #[test]

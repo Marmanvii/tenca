@@ -1,3 +1,4 @@
+use crate::tr;
 use super::*;
 
 #[derive(Clone, Debug)]
@@ -50,13 +51,20 @@ impl Recorder {
         )
         .map_err(|err| match err {
             hound::Error::IoError(io) => anyhow!(
-                "Couldn't create the meeting recording at {}: {}.",
-                path.display(),
-                errors::io_problem(&io)
+                "{}",
+                tr!(
+                    "Couldn't create the meeting recording at {path}: {reason}.",
+                    path = path.display(),
+                    reason = errors::io_problem(&io)
+                )
             ),
             other => anyhow!(
-                "Couldn't create the meeting recording at {}: {other}.",
-                path.display()
+                "{}",
+                tr!(
+                    "Couldn't create the meeting recording at {path}: {error}.",
+                    path = path.display(),
+                    error = other
+                )
             ),
         })?;
         Ok(Self {

@@ -1,6 +1,7 @@
 use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::views::*;
+use tenca::tr;
 
 pub(crate) struct SidebarCache {
     tenca: WeakEntity<Tenca>,
@@ -59,7 +60,7 @@ impl Tenca {
 
         let search_input = Input::new(&self.query)
             .w_full()
-            .aria_label("Search meetings")
+            .aria_label(tr!("Search meetings"))
             .cleanable(true)
             .rounded_lg()
             .bg(cx.theme().popover)
@@ -75,13 +76,13 @@ impl Tenca {
                 .ghost()
                 .compact()
                 .icon(IconName::PanelLeftOpen)
-                .tooltip("Show sidebar")
+                .tooltip(tr!("Show sidebar"))
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx)));
             let search_button = Button::new("sidebar-search")
                 .ghost()
                 .compact()
                 .icon(IconName::Search)
-                .tooltip(format!("Search meetings ({shortcut_search})"))
+                .tooltip(tr!("Search meetings ({shortcut})", shortcut = shortcut_search))
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.config.ui.sidebar_collapsed = false;
                     this.config.save();
@@ -94,7 +95,7 @@ impl Tenca {
                 .w_full()
                 .h(px(32.))
                 .icon(IconName::Plus)
-                .tooltip(format!("New meeting ({shortcut_new})"))
+                .tooltip(tr!("New meeting ({shortcut})", shortcut = shortcut_new))
                 .on_click(cx.listener(|this, _, _, cx| this.start(cx)));
             div()
                 .v_flex()
@@ -110,7 +111,7 @@ impl Tenca {
                 .ghost()
                 .compact()
                 .icon(IconName::PanelLeftClose)
-                .tooltip("Hide sidebar")
+                .tooltip(tr!("Hide sidebar"))
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx)));
             let brand = div()
                 .h_flex()
@@ -137,8 +138,8 @@ impl Tenca {
                 .font_weight(FontWeight::MEDIUM)
                 .shadow_xs()
                 .icon(IconName::Plus)
-                .label("New meeting")
-                .tooltip(format!("New meeting ({shortcut_new})"))
+                .label(tr!("New meeting"))
+                .tooltip(tr!("New meeting ({shortcut})", shortcut = shortcut_new))
                 .on_click(cx.listener(|this, _, _, cx| this.start(cx)));
             div()
                 .v_flex()
@@ -155,11 +156,11 @@ impl Tenca {
         let mut nav_rows: Vec<AnyElement> = Vec::new();
         if self.handle.is_some() || self.checking || self.live {
             let live_label = if self.finishing.is_some() {
-                "Finishing"
+                tr!("Finishing")
             } else if self.handle.is_some() || !self.checking {
-                "Live"
+                tr!("Live")
             } else {
-                "Starting"
+                tr!("Starting")
             };
             let live_active = self.live;
             let dot = if !collapsed && self.handle.is_some() && self.finishing.is_none() {
@@ -220,7 +221,7 @@ impl Tenca {
             sidebar_nav_row(
                 "meetings",
                 IconName::Inbox,
-                "Meetings",
+                tr!("Meetings"),
                 meetings_active,
                 collapsed,
                 count_badge,
@@ -246,8 +247,12 @@ impl Tenca {
             } else {
                 self.sessions.clone()
             };
-            let heading = if searching { "Search results" } else { "Recent" };
-            let count_text = searching.then(|| format!("{} found", entries.len()));
+            let heading = if searching {
+                tr!("Search results")
+            } else {
+                tr!("Recent")
+            };
+            let count_text = searching.then(|| tr!("{count} found", count = entries.len()));
             let mut library = div()
                 .v_flex()
                 .gap_1()
@@ -288,14 +293,14 @@ impl Tenca {
                         .border_color(border.opacity(0.7))
                         .bg(cx.theme().background.opacity(0.55))
                         .child(
-                            Label::new("No matches")
+                            Label::new(tr!("No matches"))
                                 .text_sm()
                                 .font_weight(FontWeight::MEDIUM),
                         )
                         .child(
-                            Label::new(format!(
-                                "Nothing matches \"{}\" in meeting titles or transcripts.",
-                                self.search_query.trim()
+                            Label::new(tr!(
+                                "Nothing matches \"{query}\" in meeting titles or transcripts.",
+                                query = self.search_query.trim()
                             ))
                             .text_xs()
                             .text_color(muted),
@@ -324,9 +329,9 @@ impl Tenca {
                 }
                 if entries.len() > 6 {
                     let label = if searching {
-                        format!("See all {} results", entries.len())
+                        tr!("See all {count} results", count = entries.len())
                     } else {
-                        "All meetings".to_string()
+                        tr!("All meetings")
                     };
                     library = library.child(
                         Button::new("sidebar-all-meetings")
@@ -399,7 +404,7 @@ impl Tenca {
             .child(sidebar_nav_row(
                 "settings",
                 IconName::Settings,
-                "Settings",
+                tr!("Settings"),
                 settings_active,
                 collapsed,
                 settings_trailing,

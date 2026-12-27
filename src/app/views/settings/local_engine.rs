@@ -2,6 +2,7 @@ use crate::app::prelude::*;
 use crate::app::util::*;
 use crate::app::views::*;
 use crate::app::*;
+use tenca::tr;
 
 impl Tenca {
     pub(crate) fn settings_local_engine(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -34,31 +35,36 @@ impl Tenca {
                     engine_status
                         .error
                         .clone()
-                        .unwrap_or_else(|| "Local engine error".to_string()),
+                        .unwrap_or_else(|| tr!("Local engine error")),
                     cx.theme().danger,
                 ),
                 EngineState::Starting => (
-                    format!("Starting: {}", engine_status.phase),
+                    tr!("Starting: {phase}", phase = engine_status.phase),
                     cx.theme().info,
                 ),
                 EngineState::Running => {
                     let origin = if engine_status.owned {
-                        ""
+                        String::new()
                     } else {
-                        ", already running"
+                        tr!(", already running")
                     };
                     let text = if engine_status.loaded {
-                        format!("Running: {} loaded{origin}", engine_status.model)
+                        tr!(
+                            "Running: {model} loaded{origin}",
+                            model = engine_status.model,
+                            origin = origin
+                        )
                     } else {
-                        format!(
-                            "Running: {} (weights released){origin}",
-                            engine_status.model
+                        tr!(
+                            "Running: {model} (weights released){origin}",
+                            model = engine_status.model,
+                            origin = origin
                         )
                     };
                     (text, cx.theme().success)
                 }
                 EngineState::Stopped => (
-                    "Not running. Start a meeting to start it.".to_string(),
+                    tr!("Not running. Start a meeting to start it."),
                     cx.theme().muted_foreground,
                 ),
                 EngineState::Remote => (String::new(), cx.theme().muted_foreground),
@@ -70,9 +76,9 @@ impl Tenca {
                 EngineState::Stopped | EngineState::Remote => IconName::Info,
             };
             let action = if engine_status.running {
-                "Apply & restart"
+                tr!("Apply & restart")
             } else {
-                "Save & start"
+                tr!("Save & start")
             };
 
             let status_panel = div()
@@ -103,25 +109,25 @@ impl Tenca {
                         .gap_2()
                         .w_full()
                         .child(
-                            Label::new(format!(
-                                "Downloading model: {}",
-                                download_status(download, speed, true)
+                            Label::new(tr!(
+                                "Downloading model: {status}",
+                                status = download_status(download, speed, true)
                             ))
                             .text_xs()
                             .text_color(cx.theme().muted_foreground),
                         )
                         .child(progress_bar(
                             "engine-download-progress",
-                            "Model download progress",
+                            tr!("Model download progress"),
                             download.fraction(),
                             download.total == 0,
                             cx,
                         ))
                 }))
                 .child(
-                    Label::new(format!(
-                        "Shared with STT Bridge: {}",
-                        engine_status.data_dir.display()
+                    Label::new(tr!(
+                        "Shared with STT Bridge: {path}",
+                        path = engine_status.data_dir.display()
                     ))
                     .text_xs()
                     .text_color(cx.theme().muted_foreground),
@@ -167,7 +173,7 @@ impl Tenca {
                         let selectable = cached;
                         let download_id = id.clone();
                         let download_label_for_click = display.clone();
-                        let download_accessibility = format!("Download progress for {id}");
+                        let download_accessibility = tr!("Download progress for {id}", id = id);
                         let delete_id = id.clone();
                         let delete_label_for_click = display.clone();
                         let title_color = if cached {
@@ -257,9 +263,9 @@ impl Tenca {
                                         .w_full()
                                         .mt(px(2.))
                                         .child(
-                                            Label::new(format!(
-                                                "Downloading: {}",
-                                                download_status(download, row_speed, true)
+                                            Label::new(tr!(
+                                                "Downloading: {status}",
+                                                status = download_status(download, row_speed, true)
                                             ))
                                             .text_xs()
                                             .text_color(cx.theme().muted_foreground),
@@ -295,7 +301,7 @@ impl Tenca {
                                                 .text_color(cx.theme().success),
                                         )
                                         .child(
-                                            Label::new("Downloaded")
+                                            Label::new(tr!("Downloaded"))
                                                 .text_xs()
                                                 .text_color(cx.theme().success),
                                         )
@@ -304,7 +310,7 @@ impl Tenca {
                                     let download_id = download_id.clone();
                                     let label = download_label_for_click.clone();
                                     outline_button(format!("engine-download-{index}"))
-                                        .label("Download")
+                                        .label(tr!("Download"))
                                         .disabled(busy)
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.download_model(
@@ -318,7 +324,7 @@ impl Tenca {
                                     Button::new(format!("engine-delete-{index}"))
                                         .custom(danger_ghost(cx))
                                         .compact()
-                                        .label("Delete")
+                                        .label(tr!("Delete"))
                                         .disabled(delete_disabled)
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.delete_model_cache(
@@ -334,8 +340,8 @@ impl Tenca {
             Some(
                     settings_surface(cx)
                         .child(settings_group_heading(
-                            "Local engine",
-                            "Models load on demand and release their weights when idle.",
+                            tr!("Local engine"),
+                            tr!("Models load on demand and release their weights when idle."),
                             cx,
                         ))
                         .child(status_panel)
@@ -350,12 +356,12 @@ impl Tenca {
                                         .gap_1()
                                         .w_full()
                                         .child(
-                                            Label::new("Available models")
+                                            Label::new(tr!("Available models"))
                                                 .text_base()
                                                 .font_weight(FontWeight::MEDIUM),
                                         )
                                         .child(
-                                            Label::new("Downloaded models can be selected. Delete removes the cached files.")
+                                            Label::new(tr!("Downloaded models can be selected. Delete removes the cached files."))
                                                 .text_xs()
                                                 .text_color(cx.theme().muted_foreground),
                                         ),
@@ -363,10 +369,10 @@ impl Tenca {
                                 .child(model_list),
                         )
                         .child(field_block(
-                            "Model or custom id",
+                            tr!("Model or custom id"),
                             None,
                             Input::new(&self.engine_model)
-                                .aria_label("Local engine model"),
+                                .aria_label(tr!("Local engine model")),
                             cx,
                         ))
                         .child(
@@ -387,7 +393,7 @@ impl Tenca {
                                         })),
                                 )
                                 .child(
-                                    Label::new("Saved to STT Bridge's config.json.")
+                                    Label::new(tr!("Saved to STT Bridge's config.json."))
                                         .text_xs()
                                         .text_color(cx.theme().muted_foreground),
                                 ),
@@ -398,14 +404,14 @@ impl Tenca {
             Some(
                     settings_surface(cx)
                         .child(settings_group_heading(
-                            "Local engine",
-                            "STT Bridge is running outside Tenca.",
+                            tr!("Local engine"),
+                            tr!("STT Bridge is running outside Tenca."),
                             cx,
                         ))
                         .child(
-                            Label::new(format!(
-                                "STT Bridge is configured for port {}. Point the endpoint at http://127.0.0.1:{}/v1 to use the local engine, or keep this port for another local server.",
-                                engine_status.port, engine_status.port
+                            Label::new(tr!(
+                                "STT Bridge is configured for port {port}. Point the endpoint at http://127.0.0.1:{port}/v1 to use the local engine, or keep this port for another local server.",
+                                port = engine_status.port
                             ))
                             .text_sm()
                             .text_color(cx.theme().muted_foreground),

@@ -1,3 +1,4 @@
+use crate::tr;
 use super::*;
 
 pub(super) fn parse_clock(text: &str) -> Option<f64> {
@@ -154,9 +155,12 @@ pub fn parse(text: &str) -> Meeting {
 pub fn read(path: &Path) -> Result<Meeting> {
     let text = std::fs::read_to_string(path).map_err(|err| {
         anyhow!(
-            "Couldn't read the meeting file at {}: {}.",
-            path.display(),
-            errors::io_problem(&err)
+            "{}",
+            tr!(
+                "Couldn't read the meeting file at {path}: {reason}.",
+                path = path.display(),
+                reason = errors::io_problem(&err)
+            )
         )
     })?;
     Ok(parse(&text))

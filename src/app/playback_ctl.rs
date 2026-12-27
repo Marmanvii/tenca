@@ -1,4 +1,5 @@
 use crate::app::prelude::*;
+use tenca::tr;
 use crate::app::*;
 
 impl Tenca {
@@ -129,7 +130,7 @@ impl Tenca {
         match std::fs::remove_file(&audio_path) {
             Ok(()) => {
                 self.confirm_audio_delete = false;
-                self.notice = Some(Notice::info("Deleted meeting audio."));
+                self.notice = Some(Notice::info(tr!("Deleted meeting audio.")));
             }
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
                 self.confirm_audio_delete = false;
@@ -137,9 +138,9 @@ impl Tenca {
             Err(err) => {
                 self.confirm_audio_delete = false;
                 self.notice = Some(Notice::error(
-                    format!(
-                        "Couldn't delete the recording: {}.",
-                        errors::io_problem(&err)
+                    tr!(
+                        "Couldn't delete the recording: {reason}.",
+                        reason = errors::io_problem(&err)
                     ),
                     None,
                 ));

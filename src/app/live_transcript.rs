@@ -6,6 +6,7 @@ use gpui_kit::base::{v_virtual_list, VirtualListScrollHandle};
 
 use crate::app::COUNT_PULSE_DURATION;
 use crate::app::prelude::*;
+use tenca::tr;
 use crate::app::views::live::listening_dots;
 use crate::app::views::*;
 
@@ -214,10 +215,11 @@ impl Render for LiveTranscript {
 
         let at_bottom = self.scroll.max_offset().y + self.scroll.offset().y <= px(24.);
         let line_count = self.lines.len();
-        let line_detail = format!(
-            "{line_count} {}",
-            if line_count == 1 { "line" } else { "lines" }
-        );
+        let line_detail = if line_count == 1 {
+            tr!("{count} line", count = line_count)
+        } else {
+            tr!("{count} lines", count = line_count)
+        };
         let batch_badge = (self.mode == TranscriptionMode::Batch).then(|| {
             div()
                 .rounded_full()
@@ -227,7 +229,7 @@ impl Render for LiveTranscript {
                 .px_2()
                 .py(px(1.))
                 .child(
-                    Label::new("Transcript after stop")
+                    Label::new(tr!("Transcript after stop"))
                         .text_xs()
                         .text_color(muted),
                 )
@@ -254,7 +256,7 @@ impl Render for LiveTranscript {
             .items_center()
             .gap_3()
             .w_full()
-            .child(section_label("Transcript"))
+            .child(section_label(tr!("Transcript")))
             .child(count_badge)
             .children(batch_badge)
             .child(div().flex_1())
@@ -263,7 +265,7 @@ impl Render for LiveTranscript {
                     .accessibility_id("jump-to-latest")
                     .ghost()
                     .compact()
-                    .label("Jump to latest")
+                    .label(tr!("Jump to latest"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         if !this.lines.is_empty() {
                             this.scroll.scroll_to_item(
@@ -294,9 +296,9 @@ impl Render for LiveTranscript {
                     )))
                     .child(
                         Label::new(match self.mode {
-                            TranscriptionMode::Streaming => "Listening for speech…",
+                            TranscriptionMode::Streaming => tr!("Listening for speech…"),
                             TranscriptionMode::Batch => {
-                                "Recording. Transcript appears when you stop."
+                                tr!("Recording. Transcript appears when you stop.")
                             }
                         })
                         .text_sm()

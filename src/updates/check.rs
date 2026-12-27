@@ -1,5 +1,6 @@
 use super::*;
 use super::download::curl;
+use crate::tr;
 
 pub(super) fn target_asset() -> &'static str {
     #[cfg(target_os = "macos")]
@@ -33,7 +34,11 @@ pub(super) fn appimage_path() -> Option<PathBuf> {
 
 /// `Some` only when the published tag is newer than the running build.
 pub fn check() -> Result<Option<Release>> {
-    anyhow::ensure!(supported(), "Automatic updates aren't available in this build.");
+    anyhow::ensure!(
+        supported(),
+        "{}",
+        tr!("Automatic updates aren't available in this build.")
+    );
     let json = latest_json()?;
     let Some(release) = release_from(&json, target_asset())? else {
         return Ok(None);
@@ -49,7 +54,12 @@ pub(super) fn latest_json() -> Result<serde_json::Value> {
         "https://api.github.com/repos/{REPO}/releases/latest"
     ))?;
     serde_json::from_slice(&body)
-        .map_err(|_| anyhow!("GitHub's response couldn't be read. Try again in a moment."))
+        .map_err(|_| {
+            anyhow!(
+                "{}",
+                tr!("GitHub's response couldn't be read. Try again in a moment.")
+            )
+        })
 }
 
 pub(super) fn checked_asset_name(name: &str) -> Result<&str> {
@@ -59,7 +69,8 @@ pub(super) fn checked_asset_name(name: &str) -> Result<&str> {
             && !name.contains('\\')
             && name != "."
             && name != "..",
-        "The release has an invalid update file name."
+        "{}",
+        tr!("The release has an invalid update file name.")
     );
     Ok(name)
 }
@@ -85,12 +96,19 @@ pub(super) fn release_from(json: &serde_json::Value, asset_name: &str) -> Result
         asset: asset_url(asset_name)
             .ok_or_else(|| {
                 anyhow!(
-                    "This release doesn't include {asset_name} yet. Try again once publishing finishes."
+                    "{}",
+                    tr!(
+                        "This release doesn't include {asset_name} yet. Try again once publishing finishes.",
+                        asset_name = asset_name
+                    )
                 )
             })?,
         asset_name: asset_name.to_string(),
         sums: asset_url("sha256sums.txt").ok_or_else(|| {
-            anyhow!("This release is missing its checksum file. Try again once publishing finishes.")
+            anyhow!(
+                "{}",
+                tr!("This release is missing its checksum file. Try again once publishing finishes.")
+            )
         })?,
         page: json["html_url"].as_str().unwrap_or_default().to_string(),
         version,
@@ -105,7 +123,11 @@ pub(super) fn expected_checksum(sums: &str, asset_name: &str) -> Result<String> 
         })
         .ok_or_else(|| {
             anyhow!(
-                "The release checksum file doesn't list {asset_name}. Try again once publishing finishes."
+                "{}",
+                tr!(
+                    "The release checksum file doesn't list {asset_name}. Try again once publishing finishes.",
+                    asset_name = asset_name
+                )
             )
         })
 }
@@ -118,14 +140,20 @@ pub(super) fn sha256_file(path: &Path) -> Result<String> {
             .arg(path)
             .arg("SHA256")
             .output()
-            .context("certutil is required to verify updates. Install it and try again.")?;
+            .context(tr!("certutil is required to verify updates. Install it and try again."))?;
         anyhow::ensure!(
             output.status.success(),
-            "certutil couldn't hash the update."
+            "{}",
+            tr!("certutil couldn't hash the update.")
         );
         let text = String::from_utf8_lossy(&output.stdout);
         return certutil_sha256(&text)
-            .ok_or_else(|| anyhow!("certutil couldn't read the update's SHA-256 hash."));
+            .ok_or_else(|| {
+                anyhow!(
+                    "{}",
+                    tr!("certutil couldn't read the update's SHA-256 hash.")
+                )
+            });
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -151,7 +179,8 @@ pub(super) fn sha256_file(path: &Path) -> Result<String> {
             }
         }
         Err(anyhow!(
-            "Couldn't verify the update because sha256sum or shasum isn't installed."
+            "{}",
+            tr!("Couldn't verify the update because sha256sum or shasum isn't installed.")
         ))
     }
 }

@@ -1,4 +1,5 @@
 use crate::app::prelude::*;
+use tenca::tr;
 use crate::app::*;
 
 impl Tenca {
@@ -98,9 +99,9 @@ impl Tenca {
                             if manual {
                                 this.update(&mut cx, |this, cx| {
                                     this.update_in_flight = false;
-                                    this.update = UpdateState::Failed(
-                                        "Couldn't check for updates. Try again.".to_string(),
-                                    );
+                                    this.update = UpdateState::Failed(tr!(
+                                        "Couldn't check for updates. Try again."
+                                    ));
                                     cx.notify();
                                 })
                                 .ok();
@@ -170,8 +171,11 @@ impl Tenca {
         self.config.updates.notified_version = Some(release.version.clone());
         self.config.save();
         platform::notify(
-            "Tenca update available",
-            &format!("Tenca {} is available to download.", release.version),
+            &tr!("Tenca update available"),
+            &tr!(
+                "Tenca {version} is available to download.",
+                version = release.version
+            ),
         );
     }
 
@@ -226,9 +230,9 @@ impl Tenca {
                         }
                         Err(TryRecvError::Disconnected) => {
                             this.update(&mut cx, |this, cx| {
-                                this.update = UpdateState::Failed(
-                                    "The update download stopped unexpectedly. Try again.".to_string(),
-                                );
+                                this.update = UpdateState::Failed(tr!(
+                                    "The update download stopped unexpectedly. Try again."
+                                ));
                                 cx.notify();
                             })
                             .ok();
@@ -245,8 +249,11 @@ impl Tenca {
         match updates::apply(&archive) {
             Ok(()) => cx.quit(),
             Err(err) => {
-                self.update =
-                    UpdateState::Failed(format!("Couldn't install version {version}. {err}"));
+                self.update = UpdateState::Failed(tr!(
+                    "Couldn't install version {version}. {error}",
+                    version = version,
+                    error = err
+                ));
                 cx.notify();
             }
         }

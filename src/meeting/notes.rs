@@ -1,3 +1,4 @@
+use crate::tr;
 use super::*;
 
 pub(super) fn clock(seconds: f64) -> String {
@@ -35,9 +36,12 @@ pub fn transcript_line(line: &Line) -> String {
 pub fn write_notes(path: &Path, notes: &[Note]) -> Result<()> {
     let text = std::fs::read_to_string(path).map_err(|err| {
         anyhow!(
-            "Couldn't read the meeting file at {}: {}.",
-            path.display(),
-            errors::io_problem(&err)
+            "{}",
+            tr!(
+                "Couldn't read the meeting file at {path}: {reason}.",
+                path = path.display(),
+                reason = errors::io_problem(&err)
+            )
         )
     })?;
     let lines: Vec<&str> = text.lines().collect();
@@ -107,9 +111,12 @@ pub fn write_notes(path: &Path, notes: &[Note]) -> Result<()> {
     }
     std::fs::write(path, out).map_err(|err| {
         anyhow!(
-            "Couldn't save the meeting file at {}: {}.",
-            path.display(),
-            errors::io_problem(&err)
+            "{}",
+            tr!(
+                "Couldn't save the meeting file at {path}: {reason}.",
+                path = path.display(),
+                reason = errors::io_problem(&err)
+            )
         )
     })?;
     Ok(())
@@ -153,9 +160,12 @@ pub fn insert_note(path: &Path, index: usize, note: Note) -> Result<()> {
 pub fn write_summary(path: &Path, markdown: &str, model: &str) -> Result<()> {
     let text = std::fs::read_to_string(path).map_err(|err| {
         anyhow!(
-            "Couldn't read the meeting file at {}: {}.",
-            path.display(),
-            errors::io_problem(&err)
+            "{}",
+            tr!(
+                "Couldn't read the meeting file at {path}: {reason}.",
+                path = path.display(),
+                reason = errors::io_problem(&err)
+            )
         )
     })?;
     let mut lines: Vec<String> = text.lines().map(|line| line.to_string()).collect();
@@ -211,9 +221,12 @@ pub fn write_summary(path: &Path, markdown: &str, model: &str) -> Result<()> {
     out.push('\n');
     std::fs::write(path, out).map_err(|err| {
         anyhow!(
-            "Couldn't save the meeting file at {}: {}.",
-            path.display(),
-            errors::io_problem(&err)
+            "{}",
+            tr!(
+                "Couldn't save the meeting file at {path}: {reason}.",
+                path = path.display(),
+                reason = errors::io_problem(&err)
+            )
         )
     })?;
     Ok(())

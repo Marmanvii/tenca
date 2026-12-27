@@ -1,5 +1,6 @@
 use crate::app::prelude::*;
 use crate::app::*;
+use tenca::tr;
 
 impl Tenca {
     pub(crate) fn copy_export(&mut self, kind: ExportKind, cx: &mut Context<Self>) {
@@ -10,7 +11,7 @@ impl Tenca {
             return;
         };
         if platform::copy(&kind.text(meeting)) {
-            self.notice = Some(Notice::info(format!("Copied {}.", kind.label())));
+            self.notice = Some(Notice::info(tr!("Copied {kind}.", kind = kind.label())));
             let target = match kind {
                 ExportKind::Transcript => Copied::Transcript,
                 ExportKind::Summary => Copied::Summary,
@@ -18,7 +19,10 @@ impl Tenca {
             self.flash_copied(target, path, cx);
         } else {
             self.notice = Some(Notice::error(
-                format!("Couldn't copy the {} to the clipboard.", kind.label()),
+                tr!(
+                    "Couldn't copy the {kind} to the clipboard.",
+                    kind = kind.label()
+                ),
                 None,
             ));
             cx.notify();
@@ -28,7 +32,7 @@ impl Tenca {
     pub(crate) fn copy_markdown(&mut self, path: &Path, cx: &mut Context<Self>) {
         let Ok(text) = std::fs::read_to_string(path) else {
             self.notice = Some(Notice::error(
-                "Couldn't read the meeting file to copy it.",
+                tr!("Couldn't read the meeting file to copy it."),
                 None,
             ));
             cx.notify();
@@ -37,7 +41,10 @@ impl Tenca {
         if platform::copy(&text) {
             self.flash_copied(Copied::Markdown, path.to_path_buf(), cx);
         } else {
-            self.notice = Some(Notice::error("Couldn't copy to the clipboard.", None));
+            self.notice = Some(Notice::error(
+                tr!("Couldn't copy to the clipboard."),
+                None,
+            ));
             cx.notify();
         }
     }
@@ -96,14 +103,15 @@ impl Tenca {
                                     .file_name()
                                     .map(|name| name.to_string_lossy().to_string())
                                     .unwrap_or_else(|| target.display().to_string());
-                                this.notice = Some(Notice::info(format!("Saved {name}.")));
+                                this.notice = Some(Notice::info(tr!("Saved {name}.", name = name)));
                             }
                             Err(err) => {
                                 this.notice = Some(Notice::error(
-                                    format!(
-                                        "Couldn't save the {label} to {}: {}.",
-                                        target.display(),
-                                        errors::io_problem(&err)
+                                    tr!(
+                                        "Couldn't save the {label} to {path}: {reason}.",
+                                        label = label,
+                                        path = target.display(),
+                                        reason = errors::io_problem(&err)
                                     ),
                                     None,
                                 ));
@@ -113,13 +121,13 @@ impl Tenca {
                         Ok(Err(err)) => {
                             eprintln!("save dialog: {err:#}");
                             this.notice = Some(Notice::error(
-                                "Couldn't open the save dialog. Check that a system file picker is available, then try again.",
+                                tr!("Couldn't open the save dialog. Check that a system file picker is available, then try again."),
                                 None,
                             ));
                         }
                         Err(_) => {
                             this.notice = Some(Notice::error(
-                                "The save dialog closed before a file was chosen.",
+                                tr!("The save dialog closed before a file was chosen."),
                                 None,
                             ));
                         }

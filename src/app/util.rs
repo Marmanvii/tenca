@@ -4,6 +4,7 @@ use std::time::Instant;
 use tenca::engine::{DownloadState, EngineStatus};
 use tenca::session;
 use tenca::uninstall;
+use tenca::tr;
 
 pub(crate) fn clock(seconds: f64) -> String {
     let total = seconds.max(0.0) as u64;
@@ -20,15 +21,35 @@ pub(crate) fn clock(seconds: f64) -> String {
 }
 
 pub(crate) fn when(name: &str) -> String {
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    let months = [
+        tr!("Jan"),
+        tr!("Feb"),
+        tr!("Mar"),
+        tr!("Apr"),
+        tr!("May"),
+        tr!("Jun"),
+        tr!("Jul"),
+        tr!("Aug"),
+        tr!("Sep"),
+        tr!("Oct"),
+        tr!("Nov"),
+        tr!("Dec"),
     ];
     let parts: Vec<&str> = name.split('-').collect();
     if parts.len() >= 4 {
-        let month = parts[1].parse::<usize>().ok().and_then(|m| MONTHS.get(m.wrapping_sub(1)));
+        let month = parts[1]
+            .parse::<usize>()
+            .ok()
+            .and_then(|m| months.get(m.wrapping_sub(1)));
         let time = parts[3];
         if let (Some(month), true) = (month, time.len() >= 4) {
-            return format!("{month} {}, {}:{}", parts[2], &time[0..2], &time[2..4]);
+            let clock = format!("{}:{}", &time[0..2], &time[2..4]);
+            return tr!(
+                "{month} {day}, {time}",
+                month = month,
+                day = parts[2],
+                time = clock
+            );
         }
     }
     name.to_string()
@@ -122,7 +143,7 @@ pub(crate) fn span_text(seconds: u64) -> String {
 
 pub(crate) fn download_status(download: &DownloadState, speed: f64, include_file: bool) -> String {
     if download.total == 0 {
-        return "Preparing download…".to_string();
+        return tr!("Preparing download…");
     }
     let mut text = format!(
         "{} ({:.0}%)",
@@ -136,8 +157,10 @@ pub(crate) fn download_status(download: &DownloadState, speed: f64, include_file
             let remaining = download.total - download.downloaded;
             let seconds = (remaining as f64 / speed).ceil() as u64;
             text.push_str(", ");
-            text.push_str(&span_text(seconds));
-            text.push_str(" left");
+            text.push_str(&tr!(
+                "{time} left",
+                time = span_text(seconds)
+            ));
         }
     }
     if include_file && !download.file.is_empty() {
@@ -149,34 +172,34 @@ pub(crate) fn download_status(download: &DownloadState, speed: f64, include_file
 
 pub(crate) fn engine_notice(status: &EngineStatus, speed: f64) -> (String, Option<f32>) {
     if let Some(error) = &status.error {
-        let message = if error.starts_with("Local engine")
-            || error.starts_with("The local engine")
-            || error.starts_with("Couldn't start the local engine")
+        let message = if error.starts_with(&tr!("Local engine").as_str())
+            || error.starts_with(&tr!("The local engine").as_str())
+            || error.starts_with(&tr!("Couldn't start the local engine").as_str())
             || error.starts_with("llama.cpp")
-            || error.starts_with("Download ")
-            || error.starts_with("Choose a model")
+            || error.starts_with(&tr!("Download ").as_str())
+            || error.starts_with(&tr!("Choose a model").as_str())
         {
             error.clone()
         } else {
-            format!("Local engine: {error}")
+            tr!("Local engine: {error}", error = error)
         };
         return (message, None);
     }
     if let Some(download) = &status.download {
         return (
-            format!(
-                "Local engine: downloading model, {}",
-                download_status(download, speed, false)
+            tr!(
+                "Local engine: downloading model, {status}",
+                status = download_status(download, speed, false)
             ),
             Some(download.fraction()),
         );
     }
     if status.phase.is_empty() {
         (
-            "Checking the endpoint, permissions and input…".to_string(),
+            tr!("Checking the endpoint, permissions and input…"),
             None,
         )
     } else {
-        (format!("Local engine: {}", status.phase), None)
+        (tr!("Local engine: {phase}", phase = status.phase), None)
     }
 }

@@ -1,5 +1,6 @@
 //! One markdown file per listening session, flushed as lines arrive.
 
+use crate::tr;
 use crate::errors;
 use anyhow::{anyhow, Result};
 use std::fs::{File, OpenOptions};
@@ -63,7 +64,13 @@ pub fn title_of(path: &Path) -> String {
 
 pub fn set_title(path: &Path, title: &str) -> Result<()> {
     let text = std::fs::read_to_string(path)
-        .map_err(|err| anyhow!("Couldn't read the meeting file: {}.", errors::io_problem(&err)))?;
+        .map_err(|err| anyhow!(
+            "{}",
+            tr!(
+                "Couldn't read the meeting file: {reason}.",
+                reason = errors::io_problem(&err)
+            )
+        ))?;
     let mut out = String::with_capacity(text.len());
     let mut replaced = false;
     for line in text.lines() {
@@ -77,7 +84,13 @@ pub fn set_title(path: &Path, title: &str) -> Result<()> {
         out.push('\n');
     }
     std::fs::write(path, out)
-        .map_err(|err| anyhow!("Couldn't save the title: {}.", errors::io_problem(&err)))?;
+        .map_err(|err| anyhow!(
+            "{}",
+            tr!(
+                "Couldn't save the title: {reason}.",
+                reason = errors::io_problem(&err)
+            )
+        ))?;
     Ok(())
 }
 
@@ -143,9 +156,12 @@ impl Session {
     pub fn create_in(dir: PathBuf) -> Result<Self> {
         std::fs::create_dir_all(&dir).map_err(|err| {
             anyhow!(
-                "Couldn't create the meeting folder at {}: {}.",
-                dir.display(),
-                errors::io_problem(&err)
+                "{}",
+                tr!(
+                    "Couldn't create the meeting folder at {path}: {reason}.",
+                    path = dir.display(),
+                    reason = errors::io_problem(&err)
+                )
             )
         })?;
         let started = OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc());
@@ -166,9 +182,12 @@ impl Session {
         }
         let mut file = File::create(&path).map_err(|err| {
             anyhow!(
-                "Couldn't create the meeting file at {}: {}.",
-                path.display(),
-                errors::io_problem(&err)
+                "{}",
+                tr!(
+                    "Couldn't create the meeting file at {path}: {reason}.",
+                    path = path.display(),
+                    reason = errors::io_problem(&err)
+                )
             )
         })?;
         writeln!(
@@ -184,9 +203,12 @@ impl Session {
         )
         .map_err(|err| {
             anyhow!(
-                "Couldn't write the meeting file at {}: {}.",
-                path.display(),
-                errors::io_problem(&err)
+                "{}",
+                tr!(
+                    "Couldn't write the meeting file at {path}: {reason}.",
+                    path = path.display(),
+                    reason = errors::io_problem(&err)
+                )
             )
         })?;
         Ok(Self { path, started })
@@ -224,9 +246,12 @@ impl Session {
             .open(&self.path)
             .map_err(|err| {
                 anyhow!(
-                    "Couldn't write the transcript to {}: {}.",
-                    self.path.display(),
-                    errors::io_problem(&err)
+                    "{}",
+                    tr!(
+                        "Couldn't write the transcript to {path}: {reason}.",
+                        path = self.path.display(),
+                        reason = errors::io_problem(&err)
+                    )
                 )
             })?;
         writeln!(
@@ -238,16 +263,22 @@ impl Session {
         )
         .map_err(|err| {
             anyhow!(
-                "Couldn't write the transcript to {}: {}.",
-                self.path.display(),
-                errors::io_problem(&err)
-            )
+                    "{}",
+                    tr!(
+                        "Couldn't write the transcript to {path}: {reason}.",
+                        path = self.path.display(),
+                        reason = errors::io_problem(&err)
+                    )
+                )
         })?;
         file.flush().map_err(|err| {
             anyhow!(
-                "Couldn't save the transcript to {}: {}.",
-                self.path.display(),
-                errors::io_problem(&err)
+                "{}",
+                tr!(
+                    "Couldn't save the transcript to {path}: {reason}.",
+                    path = self.path.display(),
+                    reason = errors::io_problem(&err)
+                )
             )
         })?;
         Ok(())

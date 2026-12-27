@@ -2,6 +2,7 @@
 
 use crate::config::{SummaryConfig, SummaryPreset, DEFAULT_SUMMARY_PRESET};
 use crate::errors;
+use crate::tr;
 use crate::meeting::{Meeting, Note};
 use anyhow::{anyhow, Result};
 use std::time::Duration;
@@ -53,6 +54,26 @@ pub fn presets(settings: &SummaryConfig) -> Vec<SummaryPreset> {
     let mut all = builtin_presets();
     all.extend(settings.presets.iter().cloned());
     all
+}
+
+pub fn preset_display_name(preset: &SummaryPreset) -> String {
+    match preset.id.as_str() {
+        DEFAULT_SUMMARY_PRESET => tr!("Standard"),
+        "brief" => tr!("Brief"),
+        "action-items" => tr!("Action items"),
+        "detailed" => tr!("Detailed"),
+        _ => preset.name.clone(),
+    }
+}
+
+pub fn preset_display_instructions(preset: &SummaryPreset) -> String {
+    match preset.id.as_str() {
+        DEFAULT_SUMMARY_PRESET => tr!("Use short sections such as Overview, Decisions and Follow-ups when they fit the content. Write action items as Markdown task list items (`- [ ]`), with an owner or due date when the meeting states one."),
+        "brief" => tr!("Keep it short: a two or three sentence overview followed by at most five key points. Skip minor details and use no more than two headings."),
+        "action-items" => tr!("Focus on what happens next. List decisions and action items as Markdown task list items (`- [ ]`), each with an owner and due date when the meeting states one. Add a short overview only when the outcome needs context."),
+        "detailed" => tr!("Write a thorough summary with sections such as Context, Discussion, Decisions, Action items and Open questions when they fit the content. Capture important details, numbers and differing views, and write action items as Markdown task list items (`- [ ]`)."),
+        _ => preset.instructions.clone(),
+    }
 }
 
 pub fn builtin_presets() -> Vec<SummaryPreset> {

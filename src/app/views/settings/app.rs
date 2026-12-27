@@ -1,6 +1,7 @@
 use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::views::*;
+use tenca::tr;
 
 impl Tenca {
     pub(crate) fn settings_app(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -9,6 +10,7 @@ impl Tenca {
             .gap_5()
             .w_full()
             .child(self.appearance_card(cx))
+            .child(self.language_card(cx))
             .child(self.about_card(cx))
             .child(self.uninstall_card(cx))
             .into_any_element()
@@ -18,8 +20,8 @@ impl Tenca {
         let appearance = self.config.ui.appearance;
         settings_surface(cx)
             .child(settings_group_heading(
-                "Appearance",
-                "Choose a light or dark interface, or follow the system.",
+                tr!("Appearance"),
+                tr!("Choose a light or dark interface, or follow the system."),
                 cx,
             ))
             .child(
@@ -31,8 +33,8 @@ impl Tenca {
                     .child(settings_option(
                         "appearance-light",
                         IconName::Sun,
-                        "Light",
-                        "Bright surfaces, dark text.",
+                        tr!("Light"),
+                        tr!("Bright surfaces, dark text."),
                         appearance == AppearanceMode::Light,
                         false,
                         cx,
@@ -43,8 +45,8 @@ impl Tenca {
                     .child(settings_option(
                         "appearance-dark",
                         IconName::Moon,
-                        "Dark",
-                        "Dim surfaces, light text.",
+                        tr!("Dark"),
+                        tr!("Dim surfaces, light text."),
                         appearance == AppearanceMode::Dark,
                         false,
                         cx,
@@ -55,8 +57,8 @@ impl Tenca {
                     .child(settings_option(
                         "appearance-system",
                         IconName::Monitor,
-                        "System",
-                        "Follow the system appearance.",
+                        tr!("System"),
+                        tr!("Follow the system appearance."),
                         appearance == AppearanceMode::System,
                         false,
                         cx,
@@ -67,68 +69,112 @@ impl Tenca {
             )
     }
 
+    pub(crate) fn language_card(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let language = self.config.ui.language;
+        settings_surface(cx)
+            .child(settings_group_heading(
+                tr!("Language"),
+                tr!("Choose the language Tenca uses for its interface."),
+                cx,
+            ))
+            .child(
+                div()
+                    .h_flex()
+                    .items_stretch()
+                    .gap_3()
+                    .w_full()
+                    .children(Language::ALL.into_iter().map(|option| {
+                        let selected = language == option;
+                        let id = match option {
+                            Language::English => "language-english",
+                            Language::Spanish => "language-spanish",
+                        };
+                        let detail = match option {
+                            Language::English => tr!("Use Tenca in English."),
+                            Language::Spanish => tr!("Use Tenca in Spanish."),
+                        };
+                        settings_option(
+                            id,
+                            IconName::Globe,
+                            option.native_name(),
+                            detail,
+                            selected,
+                            false,
+                            cx,
+                            move |this, _, cx| this.set_language(option, cx),
+                        )
+                    })),
+            )
+    }
+
     pub(crate) fn about_card(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let version = format!("Version {}", updates::current());
+        let version = tr!("Version {version}", version = updates::current());
         let (status, status_color, action): (String, Hsla, AnyElement) = if !updates::supported() {
             (
-                "Automatic updates are not available in this build.".to_string(),
+                tr!("Automatic updates are not available in this build."),
                 cx.theme().muted_foreground,
                 div().into_any_element(),
             )
         } else {
             match self.update.clone() {
             UpdateState::Idle => (
-                "Check GitHub for a newer release.".to_string(),
+                tr!("Check GitHub for a newer release."),
                 cx.theme().muted_foreground,
                 outline_button("check-updates")
-                    .label("Check for updates")
+                    .label(tr!("Check for updates"))
                     .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(cx)))
                     .into_any_element(),
             ),
             UpdateState::Checking => (
-                "Checking GitHub for a newer release…".to_string(),
+                tr!("Checking GitHub for a newer release…"),
                 cx.theme().info,
                 outline_button("checking-updates")
                     .loading(true)
                     .disabled(true)
-                    .label("Checking…")
+                    .label(tr!("Checking…"))
                     .into_any_element(),
             ),
             UpdateState::Latest => (
-                "You are on the latest version.".to_string(),
+                tr!("You are on the latest version."),
                 cx.theme().success,
                 outline_button("check-updates")
-                    .label("Check again")
+                    .label(tr!("Check again"))
                     .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(cx)))
                     .into_any_element(),
             ),
             UpdateState::Available(release) => (
-                format!("Version {} is available.", release.version),
+                tr!("Version {version} is available.", version = release.version),
                 cx.theme().primary,
                 Button::new("download-update")
                     .primary()
                     .compact()
-                    .label(format!("Download {}", release.version))
+                    .label(tr!("Download {version}", version = release.version))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.download_update(release.clone(), cx)
                     }))
                     .into_any_element(),
             ),
             UpdateState::Downloading(release) => (
-                format!("Downloading version {}…", release.version),
+                tr!(
+                    "Downloading version {version}…",
+                    version = release.version
+                ),
                 cx.theme().info,
                 Button::new("downloading-update")
                     .primary()
                     .compact()
                     .loading(true)
                     .disabled(true)
-                    .label("Downloading…")
+                    .label(tr!("Downloading…"))
                     .into_any_element(),
             ),
             UpdateState::Ready(archive, version) => {
-                let label = format!("Restart to update to {version}");
+                let label = tr!("Restart to update to {version}", version = version);
                 (
-                    format!("Version {version} is ready to install."),
+                    tr!(
+                        "Version {version} is ready to install.",
+                        version = version
+                    ),
                     cx.theme().success,
                     Button::new("apply-update")
                         .primary()
@@ -144,7 +190,7 @@ impl Tenca {
                 err,
                 cx.theme().danger,
                 outline_button("retry-updates")
-                    .label("Try again")
+                    .label(tr!("Try again"))
                     .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(cx)))
                     .into_any_element(),
             ),
@@ -174,12 +220,12 @@ impl Tenca {
                                 .flex_1()
                                 .min_w_0()
                                 .child(
-                                    Label::new("Check for updates automatically?")
+                                    Label::new(tr!("Check for updates automatically?"))
                                         .text_base()
                                         .font_weight(FontWeight::MEDIUM),
                                 )
                                 .child(
-                                    Label::new("Allow Tenca to ask GitHub once a day for new releases and notify you when one is available. Nothing is downloaded unless you choose to update.")
+                                    Label::new(tr!("Allow Tenca to ask GitHub once a day for new releases and notify you when one is available. Nothing is downloaded unless you choose to update."))
                                         .text_sm()
                                         .text_color(cx.theme().muted_foreground),
                                 ),
@@ -196,14 +242,14 @@ impl Tenca {
                             Button::new("auto-updates-enable")
                                 .primary()
                                 .compact()
-                                .label("Allow")
+                                .label(tr!("Allow"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.set_auto_updates(true, cx)
                                 })),
                         )
                         .child(
                             ghost_button("auto-updates-decline")
-                                .label("No thanks")
+                                .label(tr!("No thanks"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.set_auto_updates(false, cx)
                                 })),
@@ -221,15 +267,15 @@ impl Tenca {
                         .flex_1()
                         .min_w_0()
                         .child(
-                            Label::new("Automatic update checks")
+                            Label::new(tr!("Automatic update checks"))
                                 .text_base()
                                 .font_weight(FontWeight::MEDIUM),
                         )
                         .child(
                             Label::new(if enabled {
-                                "Tenca checks GitHub when it starts and once a day while open, and notifies you when an update is available."
+                                tr!("Tenca checks GitHub when it starts and once a day while open, and notifies you when an update is available.")
                             } else {
-                                "Off. Tenca only checks when you press Check for updates."
+                                tr!("Off. Tenca only checks when you press Check for updates.")
                             })
                             .text_sm()
                             .text_color(cx.theme().muted_foreground),
@@ -238,7 +284,7 @@ impl Tenca {
                 .child(
                     Switch::new("auto-updates-toggle")
                         .checked(enabled)
-                        .accessibility_label("Check for updates automatically")
+                        .accessibility_label(tr!("Check for updates automatically"))
                         .on_click(cx.listener(|this, checked: &bool, _, cx| {
                             this.set_auto_updates(*checked, cx);
                         })),
@@ -292,7 +338,7 @@ impl Tenca {
                             .flex_1()
                             .min_w_0()
                             .child(
-                                Label::new("Updates")
+                                Label::new(tr!("Updates"))
                                     .text_base()
                                     .font_weight(FontWeight::MEDIUM),
                             )
@@ -349,12 +395,12 @@ impl Tenca {
                             .flex_1()
                             .min_w_0()
                             .child(
-                                Label::new("Uninstall Tenca")
+                                Label::new(tr!("Uninstall Tenca"))
                                     .text_base()
                                     .font_weight(FontWeight::MEDIUM),
                             )
                             .child(
-                                Label::new("Remove Tenca and its settings. Meetings stay in Documents unless you choose to delete them.")
+                                Label::new(tr!("Remove Tenca and its settings. Meetings stay in Documents unless you choose to delete them."))
                                     .text_sm()
                                     .text_color(cx.theme().muted_foreground),
                             ),
@@ -362,7 +408,7 @@ impl Tenca {
             );
         if brew {
             panel = panel.child(
-                Label::new("Installed with Homebrew. Run brew uninstall --cask tenca afterwards so Homebrew's receipt stays accurate.")
+                Label::new(tr!("Installed with Homebrew. Run brew uninstall --cask tenca afterwards so Homebrew's receipt stays accurate."))
                     .text_xs()
                     .text_color(cx.theme().muted_foreground),
             );
@@ -371,8 +417,10 @@ impl Tenca {
             panel = panel
                 .child(divider(cx))
                 .child(
-                    Label::new(format!(
-                        "The app and settings ({support_size}) are removed. Meetings in Documents ({meetings_size}) are removed only if you turn this on."
+                    Label::new(tr!(
+                        "The app and settings ({support_size}) are removed. Meetings in Documents ({meetings_size}) are removed only if you turn this on.",
+                        support_size = support_size,
+                        meetings_size = meetings_size,
                     ))
                     .text_sm()
                     .text_color(cx.theme().muted_foreground),
@@ -380,7 +428,7 @@ impl Tenca {
                 .child(
                     Switch::new("delete-meetings")
                         .checked(self.delete_meetings)
-                        .label("Also delete my meetings")
+                        .label(tr!("Also delete my meetings"))
                         .on_click(cx.listener(|this, checked: &bool, _, cx| {
                             this.delete_meetings = *checked;
                             cx.notify();
@@ -396,12 +444,12 @@ impl Tenca {
                             Button::new("confirm-uninstall")
                                 .danger()
                                 .compact()
-                                .label("Uninstall Tenca")
+                                .label(tr!("Uninstall Tenca"))
                                 .on_click(cx.listener(|this, _, _, cx| this.uninstall_now(cx))),
                         )
                         .child(
                             ghost_button("cancel-uninstall")
-                                .label("Cancel")
+                                .label(tr!("Cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.confirm_uninstall = false;
                                     this.delete_meetings = false;
@@ -420,7 +468,7 @@ impl Tenca {
                             .danger()
                             .outline()
                             .compact()
-                            .label("Uninstall Tenca…")
+                            .label(tr!("Uninstall Tenca…"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.confirm_uninstall = true;
                                 this.delete_meetings = false;

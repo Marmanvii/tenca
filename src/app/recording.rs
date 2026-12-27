@@ -2,6 +2,7 @@ use crate::app::meters::AudioMeters;
 use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::util::*;
+use tenca::tr;
 
 impl Tenca {
     pub(crate) fn start(&mut self, cx: &mut Context<Self>) {
@@ -16,9 +17,9 @@ impl Tenca {
             return;
         }
         if self.engine_applying {
-            self.notice = Some(Notice::info(
-                "Finish applying the engine settings before starting a meeting.",
-            ));
+            self.notice = Some(Notice::info(tr!(
+                "Finish applying the engine settings before starting a meeting."
+            )));
             cx.notify();
             return;
         }
@@ -36,8 +37,9 @@ impl Tenca {
                         entry.label.clone()
                     };
                     self.notice = Some(Notice::error(
-                        format!(
-                            "Download {label} before starting a meeting, or choose a downloaded model in Settings."
+                        tr!(
+                            "Download {label} before starting a meeting, or choose a downloaded model in Settings.",
+                            label = label
                         ),
                         None,
                     ));
@@ -61,9 +63,9 @@ impl Tenca {
         } else {
             Some(self.config.remote.clone())
         };
-        self.notice = Some(Notice::info(
-            "Checking the endpoint, permissions and input…",
-        ));
+        self.notice = Some(Notice::info(tr!(
+            "Checking the endpoint, permissions and input…"
+        )));
         self.sync_tray();
         cx.notify();
 
@@ -73,7 +75,7 @@ impl Tenca {
         std::thread::spawn(move || {
             let result = match engine.ensure(&work_base) {
                 Ok(()) => {
-                    let _ = tx.send(Prep::Phase("Checking permissions and input…".to_string()));
+                    let _ = tx.send(Prep::Phase(tr!("Checking permissions and input…")));
                     Ok(match &remote_config {
                         Some(remote) => preflight::run_remote(&work_base, remote),
                         None => preflight::run(&work_base),
@@ -142,8 +144,7 @@ impl Tenca {
                                         engine_notice(&status, speed)
                                     } else {
                                         (
-                                            "Checking the endpoint, permissions and input…"
-                                                .to_string(),
+                                            tr!("Checking the endpoint, permissions and input…"),
                                             None,
                                         )
                                     };
@@ -166,7 +167,7 @@ impl Tenca {
                                 this.checking = false;
                                 this.engine_status = this.engine.status(&base);
                                 this.notice = Some(Notice::error(
-                                    "The local engine stopped unexpectedly. Try again.",
+                                    tr!("The local engine stopped unexpectedly. Try again."),
                                     None,
                                 ));
                                 this.sync_tray();
@@ -212,7 +213,7 @@ impl Tenca {
             Err(err) => {
                 let _ = std::fs::remove_file(session.path());
                 self.notice = Some(Notice::error(
-                    format!("Couldn't start recording. {err}"),
+                    tr!("Couldn't start recording. {error}", error = err),
                     None,
                 ));
                 cx.notify();
@@ -282,7 +283,7 @@ impl Tenca {
         let title = if meeting.title.is_empty() {
             path.file_stem()
                 .map(|stem| stem.to_string_lossy().to_string())
-                .unwrap_or_else(|| "Meeting".to_string())
+                .unwrap_or_else(|| tr!("Meeting"))
         } else {
             meeting.title.clone()
         };
@@ -317,7 +318,7 @@ impl Tenca {
                 Err(err) => {
                     self.finish_meeting(path, cx);
                     self.notice = Some(Notice::error(
-                        format!("Couldn't start batch transcription. {err}"),
+                        tr!("Couldn't start batch transcription. {error}", error = err),
                         None,
                     ));
                     cx.notify();
@@ -575,7 +576,7 @@ pub(crate) fn pump(lines: Receiver<Line>, handle: Handle, cx: &mut Context<Tenca
                             this.finish_meeting(finishing.path, cx);
                             if let Some(message) = error {
                                 this.notice = Some(Notice::error(
-                                    format!("Transcription failed. {message}"),
+                                    tr!("Transcription failed. {message}", message = message),
                                     None,
                                 ));
                                 cx.notify();
