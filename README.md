@@ -79,6 +79,12 @@ cargo run
 
 On macOS, run `./scripts/make-app.sh` to create `dist/Tenca.app` so the system audio permission attaches to Tenca. Packaging scripts for Linux and Windows live in `scripts/`.
 
+## License
+
+Tenca is licensed under the GNU General Public License v3.0 or later. See [LICENSE](LICENSE).
+
+Copyright (C) 2026 Marmanvii.
+
 ---
 
 Named after the tenca, the Chilean mockingbird that imitates other birds. Roadmap and milestones live in the [Tenca Roadmap](https://github.com/users/Marmanvii/projects/1).
