@@ -65,7 +65,7 @@ impl Engine {
     pub(super) fn owns_engine(&self) -> bool {
         self.inner
             .lock()
-            .map(|shared| shared.supervisor.is_some() || shared.llama.is_some())
+            .map(|shared| shared.supervisor.is_some())
             .unwrap_or(false)
     }
 
@@ -105,30 +105,6 @@ impl Engine {
                 tr!("STT Bridge uses port {port}", port = config.port)
             } else {
                 tr!("Remote endpoint")
-            };
-            return out;
-        }
-
-        if let Some(llama) = &shared.llama {
-            let health = shared.last_health.clone();
-            out.owned = true;
-            out.running = health.is_some();
-            out.loaded = out.running;
-            out.model = llama.model.clone();
-            out.phase = if out.running {
-                tr!("Running: model in memory")
-            } else {
-                shared
-                    .custom_phase
-                    .map(CustomPhase::label)
-                    .unwrap_or_else(|| tr!("Starting llama.cpp…"))
-            };
-            out.state = if out.error.is_some() {
-                EngineState::Error
-            } else if out.running {
-                EngineState::Running
-            } else {
-                EngineState::Starting
             };
             return out;
         }

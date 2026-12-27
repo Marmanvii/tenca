@@ -175,7 +175,6 @@ pub(crate) fn engine_notice(status: &EngineStatus, speed: f64) -> (String, Optio
         let message = if error.starts_with(&tr!("Local engine").as_str())
             || error.starts_with(&tr!("The local engine").as_str())
             || error.starts_with(&tr!("Couldn't start the local engine").as_str())
-            || error.starts_with("llama.cpp")
             || error.starts_with(&tr!("Download ").as_str())
             || error.starts_with(&tr!("Choose a model").as_str())
         {

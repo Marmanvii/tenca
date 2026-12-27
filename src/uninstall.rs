@@ -95,11 +95,7 @@ pub fn app_files() -> Vec<PathBuf> {
         return Vec::new();
     };
     let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
-    let Some(dir) = exe.parent() else {
-        return Vec::new();
-    };
-    let uv = dir.join("uv.exe");
-    vec![exe, uv]
+    vec![exe]
 }
 
 #[cfg(not(target_os = "windows"))]
