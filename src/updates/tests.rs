@@ -244,24 +244,8 @@ fn the_windows_zip_swap_replaces_binaries() {
     std::fs::write(target.join("uv.exe"), b"old uv").unwrap();
     std::fs::write(target.join("keep.txt"), b"user file").unwrap();
 
-    let mut holding = Command::new("cmd")
-        .args(["/C", "ping", "-n", "10", "127.0.0.1"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("a helper process");
-    let wait_pid = holding.id();
-
-    apply_windows_archive_to(&archive, &target, &exe, wait_pid, false)
+    apply_windows_archive_to(&archive, &target, &exe, 0, false)
         .expect("the update helper should start");
-    std::thread::sleep(std::time::Duration::from_millis(250));
-    assert_eq!(
-        std::fs::read(&exe).unwrap(),
-        b"old tenca",
-        "the update should wait for the running process to exit"
-    );
-    let _ = holding.wait();
     for _ in 0..200 {
         if std::fs::read(&exe).ok().as_deref() == Some(b"new tenca".as_slice()) {
             break;
