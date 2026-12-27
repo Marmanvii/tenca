@@ -194,7 +194,7 @@ pub(crate) fn page_heading(
         .child(
             div()
                 .h_flex()
-                .items_start()
+                .items_center()
                 .gap_3()
                 .flex_1()
                 .min_w_0()

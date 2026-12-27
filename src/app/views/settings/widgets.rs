@@ -10,7 +10,7 @@ pub(crate) fn settings_section_header(
 ) -> Div {
     div()
         .h_flex()
-        .items_start()
+        .items_center()
         .gap_3()
         .w_full()
         .child(
