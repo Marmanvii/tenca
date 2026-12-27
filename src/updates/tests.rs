@@ -245,7 +245,7 @@ fn the_windows_zip_swap_replaces_binaries() {
     std::fs::write(target.join("keep.txt"), b"user file").unwrap();
 
     let mut holding = Command::new("cmd")
-        .args(["/C", "ping", "-n", "3", "127.0.0.1"])
+        .args(["/C", "ping", "-n", "10", "127.0.0.1"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
