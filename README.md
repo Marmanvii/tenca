@@ -63,13 +63,13 @@ Run `Tenca-windows-x86_64-setup.exe`. It installs under `%LOCALAPPDATA%\Programs
 curl -fsSL https://raw.githubusercontent.com/Marmanvii/tenca/main/install.sh | sh
 ```
 
-Or download the AppImage or tar.gz from the latest release. The local engine runs natively in Rust, with Metal acceleration on macOS where supported.
+Or download the AppImage or tar.gz from the latest release. The local engine runs natively in Rust, with Metal acceleration on macOS where supported. Linux builds require glibc 2.38 or newer.
 
 To remove Tenca and its settings, use **Uninstall** in Settings. On Windows, the Installed apps entry also removes the app and shortcuts.
 
 ## How it works
 
-Meetings stay in `~/Documents/Tenca`. Tenca manages a shared local engine through the headless `stt-bridge` library: models load when a meeting starts and release after idle, and Settings can point Tenca at an external endpoint instead. Native Rust backends support Cohere Transcribe, Parakeet TDT, Whisper and Qwen3-ASR models, plus an optional lightweight TinyASR model for English, Spanish, Italian and Portuguese — no Python environment needed. Checkpoints already in the Hugging Face cache load offline; the diarizer model used for speaker labels is fetched in the background and used once cached, so a slow Hugging Face connection does not stall a meeting. The diarizer unloads with the transcription model.
+Meetings stay in `~/Documents/Tenca`. Tenca manages a shared local engine through the headless `stt-bridge` library: models load when a meeting starts and release after idle, and Settings can point Tenca at an external endpoint instead. Native Rust backends support Cohere Transcribe, Parakeet TDT, Whisper and Qwen3-ASR models, plus an optional lightweight TinyASR model for English, Spanish, Italian and Portuguese — no Python environment needed. Downloaded models stay cached and load offline; the diarizer model used for speaker labels is fetched in the background and used once cached, so a slow Hugging Face connection does not stall a meeting. The diarizer unloads with the transcription model.
 
 ## Build
 
