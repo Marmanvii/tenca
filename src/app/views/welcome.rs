@@ -1,6 +1,7 @@
 use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::views::*;
+use tenca::tr;
 
 impl Tenca {
     pub(crate) fn welcome_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -20,13 +21,13 @@ impl Tenca {
                     .flex_1()
                     .min_w_0()
                     .child(
-                        Label::new("Welcome to Tenca")
+                        Label::new(tr!("Welcome to Tenca"))
                             .text_3xl()
                             .line_height(rems(2.5))
                             .font_weight(FontWeight::SEMIBOLD),
                     )
                     .child(
-                        Label::new("Records your microphone and other apps' audio. Saves each meeting as a Markdown file in Documents.")
+                        Label::new(tr!("Records your microphone and other apps' audio. Saves each meeting as a Markdown file in Documents."))
                             .text_base()
                             .line_height(rems(1.5))
                             .text_color(cx.theme().muted_foreground),
@@ -37,8 +38,8 @@ impl Tenca {
             .gap_0()
             .child(permission_row(
                 "welcome-mic",
-                "Microphone",
-                "Your voice in the room.",
+                tr!("Microphone"),
+                tr!("Your voice in the room."),
                 mic,
                 preflight::MIC_SETTINGS,
                 cx,
@@ -46,8 +47,8 @@ impl Tenca {
             .child(divider(cx))
             .child(permission_row(
                 "welcome-audio",
-                "System audio",
-                "The other people on a call or video.",
+                tr!("System audio"),
+                tr!("The other people on a call or video."),
                 audio,
                 preflight::AUDIO_SETTINGS,
                 cx,
@@ -61,14 +62,14 @@ impl Tenca {
                     .primary()
                     .loading(checking)
                     .disabled(checking)
-                    .label("Check permissions")
+                    .label(tr!("Check permissions"))
                     .on_click(cx.listener(|this, _, _, cx| this.check_permissions(cx))),
             )
             .child(
                 Button::new("continue-meetings")
                     .ghost()
                     .disabled(checking)
-                    .label("Go to meetings")
+                    .label(tr!("Go to meetings"))
                     .on_click(cx.listener(|this, _, _, cx| this.finish_onboarding(cx))),
             );
 
@@ -80,11 +81,11 @@ impl Tenca {
                 .child(actions)
                 .child(
                     Label::new(if platform::MACOS {
-                        "macOS asks the first time Tenca checks or starts a meeting."
+                        tr!("macOS asks the first time Tenca checks or starts a meeting.")
                     } else if platform::WINDOWS {
-                        "Windows grants microphone and system audio access without a prompt."
+                        tr!("Windows grants microphone and system audio access without a prompt.")
                     } else {
-                        "Linux has no per-app audio permission; devices are checked when a meeting starts."
+                        tr!("Linux has no per-app audio permission; devices are checked when a meeting starts.")
                     })
                     .text_xs()
                     .text_color(cx.theme().muted_foreground),
@@ -95,16 +96,16 @@ impl Tenca {
 
 pub(crate) fn permission_row(
     id: &'static str,
-    name: &'static str,
-    detail: &'static str,
+    name: impl Into<SharedString>,
+    detail: impl Into<SharedString>,
     state: Permission,
     url: Option<&'static str>,
     cx: &mut Context<Tenca>,
 ) -> Div {
     let (label, color) = match state {
-        Permission::Authorized => ("Allowed", cx.theme().success),
-        Permission::Denied => ("Off in System Settings", cx.theme().danger),
-        Permission::Unknown => ("Not granted yet", cx.theme().muted_foreground),
+        Permission::Authorized => (tr!("Allowed"), cx.theme().success),
+        Permission::Denied => (tr!("Off in System Settings"), cx.theme().danger),
+        Permission::Unknown => (tr!("Not granted yet"), cx.theme().muted_foreground),
     };
     div()
         .h_flex()
@@ -132,7 +133,7 @@ pub(crate) fn permission_row(
         .child(Label::new(label).text_xs().text_color(color))
         .children(url.map(|url| {
             outline_button(id)
-                .label("Open Settings")
+                .label(tr!("Open Settings"))
                 .on_click(move |_, _, _| {
                     platform::open(url);
                 })

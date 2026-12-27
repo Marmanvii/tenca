@@ -1,4 +1,5 @@
 use super::*;
+use crate::tr;
 
 /// Short display name for a provider model id, e.g.
 /// `openai/gpt-4o-mini` becomes `GPT-4o mini`.
@@ -146,7 +147,7 @@ pub(super) fn error_detail(text: &str) -> String {
     }
     let trimmed = text.trim();
     if trimmed.is_empty() {
-        return "empty response".to_string();
+        return tr!("empty response");
     }
     trimmed.chars().take(300).collect()
 }
@@ -172,7 +173,7 @@ pub fn summarize(settings: &SummaryConfig, meeting: &Meeting) -> Result<String> 
         "model": settings.model.trim(),
         "temperature": 0.2,
         "messages": [
-            { "role": "system", "content": system_prompt(settings) },
+            { "role": "system", "content": system_prompt(settings, meeting) },
             { "role": "user", "content": user_prompt(meeting) },
         ],
     });
@@ -189,7 +190,8 @@ pub fn summarize(settings: &SummaryConfig, meeting: &Meeting) -> Result<String> 
 
     let mut response = request.send(&payload).map_err(|_| {
         anyhow!(
-            "The summary endpoint didn't answer. Check the endpoint URL and your internet connection."
+            "{}",
+            tr!("The summary endpoint didn't answer. Check the endpoint URL and your internet connection.")
         )
     })?;
     let status = response.status().as_u16();
@@ -200,22 +202,31 @@ pub fn summarize(settings: &SummaryConfig, meeting: &Meeting) -> Result<String> 
     if !(200..300).contains(&status) {
         return Err(anyhow!(
             "{}",
-            errors::http_status_message("The summary endpoint", status, &error_detail(&text))
+            errors::http_status_message(&tr!("The summary endpoint"), status, &error_detail(&text))
         ));
     }
 
     let json: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|_| anyhow!("The summary endpoint returned a response Tenca couldn't read."))?;
+        .map_err(|_| {
+            anyhow!(
+                "{}",
+                tr!("The summary endpoint returned a response Tenca couldn't read.")
+            )
+        })?;
     let content = json["choices"][0]["message"]["content"]
         .as_str()
         .ok_or_else(|| {
-            anyhow!("The summary endpoint returned a response without a summary. Check the model in Settings.")
+            anyhow!(
+                "{}",
+                tr!("The summary endpoint returned a response without a summary. Check the model in Settings.")
+            )
         })?
         .trim()
         .to_string();
     if content.is_empty() {
         return Err(anyhow!(
-            "The summary endpoint returned an empty summary. Try again."
+            "{}",
+            tr!("The summary endpoint returned an empty summary. Try again.")
         ));
     }
     Ok(content)

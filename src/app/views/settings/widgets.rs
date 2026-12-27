@@ -4,8 +4,8 @@ use crate::app::views::widgets::concentric;
 
 pub(crate) fn settings_section_header(
     icon: IconName,
-    title: &'static str,
-    subtitle: &'static str,
+    title: impl Into<SharedString>,
+    subtitle: impl Into<SharedString>,
     cx: &mut Context<Tenca>,
 ) -> Div {
     div()
@@ -57,8 +57,8 @@ pub(crate) fn settings_surface(cx: &mut Context<Tenca>) -> Div {
 }
 
 pub(crate) fn settings_group_heading(
-    title: &'static str,
-    detail: &'static str,
+    title: impl Into<SharedString>,
+    detail: impl Into<SharedString>,
     cx: &mut Context<Tenca>,
 ) -> Div {
     div()
@@ -80,8 +80,8 @@ pub(crate) fn settings_group_heading(
 pub(crate) fn settings_option(
     id: &'static str,
     icon: IconName,
-    title: &'static str,
-    detail: &'static str,
+    title: impl Into<SharedString>,
+    detail: impl Into<SharedString>,
     selected: bool,
     disabled: bool,
     cx: &mut Context<Tenca>,

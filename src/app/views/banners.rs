@@ -2,6 +2,7 @@ use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::util::*;
 use crate::app::views::*;
+use tenca::tr;
 
 impl Tenca {
     pub(crate) fn recording_banner(&self, cx: &mut Context<Self>) -> Option<Div> {
@@ -30,7 +31,7 @@ impl Tenca {
                         .bg(cx.theme().danger),
                 )
                 .child(
-                    Label::new(format!("Recording in progress: {}", clock(elapsed)))
+                    Label::new(tr!("Recording in progress: {time}", time = clock(elapsed)))
                         .text_sm()
                         .font_weight(FontWeight::MEDIUM),
                 )
@@ -38,7 +39,7 @@ impl Tenca {
                 .child(
                     Button::new("open-live")
                         .compact()
-                        .label("Open live")
+                        .label(tr!("Open live"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.live = true;
                             cx.notify();
@@ -78,7 +79,7 @@ impl Tenca {
 
 pub(crate) fn update_available_banner(release: &updates::Release, cx: &mut Context<Tenca>) -> Div {
     let version = release.version.clone();
-    let version_label = format!("Tenca {version} is available");
+    let version_label = tr!("Tenca {version} is available", version = version);
     let dismiss_version = version.clone();
     let primary = cx.theme().primary;
     let muted = cx.theme().muted_foreground;
@@ -106,7 +107,7 @@ pub(crate) fn update_available_banner(release: &updates::Release, cx: &mut Conte
                         .font_weight(FontWeight::MEDIUM),
                 )
                 .child(
-                    Label::new("Open Settings to download and install it. Nothing changes until you choose to update.")
+                    Label::new(tr!("Open Settings to download and install it. Nothing changes until you choose to update."))
                         .text_xs()
                         .text_color(muted),
                 ),
@@ -115,7 +116,7 @@ pub(crate) fn update_available_banner(release: &updates::Release, cx: &mut Conte
             Button::new("update-banner-open")
                 .primary()
                 .compact()
-                .label("Open Settings")
+                .label(tr!("Open Settings"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     if this.finishing.is_some() {
                         this.live = true;
@@ -131,8 +132,8 @@ pub(crate) fn update_available_banner(release: &updates::Release, cx: &mut Conte
         .child(
             ghost_button("update-banner-dismiss")
                 .icon(IconName::X)
-                .tooltip("Dismiss")
-                .accessibility_label("Dismiss update notice")
+                .tooltip(tr!("Dismiss"))
+                .accessibility_label(tr!("Dismiss update notice"))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.config.updates.dismissed_version = Some(dismiss_version.clone());
                     this.config.save();
@@ -162,12 +163,12 @@ pub(crate) fn update_consent_banner(cx: &mut Context<Tenca>) -> Div {
                 .flex_1()
                 .min_w_0()
                 .child(
-                    Label::new("Check for updates automatically?")
+                    Label::new(tr!("Check for updates automatically?"))
                         .text_sm()
                         .font_weight(FontWeight::MEDIUM),
                 )
                 .child(
-                    Label::new("Tenca can ask GitHub once a day and notify you when a new version is available. Nothing is downloaded unless you choose to update.")
+                    Label::new(tr!("Tenca can ask GitHub once a day and notify you when a new version is available. Nothing is downloaded unless you choose to update."))
                         .text_xs()
                         .text_color(muted),
                 ),
@@ -176,12 +177,12 @@ pub(crate) fn update_consent_banner(cx: &mut Context<Tenca>) -> Div {
             Button::new("auto-updates-enable")
                 .primary()
                 .compact()
-                .label("Enable updates")
+                .label(tr!("Enable updates"))
                 .on_click(cx.listener(|this, _, _, cx| this.set_auto_updates(true, cx))),
         )
         .child(
             ghost_button("auto-updates-decline")
-                .label("Not now")
+                .label(tr!("Not now"))
                 .on_click(cx.listener(|this, _, _, cx| this.set_auto_updates(false, cx))),
         )
 }
@@ -220,15 +221,15 @@ pub(crate) fn notice_banner(notice: &Notice, cx: &mut Context<Tenca>) -> Div {
                 .min_w_0()
                 .v_flex()
                 .gap_2()
-                .child(Label::new(notice.message.clone()).text_sm())
+                .child(Label::new(notice.message.render()).text_sm())
                 .children(notice.progress.map(|fraction| {
-                    progress_bar("notice-progress", "Task progress", fraction, fraction <= 0.0, cx)
+                    progress_bar("notice-progress", tr!("Task progress"), fraction, fraction <= 0.0, cx)
                 })),
         )
         .children(notice.fix.map(|url| {
             Button::new("notice-fix")
                 .compact()
-                .label("Open Settings")
+                .label(tr!("Open Settings"))
                 .on_click(move |_, _, _| {
                     platform::open(url);
                 })

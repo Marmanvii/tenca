@@ -2,6 +2,7 @@
 //! sink. `parec` resamples the monitor to mono 48 kHz float samples on stdout.
 
 use super::{Capture, Permission, SampleSink, AUDIO_RATE};
+use crate::tr;
 use anyhow::{anyhow, Context, Result};
 use std::io::Read;
 use std::process::{Child, Command, Stdio};
@@ -106,7 +107,7 @@ fn spawn(sink: SampleSink) -> Result<Stream> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .context("System audio isn't available: `parec` is required (install pulseaudio-utils or pipewire-pulse).")?;
+        .context(tr!("System audio isn't available: `parec` is required (install pulseaudio-utils or pipewire-pulse)."))?;
     let mut stdout = child.stdout.take().expect("parec stdout");
 
     thread::spawn(move || {
@@ -160,7 +161,7 @@ pub fn probe() -> Result<()> {
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
-        .context("System audio isn't available: `parec` is required (install pulseaudio-utils or pipewire-pulse).")?;
+        .context(tr!("System audio isn't available: `parec` is required (install pulseaudio-utils or pipewire-pulse)."))?;
     std::thread::sleep(Duration::from_millis(250));
     if let Some(status) = child.try_wait()? {
         let mut stderr = String::new();
@@ -170,10 +171,17 @@ pub fn probe() -> Result<()> {
         let detail = stderr.trim();
         return Err(if detail.is_empty() {
             anyhow!(
-                "System audio isn't available: the default audio monitor couldn't be opened (parec exited with {status})."
+                "{}",
+                tr!(
+                    "System audio isn't available: the default audio monitor couldn't be opened (parec exited with {status}).",
+                    status = status
+                )
             )
         } else {
-            anyhow!("System audio isn't available: {detail}")
+            anyhow!(
+                "{}",
+                tr!("System audio isn't available: {detail}", detail = detail)
+            )
         });
     }
     let _ = child.kill();

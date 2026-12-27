@@ -2,6 +2,7 @@ use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::util::*;
 use crate::app::views::*;
+use tenca::tr;
 
 impl Tenca {
     pub(crate) fn meetings_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -11,15 +12,15 @@ impl Tenca {
         let count = entries.len();
         let subtitle = if searching {
             match count {
-                0 => format!("No matches for \"{query}\""),
-                1 => format!("1 meeting matches \"{query}\""),
-                n => format!("{n} meetings match \"{query}\""),
+                0 => tr!("No matches for \"{query}\"", query = query),
+                1 => tr!("1 meeting matches \"{query}\"", query = query),
+                n => tr!("{n} meetings match \"{query}\"", n = n, query = query),
             }
         } else {
             match count {
-                0 => "No meetings yet".to_string(),
-                1 => "1 meeting".to_string(),
-                n => format!("{n} meetings"),
+                0 => tr!("No meetings yet"),
+                1 => tr!("1 meeting"),
+                n => tr!("{n} meetings", n = n),
             }
         };
 
@@ -28,7 +29,7 @@ impl Tenca {
                 Button::new("to-live")
                     .outline()
                     .icon(IconName::Mic)
-                    .label("Recording in progress")
+                    .label(tr!("Recording in progress"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.live = true;
                         cx.notify();
@@ -39,7 +40,7 @@ impl Tenca {
                 Button::new("to-live")
                     .outline()
                     .icon(IconName::LoaderCircle)
-                    .label("Starting meeting")
+                    .label(tr!("Starting meeting"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.live = true;
                         cx.notify();
@@ -50,7 +51,7 @@ impl Tenca {
                 Button::new("new-meeting")
                     .primary()
                     .icon(IconName::Mic)
-                    .label("New meeting")
+                    .label(tr!("New meeting"))
                     .on_click(cx.listener(|this, _, _, cx| this.start(cx))),
             )
         } else {
@@ -63,7 +64,7 @@ impl Tenca {
             .children(searching.then(|| {
                 ghost_button("clear-search")
                     .icon(IconName::X)
-                    .label("Clear search")
+                    .label(tr!("Clear search"))
                     .on_click(cx.listener(|this, _, window, cx| this.clear_search(window, cx)))
             }))
             .children(action);
@@ -93,14 +94,14 @@ impl Tenca {
                                 ),
                         )
                         .child(
-                            Label::new(format!("No meetings match \"{query}\""))
+                            Label::new(tr!("No meetings match \"{query}\"", query = query))
                                 .text_xl()
                                 .line_height(rems(1.75))
                                 .font_weight(FontWeight::SEMIBOLD),
                         )
                         .child(
                             div().max_w(px(360.)).child(
-                                Label::new("Search checks meeting titles, transcripts, notes and summaries.")
+                                Label::new(tr!("Search checks meeting titles, transcripts, notes and summaries."))
                                     .text_sm()
                                     .text_color(cx.theme().muted_foreground)
                                     .text_center(),
@@ -110,7 +111,7 @@ impl Tenca {
                             Button::new("clear-search-empty")
                                 .outline()
                                 .icon(IconName::X)
-                                .label("Clear search")
+                                .label(tr!("Clear search"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.clear_search(window, cx)
                                 })),
@@ -140,14 +141,14 @@ impl Tenca {
                                 ),
                         )
                         .child(
-                            Label::new("No meetings yet")
+                            Label::new(tr!("No meetings yet"))
                                 .text_xl()
                                 .line_height(rems(1.75))
                                 .font_weight(FontWeight::SEMIBOLD),
                         )
                         .child(
                             div().max_w(px(360.)).child(
-                                Label::new("Press New meeting and Tenca writes the transcript to a markdown file in Documents.")
+                                Label::new(tr!("Press New meeting and Tenca writes the transcript to a markdown file in Documents."))
                                     .text_sm()
                                     .text_color(cx.theme().muted_foreground)
                                     .text_center(),
@@ -157,7 +158,7 @@ impl Tenca {
                             Button::new("empty-new-meeting")
                                 .primary()
                                 .icon(IconName::Mic)
-                                .label("New meeting")
+                                .label(tr!("New meeting"))
                                 .on_click(cx.listener(|this, _, _, cx| this.start(cx))),
                         ),
                 )
@@ -253,7 +254,7 @@ impl Tenca {
             .w_full()
             .child(page_heading(
                 IconName::Inbox,
-                "Meetings",
+                tr!("Meetings"),
                 subtitle,
                 actions,
                 cx,

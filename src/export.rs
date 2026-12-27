@@ -1,6 +1,7 @@
 //! Clipboard copies and file exports of a meeting.
 
 use crate::meeting::Meeting;
+use crate::tr;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,10 +18,17 @@ impl ExportKind {
         }
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label_key(self) -> &'static str {
         match self {
             Self::Transcript => "transcript",
             Self::Summary => "summary",
+        }
+    }
+
+    pub fn label(self) -> String {
+        match self {
+            Self::Transcript => tr!("transcript"),
+            Self::Summary => tr!("summary"),
         }
     }
 
@@ -31,10 +39,10 @@ impl ExportKind {
         }
     }
 
-    pub fn save_label(self) -> &'static str {
+    pub fn save_label(self) -> String {
         match self {
-            Self::Transcript => "Save .txt",
-            Self::Summary => "Save .md",
+            Self::Transcript => tr!("Save .txt"),
+            Self::Summary => tr!("Save .md"),
         }
     }
 
@@ -118,6 +126,8 @@ mod tests {
             title: "Budget review".to_string(),
             started: "2026-12-15 14:37".to_string(),
             duration: None,
+        language: None,
+        summary_language: None,
             lines: vec![
                 Line {
                     at: 2.0,

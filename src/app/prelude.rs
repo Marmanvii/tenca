@@ -18,7 +18,7 @@ pub use gpui_kit::assets::IconName;
 pub use gpui_kit::component::*;
 pub use gpui_kit::*;
 pub use tenca::config::{
-    AppearanceMode, Config, EngineMode, RemoteProvider, TranscriptionMode,
+    AppearanceMode, Config, EngineMode, Language, RemoteProvider, TranscriptionMode,
     DEFAULT_SUMMARY_PRESET,
 };
 pub use tenca::engine::{DownloadState, Engine, EngineState, EngineStatus, ModelInfo};

@@ -1,6 +1,7 @@
 use crate::app::prelude::*;
 use crate::app::views::*;
 use crate::app::*;
+use tenca::tr;
 
 impl Tenca {
     pub(crate) fn settings_recordings(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -8,8 +9,8 @@ impl Tenca {
         let folder_label = folder.display().to_string();
         settings_surface(cx)
             .child(settings_group_heading(
-                "Meeting folder",
-                "One markdown file per meeting, named by start time. Audio is saved beside it.",
+                tr!("Meeting folder"),
+                tr!("One markdown file per meeting, named by start time. Audio is saved beside it."),
                 cx,
             ))
             .child(
@@ -38,7 +39,7 @@ impl Tenca {
                     .child(
                         outline_button("reveal-folder")
                             .icon(IconName::FolderOpen)
-                            .label("Reveal")
+                            .label(tr!("Reveal"))
                             .on_click(move |_, _, _| {
                                 let _ = std::fs::create_dir_all(&folder);
                                 platform::open(&folder);

@@ -1,25 +1,26 @@
 //! Helpers for turning technical failures into concise, user-facing text.
 
+use crate::tr;
 use std::io::{Error as IoError, ErrorKind};
 
 /// Plain-language reason for an I/O failure, without the OS error number.
 pub fn io_problem(err: &IoError) -> String {
     match err.kind() {
-        ErrorKind::NotFound => "the file or folder no longer exists".to_string(),
-        ErrorKind::PermissionDenied => "permission was denied".to_string(),
-        ErrorKind::StorageFull => "the disk is full".to_string(),
-        ErrorKind::AlreadyExists => "a file with that name already exists".to_string(),
-        ErrorKind::InvalidInput => "the path or file is not valid".to_string(),
-        ErrorKind::ConnectionRefused => "the connection was refused".to_string(),
+        ErrorKind::NotFound => tr!("the file or folder no longer exists"),
+        ErrorKind::PermissionDenied => tr!("permission was denied"),
+        ErrorKind::StorageFull => tr!("the disk is full"),
+        ErrorKind::AlreadyExists => tr!("a file with that name already exists"),
+        ErrorKind::InvalidInput => tr!("the path or file is not valid"),
+        ErrorKind::ConnectionRefused => tr!("the connection was refused"),
         ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted => {
-            "the connection was closed".to_string()
+            tr!("the connection was closed")
         }
-        ErrorKind::TimedOut => "the operation timed out".to_string(),
+        ErrorKind::TimedOut => tr!("the operation timed out"),
         ErrorKind::BrokenPipe | ErrorKind::UnexpectedEof => {
-            "the connection ended unexpectedly".to_string()
+            tr!("the connection ended unexpectedly")
         }
-        ErrorKind::Interrupted => "the operation was interrupted".to_string(),
-        ErrorKind::WouldBlock => "the operation could not finish right now".to_string(),
+        ErrorKind::Interrupted => tr!("the operation was interrupted"),
+        ErrorKind::WouldBlock => tr!("the operation could not finish right now"),
         _ => err.to_string(),
     }
 }
@@ -38,24 +39,35 @@ pub fn io_message(action: &str, err: &IoError) -> String {
 pub fn http_status_message(service: &str, status: u16, detail: &str) -> String {
     let detail = detail.trim().trim_end_matches('.');
     let base = if detail.is_empty() {
-        format!("{service} returned HTTP {status}")
+        tr!(
+            "{service} returned HTTP {status}",
+            service = service,
+            status = status
+        )
     } else {
-        format!("{service} returned HTTP {status}: {detail}")
+        tr!(
+            "{service} returned HTTP {status}: {detail}",
+            service = service,
+            status = status,
+            detail = detail
+        )
     };
     let hint = match status {
-        401 => "Check the API key in Settings.",
-        403 => "Check that the API key can use this model and endpoint.",
-        404 => "Check the endpoint URL and model name in Settings.",
-        408 => "The request timed out. Try again.",
-        413 => "The audio clip is too large for this endpoint.",
-        429 => "Wait a moment and try again.",
-        500..=599 => "The service is having trouble right now; try again in a moment.",
-        _ => "",
+        401 => tr!("Check the API key in Settings."),
+        403 => tr!("Check that the API key can use this model and endpoint."),
+        404 => tr!("Check the endpoint URL and model name in Settings."),
+        408 => tr!("The request timed out. Try again."),
+        413 => tr!("The audio clip is too large for this endpoint."),
+        429 => tr!("Wait a moment and try again."),
+        500..=599 => {
+            tr!("The service is having trouble right now; try again in a moment.")
+        }
+        _ => String::new(),
     };
     if hint.is_empty() {
         format!("{base}.")
     } else {
-        format!("{base}. {hint}")
+        tr!("{base}. {hint}", base = base, hint = hint)
     }
 }
 

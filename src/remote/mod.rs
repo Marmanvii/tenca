@@ -2,6 +2,7 @@
 
 use crate::bridge::{Piece, Transcript};
 use crate::errors;
+use crate::tr;
 use crate::config::{RemoteConfig, RemoteProvider};
 use anyhow::{anyhow, Result};
 use std::time::Duration;
@@ -18,23 +19,27 @@ use parser::*;
 pub fn validate(base: &str, remote: &RemoteConfig) -> Result<()> {
     if base.trim().is_empty() {
         return Err(anyhow!(
-            "Set an endpoint in Settings before starting a meeting."
+            "{}",
+            tr!("Set an endpoint in Settings before starting a meeting.")
         ));
     }
     if remote.provider.needs_api_key() && remote.api_key.trim().is_empty() {
         return Err(anyhow!(
-            "{} needs an API key. Add it in Settings.",
-            remote.provider.label()
+            "{}",
+            tr!(
+                "{provider} needs an API key. Add it in Settings.",
+                provider = remote.provider.label()
+            )
         ));
     }
     Ok(())
 }
 
-fn service_name(provider: RemoteProvider) -> &'static str {
+fn service_name(provider: RemoteProvider) -> String {
     match provider {
-        RemoteProvider::OpenAiCompatible => "The transcription server",
-        RemoteProvider::OpenAi => "OpenAI",
-        RemoteProvider::Deepgram => "Deepgram",
+        RemoteProvider::OpenAiCompatible => tr!("The transcription server"),
+        RemoteProvider::OpenAi => "OpenAI".to_string(),
+        RemoteProvider::Deepgram => "Deepgram".to_string(),
     }
 }
 
@@ -105,7 +110,7 @@ fn error_detail(text: &str) -> String {
     }
     let trimmed = text.trim();
     if trimmed.is_empty() {
-        return "empty response".to_string();
+        return tr!("empty response");
     }
     trimmed.chars().take(300).collect()
 }
@@ -139,14 +144,18 @@ pub fn check(base: &str, remote: &RemoteConfig) -> Result<()> {
     let service = service_name(provider);
     let mut response = request.call().map_err(|_| {
         anyhow!(
-            "{service} didn't answer. Check the endpoint URL and your internet connection."
+            "{}",
+            tr!(
+                "{service} didn't answer. Check the endpoint URL and your internet connection.",
+                service = service
+            )
         )
     })?;
     let (status, text) = response_text(&mut response);
     if !(200..300).contains(&status) {
         return Err(anyhow!(
             "{}",
-            errors::http_status_message(service, status, &error_detail(&text))
+            errors::http_status_message(&service, status, &error_detail(&text))
         ));
     }
     Ok(())
@@ -188,17 +197,29 @@ pub fn transcribe_rich(
                 request = request.header("Authorization", &auth);
             }
             let mut response = request.send(&body).map_err(|_| {
-                anyhow!("{service} didn't answer. Check your internet connection and try again.")
+                anyhow!(
+                    "{}",
+                    tr!(
+                        "{service} didn't answer. Check your internet connection and try again.",
+                        service = service
+                    )
+                )
             })?;
             let (status, text) = response_text(&mut response);
             if !(200..300).contains(&status) {
                 return Err(anyhow!(
                     "{}",
-                    errors::http_status_message(service, status, &error_detail(&text))
+                    errors::http_status_message(&service, status, &error_detail(&text))
                 ));
             }
             let json: serde_json::Value = serde_json::from_str(&text).map_err(|_| {
-                anyhow!("{service} returned a response Tenca couldn't read.")
+                anyhow!(
+                    "{}",
+                    tr!(
+                        "{service} returned a response Tenca couldn't read.",
+                        service = service
+                    )
+                )
             })?;
             Ok(parse_openai_transcript(&json))
         }
@@ -218,17 +239,29 @@ pub fn transcribe_rich(
                 request = request.header("Authorization", &auth);
             }
             let mut response = request.send(wav).map_err(|_| {
-                anyhow!("{service} didn't answer. Check your internet connection and try again.")
+                anyhow!(
+                    "{}",
+                    tr!(
+                        "{service} didn't answer. Check your internet connection and try again.",
+                        service = service
+                    )
+                )
             })?;
             let (status, text) = response_text(&mut response);
             if !(200..300).contains(&status) {
                 return Err(anyhow!(
                     "{}",
-                    errors::http_status_message(service, status, &error_detail(&text))
+                    errors::http_status_message(&service, status, &error_detail(&text))
                 ));
             }
             let json: serde_json::Value = serde_json::from_str(&text).map_err(|_| {
-                anyhow!("{service} returned a response Tenca couldn't read.")
+                anyhow!(
+                    "{}",
+                    tr!(
+                        "{service} returned a response Tenca couldn't read.",
+                        service = service
+                    )
+                )
             })?;
             parse_deepgram_transcript(&json, diarize)
         }

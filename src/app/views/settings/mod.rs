@@ -1,6 +1,7 @@
 use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::views::*;
+use tenca::tr;
 
 pub(crate) mod app;
 pub(crate) mod local_engine;
@@ -29,8 +30,8 @@ impl Tenca {
             .w_full()
             .child(page_heading(
                 IconName::Settings,
-                "Settings",
-                "Configure how Tenca transcribes, summarizes and stores meetings.",
+                tr!("Settings"),
+                tr!("Configure how Tenca transcribes, summarizes and stores meetings."),
                 div(),
                 cx,
             ))

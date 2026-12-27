@@ -1,8 +1,55 @@
 use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::control::{RecordingControl, control_window_kind};
+use tenca::tr;
 
 impl Tenca {
+    pub(crate) fn set_language(
+        &mut self,
+        language: Language,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.config.ui.language == language {
+            return;
+        }
+        self.config.ui.language = language;
+        self.config.save();
+        tenca::i18n::set_language(language);
+        self.remote_key.update(cx, |state, cx| {
+            state.set_placeholder(tr!("API key"), window, cx);
+        });
+        self.remote_language.update(cx, |state, cx| {
+            state.set_placeholder(tr!("Auto or e.g. es"), window, cx);
+        });
+        self.query.update(cx, |state, cx| {
+            state.set_placeholder(tr!("Search meetings"), window, cx);
+        });
+        self.note_input.update(cx, |state, cx| {
+            state.set_placeholder(tr!("Write a note…"), window, cx);
+        });
+        if let Some(draft) = self.summary_preset_draft.as_ref() {
+            let name = draft.name.clone();
+            let instructions = draft.instructions.clone();
+            name.update(cx, |state, cx| {
+                state.set_placeholder(tr!("e.g. Client update"), window, cx);
+            });
+            instructions.update(cx, |state, cx| {
+                state.set_placeholder(
+                    tr!("Describe the sections, tone and length for the summary"),
+                    window,
+                    cx,
+                );
+            });
+        }
+        if let Some(tray) = self.tray.as_mut() {
+            tray.refresh_labels();
+        }
+        self.sync_tray();
+        cx.refresh_windows();
+        cx.notify();
+    }
+
     pub(crate) fn visibility_changed(&mut self, visible: bool, cx: &mut Context<Self>) {
         if self.main_visible == visible {
             return;
@@ -172,7 +219,7 @@ impl Tenca {
                 None
             } else {
                 Some(TitlebarOptions {
-                    title: Some("Tenca recording".into()),
+                    title: Some(tr!("Tenca recording").into()),
                     appears_transparent: true,
                     traffic_light_position: None,
                 })

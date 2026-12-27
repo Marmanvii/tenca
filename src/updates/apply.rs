@@ -1,17 +1,25 @@
 use super::*;
 #[cfg(target_os = "linux")]
 use super::check::appimage_path;
+use crate::tr;
 #[cfg(target_os = "windows")]
 use super::windows::apply_windows;
 
 /// Replace the installed copy and reopen it once this process is gone.
 pub fn apply(archive: &Path) -> Result<()> {
-    anyhow::ensure!(supported(), "Automatic updates aren't available in this build.");
+    anyhow::ensure!(
+        supported(),
+        "{}",
+        tr!("Automatic updates aren't available in this build.")
+    );
     #[cfg(target_os = "macos")]
     {
         let bundle =
             crate::uninstall::bundle_path().ok_or_else(|| {
-                anyhow!("Tenca isn't running from an app bundle, so it can't update itself.")
+                anyhow!(
+                    "{}",
+                    tr!("Tenca isn't running from an app bundle, so it can't update itself.")
+                )
             })?;
         apply_to(archive, &bundle, true)
     }
@@ -26,7 +34,10 @@ pub fn apply(archive: &Path) -> Result<()> {
     #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
         let _ = archive;
-        Err(anyhow!("Automatic updates aren't available in this build."))
+        Err(anyhow!(
+            "{}",
+            tr!("Automatic updates aren't available in this build.")
+        ))
     }
 }
 
@@ -34,7 +45,7 @@ pub fn apply(archive: &Path) -> Result<()> {
 pub(super) fn apply_to(archive: &Path, bundle: &Path, relaunch: bool) -> Result<()> {
     let parent = bundle
         .parent()
-        .ok_or_else(|| anyhow!("Tenca couldn't locate its app bundle folder."))?;
+        .ok_or_else(|| anyhow!("{}", tr!("Tenca couldn't locate its app bundle folder.")))?;
     let mut script = format!(
         "sleep 1; rm -rf {bundle}; ditto -x -k {archive} {parent}; \
          xattr -dr com.apple.quarantine {bundle}",
@@ -55,15 +66,23 @@ pub(super) fn apply_linux(archive: &Path) -> Result<()> {
         .and_then(|name| name.to_str())
         .unwrap_or_default();
     if name == LINUX_APPIMAGE_ASSET {
-        let appimage = appimage_path()
-            .ok_or_else(|| anyhow!("cannot replace the AppImage because APPIMAGE is not set"))?;
+        let appimage = appimage_path().ok_or_else(|| {
+            anyhow!(
+                "{}",
+                tr!("cannot replace the AppImage because APPIMAGE is not set")
+            )
+        })?;
         stage_and_replace(archive, &appimage, true)
     } else if name == LINUX_TARBALL_ASSET {
         let exe = std::env::current_exe().context("could not locate the running Tenca binary")?;
         apply_binary_archive(archive, &exe)
     } else {
         Err(anyhow!(
-            "The update file doesn't match this Linux installation: {name}."
+            "{}",
+            tr!(
+                "The update file doesn't match this Linux installation: {name}.",
+                name = name
+            )
         ))
     }
 }
@@ -79,8 +98,11 @@ pub(super) fn apply_binary_archive_to(archive: &Path, exe: &Path, relaunch: bool
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(&work).map_err(|err| {
         anyhow!(
-            "Couldn't prepare the update folder: {}.",
-            errors::io_problem(&err)
+            "{}",
+            tr!(
+                "Couldn't prepare the update folder: {reason}.",
+                reason = errors::io_problem(&err)
+            )
         )
     })?;
     let result = (|| -> Result<()> {
@@ -93,13 +115,19 @@ pub(super) fn apply_binary_archive_to(archive: &Path, exe: &Path, relaunch: bool
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
-            .context("tar is required to unpack Linux updates. Install tar and try again.")?;
+            .context(tr!("tar is required to unpack Linux updates. Install tar and try again."))?;
         anyhow::ensure!(
             status.success(),
-            "The update archive couldn't be unpacked."
+            "{}",
+            tr!("The update archive couldn't be unpacked.")
         );
         let binary = find_update_binary(&work)
-            .ok_or_else(|| anyhow!("The update archive doesn't contain the Tenca binary."))?;
+            .ok_or_else(|| {
+                anyhow!(
+                    "{}",
+                    tr!("The update archive doesn't contain the Tenca binary.")
+                )
+            })?;
         stage_and_replace(&binary, exe, relaunch)
     })();
     let _ = std::fs::remove_dir_all(&work);
@@ -134,8 +162,11 @@ pub(super) fn stage_and_replace(source: &Path, target: &Path, relaunch: bool) ->
         .parent()
         .ok_or_else(|| {
             anyhow!(
-                "Tenca couldn't locate the folder for its binary at {}.",
-                target.display()
+                "{}",
+                tr!(
+                    "Tenca couldn't locate the folder for its binary at {path}.",
+                    path = target.display()
+                )
             )
         })?;
     let name = target
@@ -147,13 +178,20 @@ pub(super) fn stage_and_replace(source: &Path, target: &Path, relaunch: bool) ->
     if let Err(err) = std::fs::copy(source, &staged) {
         let _ = std::fs::remove_file(&staged);
         return Err(anyhow!(
-            "Couldn't replace {}: {err}. If Tenca is installed system-wide, update it with sudo or reinstall.",
-            target.display()
+            "{}",
+            tr!(
+                "Couldn't replace {path}: {error}. If Tenca is installed system-wide, update it with sudo or reinstall.",
+                path = target.display(),
+                error = err
+            )
         ));
     }
     if let Err(err) = set_executable(&staged) {
         let _ = std::fs::remove_file(&staged);
-        return Err(anyhow!("Couldn't mark the update executable: {err}."));
+        return Err(anyhow!(
+            "{}",
+            tr!("Couldn't mark the update executable: {error}.", error = err)
+        ));
     }
     let mut script = format!("sleep 1; mv -f {} {}", quote(&staged), quote(&target));
     if relaunch {

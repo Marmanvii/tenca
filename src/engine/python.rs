@@ -1,16 +1,17 @@
 use super::*;
+use crate::tr;
 
 /// The shared STT Bridge virtualenv may not exist until the local engine has
 /// been started once. Model downloads need only huggingface_hub and tqdm, so
 /// create the venv and install those packages here; the engine setup later
 /// adds the rest of its dependencies to the same venv.
 pub(super) fn ensure_download_python(dir: &Path) -> Result<PathBuf> {
-    std::fs::create_dir_all(dir).context("Couldn't create the STT Bridge data folder.")?;
+    std::fs::create_dir_all(dir).context(tr!("Couldn't create the STT Bridge data folder."))?;
     let python = stt_bridge::supervisor::venv_python();
     let venv = dir.join("venv");
     if venv.exists() && !interpreter_works(&python) {
         std::fs::remove_dir_all(&venv)
-            .context("Couldn't replace the local engine environment.")?;
+            .context(tr!("Couldn't replace the local engine environment."))?;
     }
     if python.exists() && download_deps_ready(&python) {
         return Ok(python);
@@ -29,7 +30,7 @@ pub(super) fn ensure_download_python(dir: &Path) -> Result<PathBuf> {
                         Err(err) => uv_error = Some(err),
                     }
                 }
-                None => uv_error = Some(anyhow!("Couldn't find Python 3.11 with uv.")),
+                None => uv_error = Some(anyhow!("{}", tr!("Couldn't find Python 3.11 with uv."))),
             }
         }
         if !python.exists() {
@@ -37,12 +38,15 @@ pub(super) fn ensure_download_python(dir: &Path) -> Result<PathBuf> {
                 let mut command = Command::new(&python3);
                 command.args(&prefix).args(["-m", "venv", "--clear"]).arg(&venv);
                 run_setup_command(command, "python -m venv")
-                    .context("Couldn't create the local engine environment.")?;
+                    .context(tr!("Couldn't create the local engine environment."))?;
             } else {
                 return match uv_error {
-                    Some(err) => Err(err.context("Couldn't create the local engine environment.")),
+                    Some(err) => {
+                        Err(err.context(tr!("Couldn't create the local engine environment.")))
+                    }
                     None => Err(anyhow!(
-                        "Install uv or Python 3 to set up the local engine environment."
+                        "{}",
+                        tr!("Install uv or Python 3 to set up the local engine environment.")
                     )),
                 };
             }
@@ -50,8 +54,11 @@ pub(super) fn ensure_download_python(dir: &Path) -> Result<PathBuf> {
     }
     if !python.exists() {
         return Err(anyhow!(
-            "The local engine environment has no Python at {}.",
-            python.display()
+            "{}",
+            tr!(
+                "The local engine environment has no Python at {path}.",
+                path = python.display()
+            )
         ));
     }
     if !download_deps_ready(&python) {
@@ -71,12 +78,13 @@ pub(super) fn ensure_download_python(dir: &Path) -> Result<PathBuf> {
             command
                 .args(["-m", "pip", "install", "--quiet", "huggingface_hub", "tqdm"]);
             run_setup_command(command, "pip install")
-                .context("Couldn't install the model downloader packages.")?;
+                .context(tr!("Couldn't install the model downloader packages."))?;
         }
     }
     if !download_deps_ready(&python) {
         return Err(anyhow!(
-            "The local engine environment is missing huggingface_hub or tqdm."
+            "{}",
+            tr!("The local engine environment is missing huggingface_hub or tqdm.")
         ));
     }
     Ok(python)
@@ -219,7 +227,7 @@ pub(super) fn run_setup_command(mut command: Command, what: &str) -> Result<()> 
     command.stdin(Stdio::null());
     let output = command
         .output()
-        .with_context(|| format!("Couldn't start {what}."))?;
+        .with_context(|| tr!("Couldn't start {what}.", what = what))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let detail: String = stderr
@@ -230,7 +238,14 @@ pub(super) fn run_setup_command(mut command: Command, what: &str) -> Result<()> 
             .chars()
             .take(300)
             .collect();
-        return Err(anyhow!("Local engine setup failed while running {what}: {detail}"));
+        return Err(anyhow!(
+            "{}",
+            tr!(
+                "Local engine setup failed while running {what}: {detail}",
+                what = what,
+                detail = detail
+            )
+        ));
     }
     Ok(())
 }
@@ -251,7 +266,7 @@ pub(super) fn run_row_download(
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .context("Tenca couldn't start the model downloader.")?;
+        .context(tr!("Tenca couldn't start the model downloader."))?;
     loop {
         if let Ok(text) = std::fs::read_to_string(progress_path) {
             if let Ok(download) =
@@ -274,7 +289,8 @@ pub(super) fn run_row_download(
             Some(status) => {
                 eprintln!("download: {model} exited with {status}");
                 return Err(anyhow!(
-                    "The download stopped before finishing. Check your internet connection and try again."
+                    "{}",
+                    tr!("The download stopped before finishing. Check your internet connection and try again.")
                 ));
             }
             None => std::thread::sleep(Duration::from_millis(150)),

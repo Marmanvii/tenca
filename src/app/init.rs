@@ -5,6 +5,7 @@ use crate::app::util::*;
 impl Tenca {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut config = Config::load();
+        tenca::i18n::set_language(config.ui.language);
         let engine = Engine::new();
         let engine_models = Engine::registry();
         let model_ids: Vec<String> = engine_models
@@ -53,18 +54,18 @@ impl Tenca {
         let remote_key = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(config.remote.api_key.clone())
-                .placeholder("API key")
+                .placeholder(tr!("API key"))
                 .masked(true)
         });
         let remote_language = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(config.remote.language.clone())
-                .placeholder("Auto or e.g. es")
+                .placeholder(tr!("Auto or e.g. es"))
         });
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("Search meetings"));
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder(tr!("Search meetings")));
         let note_input = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .placeholder("Write a note…")
+                .placeholder(tr!("Write a note…"))
                 .auto_grow(1, 6)
                 .submit_on_enter(true)
                 .autocorrect(true)
@@ -305,7 +306,7 @@ impl Tenca {
             weak.update(cx, |tenca, cx| {
                 if tenca.handle.is_some() || tenca.finishing.is_some() {
                     if tenca.handle.is_some() && tenca.finishing.is_none() {
-                        tenca.notice = Some(Notice::info(
+                        tenca.notice = Some(Notice::info_key(
                             "Stop the recording before closing this window.",
                         ));
                         cx.notify();

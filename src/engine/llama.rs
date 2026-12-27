@@ -1,4 +1,5 @@
 use super::*;
+use crate::tr;
 
 /// A registry entry whose backend is llama.cpp rather than the bridge.
 pub(super) fn llama_entry(model: &str) -> Option<ModelInfo> {
@@ -114,10 +115,18 @@ pub(super) fn unpack_archive(url: &str, dest: &Path, name: &str) -> Result<()> {
     let response = download_agent()
         .get(url)
         .call()
-        .map_err(|_| anyhow!("Couldn't download llama.cpp from {url}. Check your internet connection."))?;
+        .map_err(|_| {
+            anyhow!(
+                "{}",
+                tr!(
+                    "Couldn't download llama.cpp from {url}. Check your internet connection.",
+                    url = url
+                )
+            )
+        })?;
     let mut reader = response.into_body().into_reader();
-    let mut file = File::create(&archive).context("Couldn't save the llama.cpp archive.")?;
-    std::io::copy(&mut reader, &mut file).context("Couldn't save the llama.cpp archive.")?;
+    let mut file = File::create(&archive).context(tr!("Couldn't save the llama.cpp archive."))?;
+    std::io::copy(&mut reader, &mut file).context(tr!("Couldn't save the llama.cpp archive."))?;
     drop(file);
     let script = format!(
         "Expand-Archive -Force -Path '{}' -DestinationPath '{}'",
@@ -128,9 +137,13 @@ pub(super) fn unpack_archive(url: &str, dest: &Path, name: &str) -> Result<()> {
     command.args(["-NoProfile", "-Command", &script]);
     let status = no_window(&mut command)
         .status()
-        .context("Couldn't unpack llama.cpp.")?;
+        .context(tr!("Couldn't unpack llama.cpp."))?;
     let _ = std::fs::remove_file(&archive);
-    anyhow::ensure!(status.success(), "Couldn't unpack llama.cpp.");
+    anyhow::ensure!(
+        status.success(),
+        "{}",
+        tr!("Couldn't unpack llama.cpp.")
+    );
     Ok(())
 }
 
@@ -146,7 +159,7 @@ pub(super) fn spawn_llama(
         .create(true)
         .append(true)
         .open(llama_log())
-        .context("Couldn't open the llama.cpp log.")?;
+        .context(tr!("Couldn't open the llama.cpp log."))?;
     let mut command = Command::new(server);
     command.arg("-m").arg(main);
     if let Some(mmproj) = mmproj {
@@ -164,7 +177,7 @@ pub(super) fn spawn_llama(
         .stderr(Stdio::from(log));
     no_window(&mut command)
         .spawn()
-        .context("Couldn't start llama-server.")
+        .context(tr!("Couldn't start llama-server."))
 }
 
 /// Downloads and unpacks llama-server for one variant when it is not there yet.
@@ -174,7 +187,7 @@ pub(super) fn ensure_llama_server(variant: LlamaVariant) -> Result<PathBuf> {
     if server.is_file() {
         return Ok(server);
     }
-    std::fs::create_dir_all(&dir).context("Couldn't create the llama.cpp folder.")?;
+    std::fs::create_dir_all(&dir).context(tr!("Couldn't create the llama.cpp folder."))?;
     let base = format!(
         "https://github.com/ggml-org/llama.cpp/releases/download/{build}/",
         build = LLAMA_BUILD
@@ -186,18 +199,19 @@ pub(super) fn ensure_llama_server(variant: LlamaVariant) -> Result<PathBuf> {
     )?;
     if let Some(cudart) = variant.cudart {
         unpack_archive(&format!("{base}{cudart}"), &dir, "cudart.zip")
-            .context("llama.cpp needs the CUDA runtime files")?;
+            .context(tr!("llama.cpp needs the CUDA runtime files"))?;
     }
     anyhow::ensure!(
         server.is_file(),
-        "The llama.cpp archive doesn't contain llama-server.exe."
+        "{}",
+        tr!("The llama.cpp archive doesn't contain llama-server.exe.")
     );
     Ok(server)
 }
 
 pub(super) fn download_llama_files(engine: &Engine, model: &str, files: &[String]) -> Result<()> {
     let dir = llama_model_dir(model);
-    std::fs::create_dir_all(&dir).context("Couldn't create the model folder.")?;
+    std::fs::create_dir_all(&dir).context(tr!("Couldn't create the model folder."))?;
     for file in files {
         let dest = dir.join(file);
         if dest.metadata().map(|meta| meta.len() > 1_000_000).unwrap_or(false) {
@@ -207,7 +221,15 @@ pub(super) fn download_llama_files(engine: &Engine, model: &str, files: &[String
         let response = download_agent()
             .get(&url)
             .call()
-            .map_err(|_| anyhow!("Couldn't download {file}. Check your internet connection."))?;
+            .map_err(|_| {
+                anyhow!(
+                    "{}",
+                    tr!(
+                        "Couldn't download {file}. Check your internet connection.",
+                        file = file
+                    )
+                )
+            })?;
         let total = response
             .headers()
             .get("content-length")
@@ -216,7 +238,8 @@ pub(super) fn download_llama_files(engine: &Engine, model: &str, files: &[String
             .unwrap_or(0);
         let mut reader = response.into_body().into_reader();
         let partial = dest.with_extension("part");
-        let mut out = File::create(&partial).context("Couldn't write the model file.")?;
+        let mut out =
+            File::create(&partial).context(tr!("Couldn't write the model file."))?;
         let mut buffer = vec![0u8; 64 * 1024];
         let mut downloaded = 0u64;
         loop {
@@ -248,12 +271,24 @@ impl Engine {
     pub(super) fn start_llama(&self, config: EngineConfig) -> Result<()> {
         let model = config.model.clone();
         let files = llama_files(&model)
-            .ok_or_else(|| anyhow!("{model} doesn't have downloadable llama.cpp files in the registry."))?;
+            .ok_or_else(|| {
+                anyhow!(
+                    "{}",
+                    tr!(
+                        "{model} doesn't have downloadable llama.cpp files in the registry.",
+                        model = model
+                    )
+                )
+            })?;
         let dir = llama_model_dir(&model);
         let main = dir.join(&files[0]);
         anyhow::ensure!(
             main.is_file(),
-            "{model} is not downloaded yet. Use Download in Settings first."
+            "{}",
+            tr!(
+                "{model} is not downloaded yet. Use Download in Settings first.",
+                model = model
+            )
         );
         let mmproj = files.get(1).map(|file| dir.join(file));
 

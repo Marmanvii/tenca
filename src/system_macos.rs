@@ -1,6 +1,7 @@
 //! macOS system audio through a CoreAudio process tap, mixed down to mono.
 
 use super::{Capture, Permission, SampleSink, AUDIO_RATE};
+use crate::tr;
 use anyhow::{anyhow, Result};
 use core_foundation::array::CFArray;
 use core_foundation::base::TCFType;
@@ -159,7 +160,11 @@ fn create_tap() -> Result<(AudioObjectID, String)> {
     let status = unsafe { AudioHardwareCreateProcessTap(Some(&description), &mut tap_id) };
     if status != 0 {
         return Err(anyhow!(
-            "System audio is blocked: macOS couldn't create the audio tap (OSStatus {status}). Check System Audio Recording permission."
+            "{}",
+            tr!(
+                "System audio is blocked: macOS couldn't create the audio tap (OSStatus {status}). Check System Audio Recording permission.",
+                status = status
+            )
         ));
     }
     let tap = AudioObject::<Tap>::from(tap_id);
@@ -169,7 +174,13 @@ fn create_tap() -> Result<(AudioObjectID, String)> {
             unsafe {
                 AudioHardwareDestroyProcessTap(tap_id);
             }
-            Err(anyhow!("System audio is blocked: macOS couldn't read the audio tap ({err})."))
+            Err(anyhow!(
+                "{}",
+                tr!(
+                    "System audio is blocked: macOS couldn't read the audio tap ({error}).",
+                    error = err
+                )
+            ))
         }
     }
 }
@@ -238,7 +249,11 @@ fn create_aggregate(tap_uid: &str, output_uid: &str) -> Result<AudioObjectID> {
     };
     if status != 0 {
         return Err(anyhow!(
-            "System audio is blocked: macOS couldn't create the audio mix (OSStatus {status})."
+            "{}",
+            tr!(
+                "System audio is blocked: macOS couldn't create the audio mix (OSStatus {status}).",
+                status = status
+            )
         ));
     }
     Ok(aggregate_id)
@@ -289,10 +304,26 @@ fn current_output_signature() -> Result<(String, u32)> {
     let system = AudioObject::<System>::default();
     let output = system
         .current_device(Scope::Output)
-        .map_err(|err| anyhow!("System audio isn't available: no default output device was found ({err})."))?;
+        .map_err(|err| {
+            anyhow!(
+                "{}",
+                tr!(
+                    "System audio isn't available: no default output device was found ({error}).",
+                    error = err
+                )
+            )
+        })?;
     let uid: String = output
         .get_property(DEVICE_UID)
-        .map_err(|err| anyhow!("System audio isn't available: the output device couldn't be read ({err})."))?;
+        .map_err(|err| {
+            anyhow!(
+                "{}",
+                tr!(
+                    "System audio isn't available: the output device couldn't be read ({error}).",
+                    error = err
+                )
+            )
+        })?;
     let rate = output
         .get_property(DEVICE_NOMINAL_SAMPLE_RATE)
         .ok()
@@ -333,13 +364,25 @@ pub fn start(sink: SampleSink) -> Result<Stream> {
         Ok(proc) => proc,
         Err(err) => {
             cleanup(tap_id, aggregate_id);
-            return Err(anyhow!("System audio is blocked: macOS couldn't listen to system audio ({err})."));
+            return Err(anyhow!(
+                "{}",
+                tr!(
+                    "System audio is blocked: macOS couldn't listen to system audio ({error}).",
+                    error = err
+                )
+            ));
         }
     };
     if let Err(err) = proc.play() {
         drop(proc);
         cleanup(tap_id, aggregate_id);
-        return Err(anyhow!("System audio is blocked: macOS couldn't start system audio capture ({err})."));
+        return Err(anyhow!(
+            "{}",
+            tr!(
+                "System audio is blocked: macOS couldn't start system audio capture ({error}).",
+                error = err
+            )
+        ));
     }
 
     Ok(Stream {
@@ -355,7 +398,10 @@ pub fn start(sink: SampleSink) -> Result<Stream> {
 /// Starts a short capture to learn whether system audio is allowed and flowing.
 pub fn probe() -> Result<()> {
     if permission() == Permission::Denied {
-        return Err(anyhow!("System Audio Recording is off for Tenca."));
+        return Err(anyhow!(
+            "{}",
+            tr!("System Audio Recording is off for Tenca.")
+        ));
     }
     let sink = SampleSink::new();
     let stream = start(sink.clone())?;
@@ -376,11 +422,15 @@ pub fn probe() -> Result<()> {
     }
     stream.stop();
     if permission() == Permission::Denied {
-        return Err(anyhow!("System Audio Recording is off for Tenca."));
+        return Err(anyhow!(
+            "{}",
+            tr!("System Audio Recording is off for Tenca.")
+        ));
     }
     if !heard {
         return Err(anyhow!(
-            "Allow Tenca to record system audio in the permission prompt, then press Start again."
+            "{}",
+            tr!("Allow Tenca to record system audio in the permission prompt, then press Start again.")
         ));
     }
     Ok(())

@@ -3,6 +3,7 @@ use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::util::*;
 use crate::app::views::*;
+use tenca::tr;
 
 pub(crate) struct RecordingControl {
     main: Entity<Tenca>,
@@ -202,7 +203,7 @@ impl Render for RecordingControl {
                             .font_weight(FontWeight::MEDIUM),
                     )
                     .child(
-                        Label::new("Recording")
+                        Label::new(tr!("Recording"))
                             .text_xs()
                             .text_color(cx.theme().muted_foreground),
                     ),
@@ -224,7 +225,7 @@ impl Render for RecordingControl {
                                     .items_center()
                                     .justify_between()
                                     .gap_2()
-                                    .child(Label::new("Microphone").text_xs().text_color(muted))
+                                    .child(Label::new(tr!("Microphone")).text_xs().text_color(muted))
                                     .child(
                                         Label::new(format!("{mic_percent}%"))
                                             .text_xs()
@@ -234,7 +235,7 @@ impl Render for RecordingControl {
                             )
                             .child(meter_bar(
                                 "control-mic-level",
-                                "Microphone",
+                                tr!("Microphone"),
                                 mic,
                                 mic_peak,
                                 cx,
@@ -251,7 +252,7 @@ impl Render for RecordingControl {
                                     .items_center()
                                     .justify_between()
                                     .gap_2()
-                                    .child(Label::new("System audio").text_xs().text_color(muted))
+                                    .child(Label::new(tr!("System audio")).text_xs().text_color(muted))
                                     .child(
                                         Label::new(format!("{system_percent}%"))
                                             .text_xs()
@@ -261,7 +262,7 @@ impl Render for RecordingControl {
                             )
                             .child(meter_bar(
                                 "control-system-level",
-                                "System audio",
+                                tr!("System audio"),
                                 system,
                                 system_peak,
                                 cx,
@@ -271,8 +272,8 @@ impl Render for RecordingControl {
             .child(
                 ghost_button("control-open")
                     .icon(IconName::Maximize2)
-                    .label("Open")
-                    .tooltip("Open Tenca")
+                    .label(tr!("Open"))
+                    .tooltip(tr!("Open Tenca"))
                     .on_click(cx.listener(|this, _, _, cx| this.open_main(cx))),
             )
             .child(
@@ -280,8 +281,8 @@ impl Render for RecordingControl {
                     .danger()
                     .compact()
                     .icon(IconName::Square)
-                    .label("Stop")
-                    .tooltip("Stop recording")
+                    .label(tr!("Stop"))
+                    .tooltip(tr!("Stop recording"))
                     .on_click(cx.listener(|this, _, _, cx| this.stop(cx))),
             );
 

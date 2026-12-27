@@ -2,6 +2,7 @@ use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::util::*;
 use crate::app::views::*;
+use tenca::tr;
 
 impl Tenca {
     pub(crate) fn meeting_tabs(
@@ -10,9 +11,9 @@ impl Tenca {
         cx: &mut Context<Self>,
     ) -> TabBar {
 let notes_label = if notes.is_empty() {
-    "Notes".to_string()
+    tr!("Notes")
 } else {
-    format!("Notes ({})", notes.len())
+    tr!("Notes ({count})", count = notes.len())
 };
 let tabs = TabBar::new("meeting-tabs")
     .segmented()
@@ -30,9 +31,9 @@ let tabs = TabBar::new("meeting-tabs")
         cx.notify();
     }))
     .children(vec![
-        UiTab::new().label("Transcript"),
+        UiTab::new().label(tr!("Transcript")),
         UiTab::new().label(notes_label),
-        UiTab::new().label("Summary"),
+        UiTab::new().label(tr!("Summary")),
     ]);
         tabs
     }
@@ -51,7 +52,7 @@ let title_text = self
     .iter()
     .find(|entry| entry.path == path)
     .map(title_of)
-    .unwrap_or_else(|| "Meeting".to_string());
+    .unwrap_or_else(|| tr!("Meeting"));
 let title_row = if self.renaming {
     div()
         .h_flex()
@@ -65,7 +66,7 @@ let title_row = if self.renaming {
                 .children(self.title_input.as_ref().map(|input| {
                     Input::new(input)
                         .accessibility_id("meeting-title-input")
-                        .aria_label("Meeting title")
+                        .aria_label(tr!("Meeting title"))
                 })),
         )
         .child(
@@ -74,7 +75,7 @@ let title_row = if self.renaming {
                 .primary()
                 .compact()
                 .icon(IconName::Check)
-                .label("Save title")
+                .label(tr!("Save title"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.renaming = false;
                     this.refresh_sessions(cx);
@@ -87,7 +88,7 @@ let title_row = if self.renaming {
         .ghost()
         .compact()
         .icon(IconName::Pencil)
-        .accessibility_label("Rename")
+        .accessibility_label(tr!("Rename"))
         .on_click(cx.listener(|this, _, _, cx| {
             this.renaming = true;
             cx.notify();
@@ -112,9 +113,9 @@ let title_row = if self.renaming {
             IconName::Copy
         })
         .accessibility_label(if copied_markdown {
-            "Copied"
+            tr!("Copied")
         } else {
-            "Copy Markdown"
+            tr!("Copy Markdown")
         })
         .on_click(cx.listener(move |this, _, _, cx| {
             this.copy_markdown(&for_copy, cx);
@@ -124,7 +125,7 @@ let title_row = if self.renaming {
         .custom(danger_ghost(cx))
         .compact()
         .icon(IconName::Trash)
-        .accessibility_label("Delete")
+        .accessibility_label(tr!("Delete"))
         .disabled(self.summary_target.as_deref() == Some(path))
         .on_click(cx.listener(|this, _, _, cx| {
             this.confirm_delete = true;
@@ -132,15 +133,15 @@ let title_row = if self.renaming {
             cx.notify();
         }));
     if compact_actions {
-        rename = rename.tooltip("Rename");
+        rename = rename.tooltip(tr!("Rename"));
         reveal = reveal.tooltip(reveal_label());
-        copy = copy.tooltip(if copied_markdown { "Copied" } else { "Copy" });
-        delete = delete.tooltip("Delete");
+        copy = copy.tooltip(if copied_markdown { tr!("Copied") } else { tr!("Copy") });
+        delete = delete.tooltip(tr!("Delete"));
     } else {
-        rename = rename.label("Rename");
+        rename = rename.label(tr!("Rename"));
         reveal = reveal.label(reveal_label());
-        copy = copy.label("Copy Markdown");
-        delete = delete.label("Delete");
+        copy = copy.label(tr!("Copy Markdown"));
+        delete = delete.label(tr!("Delete"));
     }
     div()
         .h_flex()
@@ -210,12 +211,12 @@ let top = div()
                 (
                     SpeakerFilter::All,
                     "speaker-all".to_string(),
-                    format!("All ({})", lines.len()),
+                    tr!("All ({count})", count = lines.len()),
                 ),
                 (
                     SpeakerFilter::You,
                     "speaker-you".to_string(),
-                    format!("You ({you})"),
+                    tr!("You ({count})", count = you),
                 ),
             ];
             for speaker in remote_speakers {
@@ -230,7 +231,11 @@ let top = div()
                 filters.push((
                     SpeakerFilter::Them(speaker),
                     id,
-                    format!("{} ({count})", meeting::speaker_name(1, speaker)),
+                    tr!(
+                        "{who} ({count})",
+                        who = meeting::speaker_label(1, speaker),
+                        count = count
+                    ),
                 ));
             }
             let mut filter_group = div()
@@ -242,7 +247,7 @@ let top = div()
                 .min_w_0()
                 .child(Icon::new(IconName::ListFilter).text_color(cx.theme().muted_foreground))
                 .child(
-                    Label::new("Speaker")
+                    Label::new(tr!("Speaker"))
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
                         .flex_shrink_0(),
@@ -277,8 +282,8 @@ let top = div()
                         .accessibility_id("transcript-current-line")
                         .flex_shrink_0()
                         .icon(IconName::ArrowDown)
-                        .label("Current line")
-                        .tooltip("Jump to the line being played")
+                        .label(tr!("Current line"))
+                        .tooltip(tr!("Jump to the line being played"))
                         .on_click(cx.listener(|this, _, _, cx| this.follow_current_line(cx))),
                 );
             }
@@ -296,11 +301,11 @@ let top = div()
                         } else {
                             IconName::Copy
                         })
-                        .label("Copy transcript")
+                        .label(tr!("Copy transcript"))
                         .accessibility_label(if copied_transcript {
-                            "Copied transcript"
+                            tr!("Copied transcript")
                         } else {
-                            "Copy transcript"
+                            tr!("Copy transcript")
                         })
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.copy_export(ExportKind::Transcript, cx)

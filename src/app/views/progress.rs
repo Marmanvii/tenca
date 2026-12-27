@@ -1,19 +1,20 @@
 use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::views::*;
+use tenca::tr;
 
 impl Tenca {
     pub(crate) fn preparing_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let checking = self.checking;
         let title = if checking {
-            "Starting meeting"
+            tr!("Starting meeting")
         } else {
-            "Meeting did not start"
+            tr!("Meeting did not start")
         };
         let subtitle = if checking {
-            "Setting up the engine, permissions and input."
+            tr!("Setting up the engine, permissions and input.")
         } else {
-            "The meeting is not recording."
+            tr!("The meeting is not recording.")
         };
         let action: AnyElement = if checking {
             div().into_any_element()
@@ -25,7 +26,7 @@ impl Tenca {
                 .child(
                     ghost_button("prep-back")
                         .icon(IconName::X)
-                        .label("Back")
+                        .label(tr!("Back"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.live = false;
                             this.checking = false;
@@ -39,7 +40,7 @@ impl Tenca {
                         .primary()
                         .compact()
                         .icon(IconName::RotateCcw)
-                        .label("Try again")
+                        .label(tr!("Try again"))
                         .on_click(cx.listener(|this, _, _, cx| this.start(cx))),
                 )
                 .into_any_element()
@@ -62,12 +63,12 @@ impl Tenca {
                                 .flex_1()
                                 .min_w_0()
                                 .child(
-                                    Label::new("Getting ready to record")
+                                    Label::new(tr!("Getting ready to record"))
                                         .text_base()
                                         .font_weight(FontWeight::MEDIUM),
                                 )
                                 .child(
-                                    Label::new("Tenca is preparing the local engine and input devices. On a first run this can take a few minutes while the environment installs.")
+                                    Label::new(tr!("Tenca is preparing the local engine and input devices. On a first run this can take a few minutes while the environment installs."))
                                         .text_sm()
                                         .text_color(cx.theme().muted_foreground),
                                 ),
@@ -75,7 +76,7 @@ impl Tenca {
                 )
                 .children(
                     (self.notice.as_ref().and_then(|notice| notice.progress).is_none())
-                        .then(|| progress_bar("preparing-progress", "Preparing meeting", 0.0, true, cx)),
+                        .then(|| progress_bar("preparing-progress", tr!("Preparing meeting"), 0.0, true, cx)),
                 )
                 .child(divider(cx))
                 .child(
@@ -91,7 +92,7 @@ impl Tenca {
                         )
                         .child(
                             div().flex_1().min_w_0().child(
-                                Label::new("If macOS asks for Microphone or System Audio access, choose Allow. Recording starts automatically when setup finishes.")
+                                Label::new(tr!("If macOS asks for Microphone or System Audio access, choose Allow. Recording starts automatically when setup finishes."))
                                     .text_sm()
                                     .line_height(rems(1.45))
                                     .text_color(cx.theme().muted_foreground),
@@ -113,7 +114,7 @@ impl Tenca {
         let cancel = Button::new("cancel-finishing")
             .outline()
             .icon(IconName::X)
-            .label("Cancel")
+            .label(tr!("Cancel"))
             .on_click(cx.listener(|this, _, _, cx| this.cancel_finishing(cx)));
         let batch = self.config.transcription_mode == TranscriptionMode::Batch;
         let lines = self.transcript.read(cx).lines().to_vec();
@@ -121,9 +122,9 @@ impl Tenca {
         if lines.is_empty() {
             transcript_rows = transcript_rows.child(
                 Label::new(if batch {
-                    "Transcribing both channels. The transcript appears when the full recording is ready."
+                    tr!("Transcribing both channels. The transcript appears when the full recording is ready.")
                 } else {
-                    "Waiting for the last utterances to finish transcribing."
+                    tr!("Waiting for the last utterances to finish transcribing.")
                 })
                 .text_sm()
                 .text_color(cx.theme().muted_foreground),
@@ -160,18 +161,18 @@ impl Tenca {
                             .min_w_0()
                             .child(
                                 Label::new(if batch {
-                                    "Transcribing the meeting"
+                                    tr!("Transcribing the meeting")
                                 } else {
-                                    "Transcription in progress"
+                                    tr!("Transcription in progress")
                                 })
                                     .text_base()
                                     .font_weight(FontWeight::MEDIUM),
                             )
                             .child(
                                 Label::new(if batch {
-                                    "The recording is saved. Tenca is transcribing both channels of the full meeting; the transcript appears when it finishes."
+                                    tr!("The recording is saved. Tenca is transcribing both channels of the full meeting; the transcript appears when it finishes.")
                                 } else {
-                                    "The recording is saved. Tenca is transcribing the remaining audio and writes each line as it finishes. You can cancel and keep the transcript so far."
+                                    tr!("The recording is saved. Tenca is transcribing the remaining audio and writes each line as it finishes. You can cancel and keep the transcript so far.")
                                 })
                                     .text_sm()
                                     .line_height(rems(1.45))
@@ -182,9 +183,9 @@ impl Tenca {
             .child(progress_bar(
                 "finishing-progress",
                 if batch {
-                    "Batch transcription"
+                    tr!("Batch transcription")
                 } else {
-                    "Finishing transcription"
+                    tr!("Finishing transcription")
                 },
                 0.0,
                 true,
@@ -195,14 +196,14 @@ impl Tenca {
                 .child(page_heading(
                     IconName::AudioLines,
                     if batch {
-                        "Transcribing meeting"
+                        tr!("Transcribing meeting")
                     } else {
-                        "Finishing transcription"
+                        tr!("Finishing transcription")
                     },
                     if batch {
-                        "The recording is saved. Preparing the full transcript now."
+                        tr!("The recording is saved. Preparing the full transcript now.")
                     } else {
-                        "The recording stopped while audio was still being transcribed."
+                        tr!("The recording stopped while audio was still being transcribed.")
                     },
                     cancel,
                     cx,
@@ -216,7 +217,7 @@ impl Tenca {
                         .flex_1()
                         .min_h_0()
                         .w_full()
-                        .child(section_label("Transcript"))
+                        .child(section_label(tr!("Transcript")))
                         .child(
                             card(cx)
                                 .flex_1()

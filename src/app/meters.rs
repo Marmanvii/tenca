@@ -2,6 +2,7 @@
 
 use crate::app::prelude::*;
 use crate::app::views::meter_column;
+use tenca::tr;
 
 const ATTACK_TAU: f32 = 0.02;
 const RELEASE_TAU: f32 = 0.08;
@@ -152,14 +153,14 @@ impl Render for AudioMeters {
             .min_w_0()
             .child(meter_column(
                 "live-mic-level",
-                "Microphone",
+                tr!("Microphone"),
                 self.mic,
                 self.mic_peak,
                 cx,
             ))
             .child(meter_column(
                 "live-system-level",
-                "System audio",
+                tr!("System audio"),
                 self.system,
                 self.system_peak,
                 cx,

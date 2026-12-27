@@ -1,6 +1,7 @@
 use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::views::{ghost_button, outline_button};
+use tenca::tr;
 
 impl Tenca {
     pub(crate) fn meeting_delete_banner(&mut self, path: &Path, cx: &mut Context<Self>) -> Option<Div> {
@@ -21,7 +22,7 @@ impl Tenca {
                     .py_3()
                     .child(
                         div().flex_1().min_w_0().child(
-                            Label::new("Delete this meeting? Its markdown file and recording are removed from disk.")
+                            Label::new(tr!("Delete this meeting? Its markdown file and recording are removed from disk."))
                                 .text_sm(),
                         ),
                     )
@@ -30,7 +31,7 @@ impl Tenca {
                             .danger()
                             .compact()
                             .icon(IconName::Trash)
-                            .label("Delete")
+                            .label(tr!("Delete"))
                             .disabled(delete_blocked)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.delete_meeting(&delete_path, cx)
@@ -39,7 +40,7 @@ impl Tenca {
                     .child(
                         ghost_button("cancel-delete")
                             .icon(IconName::X)
-                            .label("Cancel")
+                            .label(tr!("Cancel"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.confirm_delete = false;
                                 cx.notify();
@@ -68,7 +69,7 @@ impl Tenca {
                     .py_3()
                     .child(
                         div().flex_1().min_w_0().child(
-                            Label::new("Delete the meeting audio? The transcript, notes, summary and markdown stay.")
+                            Label::new(tr!("Delete the meeting audio? The transcript, notes, summary and markdown stay."))
                                 .text_sm(),
                         ),
                     )
@@ -77,7 +78,7 @@ impl Tenca {
                             .danger()
                             .compact()
                             .icon(IconName::Trash)
-                            .label("Delete audio")
+                            .label(tr!("Delete audio"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.delete_audio(&audio_meeting, cx)
                             })),
@@ -85,7 +86,7 @@ impl Tenca {
                     .child(
                         ghost_button("cancel-delete-audio")
                             .icon(IconName::X)
-                            .label("Cancel")
+                            .label(tr!("Cancel"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.confirm_audio_delete = false;
                                 cx.notify();
@@ -122,7 +123,7 @@ impl Tenca {
                     .py_2()
                     .child(Icon::new(IconName::Info).text_color(cx.theme().muted_foreground))
                     .child(
-                        Label::new(format!("Note deleted: \"{snippet}\""))
+                        Label::new(tr!("Note deleted: \"{snippet}\"", snippet = snippet))
                             .text_sm()
                             .flex_1()
                             .min_w_0()
@@ -130,7 +131,7 @@ impl Tenca {
                     )
                     .child(
                         outline_button("undo-delete-note")
-                            .label("Undo")
+                            .label(tr!("Undo"))
                             .on_click(cx.listener(|this, _, _, cx| this.undo_delete_note(cx))),
                     )
             })
@@ -155,14 +156,14 @@ impl Tenca {
                     .py_2()
                     .child(Icon::new(IconName::Info).text_color(cx.theme().muted_foreground))
                     .child(
-                        Label::new("The previous summary was replaced.")
+                        Label::new(tr!("The previous summary was replaced."))
                             .text_sm()
                             .flex_1()
                             .min_w_0(),
                     )
                     .child(
                         outline_button("undo-replace-summary")
-                            .label("Undo")
+                            .label(tr!("Undo"))
                             .on_click(cx.listener(|this, _, _, cx| this.undo_summary_replace(cx))),
                     )
             })

@@ -2,6 +2,7 @@ use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::util::*;
 use crate::app::views::*;
+use tenca::tr;
 
 pub(crate) fn meeting_context_menu(
     entry: session::Entry,
@@ -18,7 +19,7 @@ pub(crate) fn meeting_context_menu(
         let delete_entry = entry.clone();
         let delete_weak = weak.clone();
         menu.item(
-            PopupMenuItem::new("Open")
+            PopupMenuItem::new(tr!("Open"))
                 .icon(IconName::FileText)
                 .on_click(move |_, window, cx| {
                     let entry = open_entry.clone();
@@ -27,7 +28,7 @@ pub(crate) fn meeting_context_menu(
         )
         .separator()
         .item(
-            PopupMenuItem::new("Rename")
+            PopupMenuItem::new(tr!("Rename"))
                 .icon(IconName::Pencil)
                 .on_click(move |_, window, cx| {
                     let entry = rename_entry.clone();
@@ -42,7 +43,7 @@ pub(crate) fn meeting_context_menu(
                 .on_click(move |_, _, _| platform::reveal(&reveal_path)),
         )
         .item(
-            PopupMenuItem::new("Copy")
+            PopupMenuItem::new(tr!("Copy"))
                 .icon(IconName::Copy)
                 .on_click(move |_, _, _| {
                     if let Ok(text) = std::fs::read_to_string(&copy_path) {
@@ -52,7 +53,7 @@ pub(crate) fn meeting_context_menu(
         )
         .separator()
         .item(
-            PopupMenuItem::new("Delete")
+            PopupMenuItem::new(tr!("Delete"))
                 .icon(IconName::Trash)
                 .danger()
                 .disabled(delete_disabled)
@@ -155,7 +156,7 @@ pub(crate) fn line_row(
     focus: Option<FocusHandle>,
     on_click: Option<Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>>,
 ) -> impl IntoElement {
-    let who = meeting::speaker_name(channel, speaker);
+    let who = meeting::speaker_label(channel, speaker);
     let row_bg = if active {
         cx.theme().primary.opacity(0.08)
     } else {
@@ -246,8 +247,8 @@ pub(crate) fn live_note_row(
                         .ghost()
                         .compact()
                         .icon(IconName::SquarePen)
-                        .tooltip("Edit note")
-                        .accessibility_label("Edit note")
+                        .tooltip(tr!("Edit note"))
+                        .accessibility_label(tr!("Edit note"))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.begin_note_edit(
                                 index,
@@ -265,8 +266,8 @@ pub(crate) fn live_note_row(
                         .custom(danger_ghost(cx))
                         .compact()
                         .icon(IconName::Trash)
-                        .tooltip("Delete note")
-                        .accessibility_label("Delete note")
+                        .tooltip(tr!("Delete note"))
+                        .accessibility_label(tr!("Delete note"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.request_delete_live_note(index, cx)
                         })),
@@ -298,7 +299,7 @@ pub(crate) fn live_note_edit_row(
                 .font_family(cx.theme().mono_font_family.clone())
                 .text_color(cx.theme().muted_foreground),
         )
-        .child(Textarea::new(input).aria_label("Note text").w_full())
+        .child(Textarea::new(input).aria_label(tr!("Note text")).w_full())
         .child(
             div()
                 .h_flex()
@@ -310,7 +311,7 @@ pub(crate) fn live_note_edit_row(
                         .primary()
                         .compact()
                         .icon(IconName::Check)
-                        .label("Save note")
+                        .label(tr!("Save note"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.save_live_note(index, cx)
                         })),
@@ -321,7 +322,7 @@ pub(crate) fn live_note_edit_row(
                         .ghost()
                         .compact()
                         .icon(IconName::X)
-                        .label("Cancel")
+                        .label(tr!("Cancel"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.clear_note_edit();
                             cx.notify();
@@ -379,7 +380,7 @@ pub(crate) fn saved_note_row(
                 .ghost()
                 .compact()
                 .icon(IconName::SquarePen)
-                .label("Edit")
+                .label(tr!("Edit"))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     let text = this
                         .viewing
@@ -403,7 +404,7 @@ pub(crate) fn saved_note_row(
                 .custom(danger_ghost(cx))
                 .compact()
                 .icon(IconName::Trash)
-                .label("Delete")
+                .label(tr!("Delete"))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.request_delete_note(&delete_path, index, cx)
                 })),

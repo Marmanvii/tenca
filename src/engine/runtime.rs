@@ -1,4 +1,5 @@
 use super::*;
+use crate::tr;
 
 /// Port for loopback endpoints, `None` for remote or non-HTTP URLs.
 pub fn local_endpoint_port(base: &str) -> Option<u16> {
@@ -162,7 +163,10 @@ impl Engine {
             });
             if let Some(status) = &owned_status {
                 if let Some(error) = &status.error {
-                    let message = format!("Couldn't start the local engine: {error}");
+                    let message = tr!(
+                        "Couldn't start the local engine: {error}",
+                        error = error
+                    );
                     return self.fail_owned(message);
                 }
             }
@@ -173,9 +177,10 @@ impl Engine {
                     .and_then(|llama| llama.child.try_wait().ok().flatten())
             });
             if let Some(status) = llama_exit {
-                let message = format!(
-                    "llama.cpp exited ({status}). See the log at {}.",
-                    llama_log().display()
+                let message = tr!(
+                    "llama.cpp exited ({status}). See the log at {path}.",
+                    status = status,
+                    path = llama_log().display()
                 );
                 return self.fail_owned(message);
             }
@@ -196,8 +201,10 @@ impl Engine {
                 } else {
                     config::data_dir().join("bridge.log")
                 };
-                let message =
-                    format!("The local engine didn't start in time. See the log at {}.", log.display());
+                let message = tr!(
+                    "The local engine didn't start in time. See the log at {path}.",
+                    path = log.display()
+                );
                 return self.fail_owned(message);
             }
             std::thread::sleep(Duration::from_millis(200));
@@ -220,7 +227,7 @@ impl Engine {
             return Ok(());
         }
         if let Ok(mut shared) = self.inner.lock() {
-            shared.custom_phase = Some("Loading the speech model…".to_string());
+            shared.custom_phase = Some(CustomPhase::LoadingSpeechModel);
         }
         let result = prime_model(base);
         match result {
@@ -241,8 +248,9 @@ impl Engine {
                 if let Ok(mut shared) = self.inner.lock() {
                     shared.custom_phase = None;
                 }
-                let message = format!(
-                    "The local engine is running, but the speech model couldn't be loaded: {err}"
+                let message = tr!(
+                    "The local engine is running, but the speech model couldn't be loaded: {error}",
+                    error = err
                 );
                 if self.owns_engine() {
                     self.fail_owned(message)

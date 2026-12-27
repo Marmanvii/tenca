@@ -1,13 +1,14 @@
 use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::views::*;
+use tenca::tr;
 
 impl Tenca {
     pub(crate) fn settings_summary(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let summary_surface = settings_surface(cx)
             .child(settings_group_heading(
-                "Connection",
-                "Pick a preset or enter any OpenAI-compatible chat endpoint.",
+                tr!("Connection"),
+                tr!("Pick a preset or enter any OpenAI-compatible chat endpoint."),
                 cx,
             ))
             .child(
@@ -24,12 +25,12 @@ impl Tenca {
                             .flex_1()
                             .min_w_0()
                             .child(
-                                Label::new("Quick setup")
+                                Label::new(tr!("Quick setup"))
                                     .text_sm()
                                     .font_weight(FontWeight::MEDIUM),
                             )
                             .child(
-                                Label::new("Fill the endpoint and model for a known provider.")
+                                Label::new(tr!("Fill the endpoint and model for a known provider."))
                                     .text_xs()
                                     .text_color(cx.theme().muted_foreground),
                             ),
@@ -67,27 +68,27 @@ impl Tenca {
                     ),
             )
             .child(field_block(
-                "Endpoint",
+                tr!("Endpoint"),
                 None,
-                Input::new(&self.summary_endpoint).aria_label("Summary endpoint"),
+                Input::new(&self.summary_endpoint).aria_label(tr!("Summary endpoint")),
                 cx,
             ))
             .child(field_block(
-                "Model",
+                tr!("Model"),
                 None,
-                Input::new(&self.summary_model).aria_label("Summary model"),
+                Input::new(&self.summary_model).aria_label(tr!("Summary model")),
                 cx,
             ))
             .child(field_block(
-                "API key",
+                tr!("API key"),
                 None,
                 Input::new(&self.summary_key)
                     .mask_toggle()
-                    .aria_label("Summary API key"),
+                    .aria_label(tr!("Summary API key")),
                 cx,
             ))
             .child(
-                Label::new("Saved as you type. The key is kept in config.json.")
+                Label::new(tr!("Saved as you type. The key is kept in config.json."))
                     .text_xs()
                     .text_color(cx.theme().muted_foreground),
             );
@@ -108,8 +109,8 @@ impl Tenca {
                     .iter()
                     .position(|candidate| candidate.id == preset.id);
                 let preset_id = preset.id.clone();
-                let name = preset.name.clone();
-                let instructions = preset.instructions.clone();
+                let name = summarize::preset_display_name(preset);
+                let instructions = summarize::preset_display_instructions(preset);
                 let mut row = div()
                     .h_flex()
                     .items_center()
@@ -135,7 +136,10 @@ impl Tenca {
                             .py_1()
                             .selected(selected)
                             .toggled(selected)
-                            .accessibility_label(format!("Use {}", preset.name))
+                            .accessibility_label(tr!(
+                                "Use {name}",
+                                name = summarize::preset_choice_name(preset)
+                            ))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.select_summary_preset(&preset_id, cx);
                             }))
@@ -169,7 +173,7 @@ impl Tenca {
                                                     ),
                                             )
                                             .children(custom_index.is_some().then(|| {
-                                                Label::new("Custom")
+                                                Label::new(tr!("Custom"))
                                                     .flex_shrink_0()
                                                     .text_xs()
                                                     .text_color(muted)
@@ -195,7 +199,7 @@ impl Tenca {
                         .child(
                             ghost_button(format!("summary-preset-edit-{index}"))
                                 .icon(IconName::Pencil)
-                                .accessibility_label("Edit preset")
+                                .accessibility_label(tr!("Edit preset"))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.open_summary_preset_editor(Some(index), window, cx)
                                 })),
@@ -205,7 +209,7 @@ impl Tenca {
                                 .custom(danger_ghost(cx))
                                 .compact()
                                 .icon(IconName::Trash)
-                                .accessibility_label("Delete preset")
+                                .accessibility_label(tr!("Delete preset"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.delete_summary_preset(index, cx)
                                 })),
@@ -218,7 +222,7 @@ impl Tenca {
             let index = draft.index;
             let name = draft.name.clone();
             let instructions = draft.instructions.clone();
-            let error = draft.error.clone();
+            let error = draft.error;
             div()
                 .v_flex()
                 .gap_3()
@@ -230,29 +234,29 @@ impl Tenca {
                 .p_3()
                 .child(
                     Label::new(if index.is_some() {
-                        "Edit preset"
+                        tr!("Edit preset")
                     } else {
-                        "New preset"
+                        tr!("New preset")
                     })
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD),
                 )
                 .child(field_block(
-                    "Name",
+                    tr!("Name"),
                     None,
-                    Input::new(&name).aria_label("Summary preset name"),
+                    Input::new(&name).aria_label(tr!("Summary preset name")),
                     cx,
                 ))
                 .child(field_block(
-                    "Instructions",
-                    Some("Shapes the summary style. Transcript, notes and language rules still apply."),
+                    tr!("Instructions"),
+                    Some(&tr!("Shapes the summary style. Transcript, notes and language rules still apply.")),
                     Textarea::new(&instructions)
-                        .aria_label("Summary preset instructions")
+                        .aria_label(tr!("Summary preset instructions"))
                         .w_full(),
                     cx,
                 ))
-                .children(error.map(|message| {
-                    Label::new(message)
+                .children(error.map(|error| {
+                    Label::new(error.message())
                         .text_sm()
                         .text_color(cx.theme().danger)
                 }))
@@ -267,9 +271,9 @@ impl Tenca {
                                 .primary()
                                 .compact()
                                 .label(if index.is_some() {
-                                    "Save changes"
+                                    tr!("Save changes")
                                 } else {
-                                    "Create preset"
+                                    tr!("Create preset")
                                 })
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.save_summary_preset_editor(cx)
@@ -277,7 +281,7 @@ impl Tenca {
                         )
                         .child(
                             ghost_button("summary-preset-cancel")
-                                .label("Cancel")
+                                .label(tr!("Cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.summary_preset_draft = None;
                                     cx.notify();
@@ -288,8 +292,8 @@ impl Tenca {
         });
         let mut presets_surface = settings_surface(cx)
             .child(settings_group_heading(
-                "Summary preset",
-                "Choose how summaries are written, or create a custom style.",
+                tr!("Summary preset"),
+                tr!("Choose how summaries are written, or create a custom style."),
                 cx,
             ))
             .child(div().v_flex().gap_2().w_full().children(preset_rows))
@@ -298,7 +302,7 @@ impl Tenca {
             presets_surface = presets_surface.child(
                 outline_button("summary-preset-new")
                     .icon(IconName::Plus)
-                    .label("New preset")
+                    .label(tr!("New preset"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_summary_preset_editor(None, window, cx)
                     })),
@@ -317,12 +321,12 @@ impl Tenca {
                         .flex_1()
                         .min_w_0()
                         .child(
-                            Label::new("Summarize when a recording stops")
+                            Label::new(tr!("Summarize when a recording stops"))
                                 .text_sm()
                                 .font_weight(FontWeight::MEDIUM),
                         )
                         .child(
-                            Label::new("Creates a summary automatically after each meeting.")
+                            Label::new(tr!("Creates a summary automatically after each meeting."))
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground),
                         ),
@@ -330,7 +334,7 @@ impl Tenca {
                 .child(
                     Switch::new("auto-summary")
                         .checked(self.config.summary.auto)
-                        .accessibility_label("Summarize when a recording stops")
+                        .accessibility_label(tr!("Summarize when a recording stops"))
                         .on_click(cx.listener(|this, checked: &bool, _, cx| {
                             this.config.summary.auto = *checked;
                             this.config.save();

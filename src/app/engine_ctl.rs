@@ -1,5 +1,6 @@
 use crate::app::prelude::*;
 use crate::app::*;
+use tenca::tr;
 use crate::app::util::*;
 
 impl Tenca {
@@ -187,7 +188,10 @@ impl Tenca {
             .insert(model.clone(), DownloadState::default());
         self.download_rates
             .insert(model.clone(), DownloadRate::starting(Instant::now()));
-        self.notice = Some(Notice::info(format!("Downloading {label}…")));
+        self.notice = Some(Notice::info_args(
+            "Downloading {label}…",
+            &[("label", label.clone().into())],
+        ));
         cx.notify();
 
         let engine = self.engine.clone();
@@ -208,14 +212,15 @@ impl Tenca {
                             this.observe_download(&model, &progress, Instant::now());
                             let speed = this.download_rate(&model);
                             this.model_downloads.insert(model.clone(), progress.clone());
-                            let message = format!(
-                                "Downloading {label}: {}",
-                                download_status(&progress, speed, false)
+                            let message = tr!(
+                                "Downloading {label}: {status}",
+                                label = label,
+                                status = download_status(&progress, speed, false)
                             );
                             let fraction = Some(progress.fraction());
                             if let Some(notice) = &mut this.notice {
-                                if notice.message != message || notice.progress != fraction {
-                                    notice.message = message;
+                                if notice.message.render() != message || notice.progress != fraction {
+                                    notice.message = NoticeMessage::text(message);
                                     notice.progress = fraction;
                                     cx.notify();
                                 }
@@ -227,12 +232,15 @@ impl Tenca {
                             match result {
                                 Ok(()) => {
                                     this.model_cache.insert(model, true);
-                                    this.notice =
-                                        Some(Notice::info(format!("Downloaded {label}.")));
+                                    this.notice = Some(Notice::info_args(
+                                        "Downloaded {label}.",
+                                        &[("label", label.into())],
+                                    ));
                                 }
                                 Err(err) => {
-                                    this.notice = Some(Notice::error(
-                                        format!("Couldn't download {label}. {err}"),
+                                    this.notice = Some(Notice::error_args(
+                                        "Couldn't download {label}. {error}",
+                                        &[("label", label.into()), ("error", err.into())],
                                         None,
                                     ));
                                 }
@@ -263,12 +271,18 @@ impl Tenca {
                 self.model_downloads.remove(&model);
                 self.download_rates.remove(&model);
                 if freed > 0 {
-                    self.notice = Some(Notice::info(format!(
-                        "Deleted {label} (freed {}).",
-                        uninstall::human_size(freed)
-                    )));
+                    self.notice = Some(Notice::info_args(
+                        "Deleted {label} (freed {size}).",
+                        &[
+                            ("label", label.into()),
+                            ("size", uninstall::human_size(freed).into()),
+                        ],
+                    ));
                 } else {
-                    self.notice = Some(Notice::info(format!("Deleted {label}.")));
+                    self.notice = Some(Notice::info_args(
+                        "Deleted {label}.",
+                        &[("label", label.into())],
+                    ));
                 }
                 cx.notify();
             }
@@ -291,10 +305,7 @@ impl Tenca {
             .trim()
             .to_string();
         if model.is_empty() {
-            self.notice = Some(Notice::error(
-                "Choose a model or type a model ID first.",
-                None,
-            ));
+            self.notice = Some(Notice::error_key("Choose a model or type a model ID first.", None));
             cx.notify();
             return;
         }
@@ -306,10 +317,9 @@ impl Tenca {
                 } else {
                     entry.label.clone()
                 };
-                self.notice = Some(Notice::error(
-                    format!(
-                        "Download {label} before selecting it, or type a custom model id or path."
-                    ),
+                self.notice = Some(Notice::error_args(
+                    "Download {label} before selecting it, or type a custom model id or path.",
+                    &[("label", label.into())],
                     None,
                 ));
                 cx.notify();
@@ -317,7 +327,7 @@ impl Tenca {
             }
         }
         self.engine_applying = true;
-        self.notice = Some(Notice::info("Applying engine settings…"));
+        self.notice = Some(Notice::info_key("Applying engine settings…"));
         cx.notify();
 
         let engine = self.engine.clone();
@@ -342,10 +352,10 @@ impl Tenca {
                                 this.engine_status = this.engine.status(&base);
                                 match result {
                                     Ok(()) => {
-                                        this.notice = Some(Notice::info(format!(
-                                            "Local engine ready with {}.",
-                                            this.engine_status.model
-                                        )));
+                                        this.notice = Some(Notice::info_args(
+                                            "Local engine ready with {model}.",
+                                            &[("model", this.engine_status.model.clone().into())],
+                                        ));
                                     }
                                     Err(err) => {
                                         this.notice = Some(Notice::error(err, None));
@@ -372,8 +382,8 @@ impl Tenca {
                                 let speed = this.download_rate(&status.configured_model);
                                 let (message, progress) = engine_notice(&status, speed);
                                 if let Some(notice) = &mut this.notice {
-                                    if notice.message != message || notice.progress != progress {
-                                        notice.message = message;
+                                    if notice.message.render() != message || notice.progress != progress {
+                                        notice.message = NoticeMessage::text(message);
                                         notice.progress = progress;
                                         cx.notify();
                                     }
@@ -388,10 +398,7 @@ impl Tenca {
                             this.update(&mut cx, |this, cx| {
                                 this.engine_applying = false;
                                 this.engine_status = this.engine.status(&base);
-                                this.notice = Some(Notice::error(
-                                    "Local engine setup stopped unexpectedly. Try again.",
-                                    None,
-                                ));
+                                this.notice = Some(Notice::error_key("Local engine setup stopped unexpectedly. Try again.", None));
                                 cx.notify();
                             })
                             .ok();

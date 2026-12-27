@@ -12,6 +12,7 @@ mod llama;
 mod python;
 mod runtime;
 
+use crate::tr;
 pub use cache::{cached_model_ids, model_is_cached};
 pub use llama::is_llama_model;
 pub use runtime::local_endpoint_port;
@@ -95,7 +96,7 @@ impl DownloadState {
 
     pub fn detail(&self) -> String {
         if self.total == 0 {
-            return "Preparing download…".to_string();
+            return tr!("Preparing download…");
         }
         let file = if self.file.is_empty() {
             String::new()
@@ -168,6 +169,19 @@ struct LlamaProcess {
     model: String,
 }
 
+#[derive(Clone, Copy)]
+enum CustomPhase {
+    LoadingSpeechModel,
+}
+
+impl CustomPhase {
+    fn label(self) -> String {
+        match self {
+            Self::LoadingSpeechModel => tr!("Loading the speech model…"),
+        }
+    }
+}
+
 #[derive(Default)]
 struct Shared {
     supervisor: Option<Supervisor>,
@@ -176,7 +190,7 @@ struct Shared {
     config: Option<EngineConfig>,
     owned_model: Option<String>,
     /// Shown instead of the supervisor phase while Tenca loads the model.
-    custom_phase: Option<String>,
+    custom_phase: Option<CustomPhase>,
     error: Option<String>,
     last_health: Option<Health>,
     /// Per-model downloads started from the Settings list.

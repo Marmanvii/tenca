@@ -1,6 +1,7 @@
 //! Capture, stereo recording and resampling helpers.
 
 use crate::errors;
+use crate::tr;
 use anyhow::{anyhow, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::path::Path;
@@ -92,10 +93,20 @@ pub fn open_mic(sink: Arc<Mutex<Vec<f32>>>) -> Result<(Mic, u32)> {
     activate_default_input();
     let device = host
         .default_input_device()
-        .ok_or_else(|| anyhow!("No microphone was found. Check that one is connected and enabled."))?;
+        .ok_or_else(|| {
+            anyhow!(
+                "{}",
+                tr!("No microphone was found. Check that one is connected and enabled.")
+            )
+        })?;
     let supported = device
         .default_input_config()
-        .map_err(|_| anyhow!("The microphone didn't offer a recording format Tenca can use."))?;
+        .map_err(|_| {
+            anyhow!(
+                "{}",
+                tr!("The microphone didn't offer a recording format Tenca can use.")
+            )
+        })?;
     let rate = supported.sample_rate();
     let config: cpal::StreamConfig = supported.into();
     let channels = config.channels as usize;
@@ -114,7 +125,7 @@ pub fn open_mic(sink: Arc<Mutex<Vec<f32>>>) -> Result<(Mic, u32)> {
                 on_error,
                 None,
             )
-            .map_err(|_| anyhow!("The microphone couldn't be opened."))?
+            .map_err(|_| anyhow!("{}", tr!("The microphone couldn't be opened.")))?
         }
         cpal::SampleFormat::I16 => {
             let sink = sink.clone();
@@ -128,11 +139,15 @@ pub fn open_mic(sink: Arc<Mutex<Vec<f32>>>) -> Result<(Mic, u32)> {
                 on_error,
                 None,
             )
-            .map_err(|_| anyhow!("The microphone couldn't be opened."))?
+            .map_err(|_| anyhow!("{}", tr!("The microphone couldn't be opened.")))?
         }
         other => {
             return Err(anyhow!(
-                "The microphone uses an unsupported sample format ({other:?})."
+                "{}",
+                tr!(
+                    "The microphone uses an unsupported sample format ({format}).",
+                    format = format!("{other:?}")
+                )
             ));
         }
     };
@@ -314,24 +329,46 @@ pub fn wav_16k(recording: &Recording) -> Result<Vec<u8>> {
 pub fn read_stereo(path: &Path) -> Result<(Recording, Recording)> {
     let mut reader = hound::WavReader::open(path).map_err(|err| match err {
         hound::Error::IoError(io) => anyhow!(
-            "Couldn't open the recording: {}.",
-            errors::io_problem(&io)
+            "{}",
+            tr!(
+                "Couldn't open the recording: {reason}.",
+                reason = errors::io_problem(&io)
+            )
         ),
-        other => anyhow!("Couldn't read the recording: {other}."),
+        other => anyhow!(
+            "{}",
+            tr!(
+                "Couldn't read the recording: {error}.",
+                error = other.to_string()
+            )
+        ),
     })?;
     let spec = reader.spec();
     if spec.sample_format != hound::SampleFormat::Int || spec.bits_per_sample != 16 {
-        return Err(anyhow!("The recording isn't a 16-bit WAV file Tenca can use."));
+        return Err(anyhow!(
+            "{}",
+            tr!("The recording isn't a 16-bit WAV file Tenca can use.")
+        ));
     }
     let channels = spec.channels.max(1) as usize;
     let raw: Vec<i16> = reader
         .samples::<i16>()
         .collect::<std::result::Result<Vec<_>, _>>()
         .map_err(|err| match err {
-            hound::Error::IoError(io) => {
-                anyhow!("Couldn't read the recording: {}.", errors::io_problem(&io))
-            }
-            other => anyhow!("The recording is damaged or incomplete: {other}."),
+            hound::Error::IoError(io) => anyhow!(
+                "{}",
+                tr!(
+                    "Couldn't read the recording: {error}.",
+                    error = errors::io_problem(&io)
+                )
+            ),
+            other => anyhow!(
+                "{}",
+                tr!(
+                    "The recording is damaged or incomplete: {error}.",
+                    error = other.to_string()
+                )
+            ),
         })?;
     let mut mic = Vec::new();
     let mut sys = Vec::new();

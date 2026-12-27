@@ -1,6 +1,7 @@
 use crate::app::prelude::*;
 use crate::app::*;
 use crate::app::views::ghost_button;
+use tenca::tr;
 
 impl Tenca {
     pub(crate) fn undo_summary_replace(&mut self, cx: &mut Context<Self>) {
@@ -10,7 +11,13 @@ impl Tenca {
         let path = undo.path.clone();
         let markdown = undo.markdown.clone();
         let model = undo.model.clone().unwrap_or_default();
+        let summary_language = undo.summary_language.clone();
         if let Err(err) = meeting::write_summary(&path, &markdown, &model) {
+            self.notice = Some(Notice::error(err.to_string(), None));
+            cx.notify();
+            return;
+        }
+        if let Err(err) = meeting::write_summary_language(&path, summary_language.as_deref()) {
             self.notice = Some(Notice::error(err.to_string(), None));
             cx.notify();
             return;
@@ -61,12 +68,12 @@ impl Tenca {
         let name_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(name)
-                .placeholder("e.g. Client update")
+                .placeholder(tr!("e.g. Client update"))
         });
         let instructions_input = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .default_value(instructions)
-                .placeholder("Describe the sections, tone and length for the summary")
+                .placeholder(tr!("Describe the sections, tone and length for the summary"))
                 .auto_grow(3, 8)
         });
         let focus = name_input.read(cx).focus_handle(cx);
@@ -92,14 +99,14 @@ impl Tenca {
         };
         if name.is_empty() {
             if let Some(draft) = self.summary_preset_draft.as_mut() {
-                draft.error = Some("Give the preset a name.".to_string());
+                draft.error = Some(PresetError::Name);
             }
             cx.notify();
             return;
         }
         if instructions.is_empty() {
             if let Some(draft) = self.summary_preset_draft.as_mut() {
-                draft.error = Some("Describe how the summary should be written.".to_string());
+                draft.error = Some(PresetError::Instructions);
             }
             cx.notify();
             return;
@@ -116,7 +123,7 @@ impl Tenca {
                 .any(|(i, preset)| Some(i) != index && preset.name.eq_ignore_ascii_case(&name));
         if duplicate {
             if let Some(draft) = self.summary_preset_draft.as_mut() {
-                draft.error = Some("A preset with that name already exists.".to_string());
+                draft.error = Some(PresetError::Duplicate);
             }
             cx.notify();
             return;
@@ -178,14 +185,17 @@ impl Tenca {
         ghost_button("summary-preset-menu")
             .flex_shrink_0()
             .dropdown_caret(true)
-            .label(format!("Preset: {}", active.name))
-            .tooltip("Choose how the summary is written")
+            .label(tr!(
+                "Preset: {name}",
+                name = summarize::preset_choice_name(&active)
+            ))
+            .tooltip(tr!("Choose how the summary is written"))
             .dropdown_menu(move |mut menu, _, _| {
                 for preset in &presets {
                     let id = preset.id.clone();
                     let weak = weak.clone();
                     menu = menu.item(
-                        PopupMenuItem::new(preset.name.clone())
+                        PopupMenuItem::new(summarize::preset_choice_name(preset))
                             .checked(preset.id == active_id)
                             .on_click(move |_, _, cx| {
                                 let id = id.clone();
@@ -197,7 +207,7 @@ impl Tenca {
                 }
                 let weak = weak.clone();
                 menu.separator().item(
-                    PopupMenuItem::new("Manage presets…")
+                    PopupMenuItem::new(tr!("Manage presets…"))
                         .icon(IconName::Settings)
                         .on_click(move |_, _, cx| {
                             let _ = weak.update(cx, |this, cx| {
@@ -211,7 +221,117 @@ impl Tenca {
             .into_any_element()
     }
 
+    pub(crate) fn summary_language_button(
+        &self,
+        path: &Path,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (detected, selected) = match self.viewing.as_ref() {
+            Some(open) => (
+                summarize::meeting_language(&open.meeting),
+                open.meeting
+                    .summary_language
+                    .as_deref()
+                    .and_then(Language::from_code),
+            ),
+            None => (None, None),
+        };
+        let auto_label = match detected {
+            Some(language) => tr!(
+                "Meeting language ({language})",
+                language = language.name()
+            ),
+            None => tr!("Meeting language"),
+        };
+        let label = match selected {
+            Some(language) => language.native_name().to_string(),
+            None => auto_label.clone(),
+        };
+        let generating = self.summary_target.as_deref() == Some(path);
+        let weak = cx.weak_entity();
+        let path = path.to_path_buf();
+        ghost_button("summary-language-menu")
+            .flex_shrink_0()
+            .dropdown_caret(true)
+            .label(tr!("Language: {language}", language = label))
+            .tooltip(tr!("Choose the summary language"))
+            .disabled(generating)
+            .dropdown_menu(move |mut menu, _, _| {
+                let item_weak = weak.clone();
+                let item_path = path.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(auto_label.clone())
+                        .checked(selected.is_none())
+                        .on_click(move |_, _, cx| {
+                            let item_path = item_path.clone();
+                            let _ = item_weak.update(cx, |this, cx| {
+                                this.select_summary_language(item_path, None, cx);
+                            });
+                        }),
+                );
+                for language in Language::ALL {
+                    let item_weak = weak.clone();
+                    let item_path = path.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(language.native_name())
+                            .checked(selected == Some(language))
+                            .on_click(move |_, _, cx| {
+                                let item_path = item_path.clone();
+                                let _ = item_weak.update(cx, |this, cx| {
+                                    this.select_summary_language(item_path, Some(language), cx);
+                                });
+                            }),
+                    );
+                }
+                menu
+            })
+            .into_any_element()
+    }
+
+    pub(crate) fn select_summary_language(
+        &mut self,
+        path: PathBuf,
+        language: Option<Language>,
+        cx: &mut Context<Self>,
+    ) {
+        let current = self
+            .viewing
+            .as_ref()
+            .and_then(|open| open.meeting.summary_language.as_deref())
+            .and_then(Language::from_code);
+        if current == language {
+            return;
+        }
+        let previous_language = self
+            .viewing
+            .as_ref()
+            .and_then(|open| open.meeting.summary_language.clone());
+        if let Err(err) = meeting::write_summary_language(&path, language.map(Language::code)) {
+            self.notice = Some(Notice::error(err.to_string(), None));
+            cx.notify();
+            return;
+        }
+        self.reload_meeting(&path, cx);
+        let has_summary = self
+            .viewing
+            .as_ref()
+            .and_then(|open| open.meeting.summary.as_ref())
+            .is_some_and(|summary| !summary.markdown.trim().is_empty());
+        if has_summary {
+            self.generate_summary_with_language(path, Some(previous_language), cx);
+        }
+    }
+
     pub(crate) fn generate_summary(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.generate_summary_with_language(path, None, cx);
+    }
+
+    fn generate_summary_with_language(
+        &mut self,
+        path: PathBuf,
+        undo_language: Option<Option<String>>,
+        cx: &mut Context<Self>,
+    ) {
         if self.summary_target.is_some() {
             return;
         }
@@ -219,12 +339,12 @@ impl Tenca {
         if !summarize::configured(&settings) {
             self.summary_error = Some((
                 path,
-                "Set a summary endpoint and model in Settings first.".to_string(),
+                tr!("Set a summary endpoint and model in Settings first."),
             ));
             cx.notify();
             return;
         }
-        let meeting = match meeting::read(&path) {
+        let mut meeting = match meeting::read(&path) {
             Ok(meeting) => meeting,
             Err(err) => {
                 self.summary_error = Some((path, err.to_string()));
@@ -232,10 +352,20 @@ impl Tenca {
                 return;
             }
         };
+        if meeting.language.is_none() {
+            if let Some(language) = summarize::meeting_language(&meeting) {
+                meeting.language = Some(language.code().to_string());
+                if let Err(err) = meeting::write_language(&path, language.code()) {
+                    self.summary_error = Some((path, err.to_string()));
+                    cx.notify();
+                    return;
+                }
+            }
+        }
         if !summarize::has_content(&meeting) {
             self.summary_error = Some((
                 path,
-                "Nothing to summarize yet. This meeting has no transcript or notes.".to_string(),
+                tr!("Nothing to summarize yet. This meeting has no transcript or notes."),
             ));
             cx.notify();
             return;
@@ -244,6 +374,7 @@ impl Tenca {
             .summary
             .clone()
             .filter(|summary| !summary.markdown.trim().is_empty());
+        let previous_language = undo_language.unwrap_or_else(|| meeting.summary_language.clone());
         self.summary_error = None;
         self.summary_target = Some(path.clone());
         cx.notify();
@@ -276,6 +407,7 @@ impl Tenca {
                                 path: active_path.clone(),
                                 markdown: previous.markdown,
                                 model: previous.model,
+                                summary_language: previous_language.clone(),
                             });
                             this.refresh_sessions(cx);
                         }

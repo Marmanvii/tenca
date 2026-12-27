@@ -1,9 +1,10 @@
 //! End-of-meeting summaries through an OpenAI-compatible chat endpoint.
 
-use crate::config::{SummaryConfig, SummaryPreset, DEFAULT_SUMMARY_PRESET};
+use crate::config::{Language, SummaryConfig, SummaryPreset, DEFAULT_SUMMARY_PRESET};
 use crate::errors;
 use crate::meeting::{Meeting, Note};
 use anyhow::{anyhow, Result};
+use whatlang::Lang;
 use std::time::Duration;
 
 
@@ -16,8 +17,7 @@ pub use request::*;
 
 const SYSTEM: &str = "You summarize meeting transcripts and notes. Reply with markdown only. \
 Always include the user's notes in the summary, even when they add details the transcript does not mention. \
-Use only facts present in the meeting, do not invent details, keep the language of the meeting, \
-and do not use em dashes.";
+Use only facts present in the meeting, do not invent details, and do not use em dashes.";
 
 const BUILTINS: [(&str, &str, &str); 4] = [
     (
@@ -53,6 +53,87 @@ pub fn presets(settings: &SummaryConfig) -> Vec<SummaryPreset> {
     let mut all = builtin_presets();
     all.extend(settings.presets.iter().cloned());
     all
+}
+
+fn builtin_text(id: &str) -> Option<(&'static str, &'static str)> {
+    BUILTINS
+        .iter()
+        .find(|(builtin, _, _)| *builtin == id)
+        .map(|(_, name, instructions)| (*name, *instructions))
+}
+
+pub fn preset_display_name(preset: &SummaryPreset) -> String {
+    builtin_text(&preset.id)
+        .map(|(name, _)| crate::i18n::t(name))
+        .unwrap_or_else(|| preset.name.clone())
+}
+
+/// Name used in menus and accessibility labels, marking custom presets so a
+/// localized built-in cannot hide them.
+pub fn preset_choice_name(preset: &SummaryPreset) -> String {
+    let name = preset_display_name(preset);
+    if builtin_text(&preset.id).is_some() {
+        name
+    } else {
+        crate::i18n::t_args("{name} (custom)", &[("name", name)])
+    }
+}
+
+pub fn preset_display_instructions(preset: &SummaryPreset) -> String {
+    builtin_text(&preset.id)
+        .map(|(_, instructions)| crate::i18n::t(instructions))
+        .unwrap_or_else(|| preset.instructions.clone())
+}
+
+fn lang_from_code(code: &str) -> Option<Lang> {
+    let code = code.trim();
+    if code.is_empty() {
+        return None;
+    }
+    let lower = code.to_ascii_lowercase();
+    if let Some(language) = Lang::from_code(lower.clone()) {
+        return Some(language);
+    }
+    match lower.as_str() {
+        "en" => Some(Lang::Eng),
+        "es" => Some(Lang::Spa),
+        _ => None,
+    }
+}
+
+fn explicit_summary_language(meeting: &Meeting) -> Option<Lang> {
+    match meeting
+        .summary_language
+        .as_deref()
+        .and_then(Language::from_code)?
+    {
+        Language::English => Some(Lang::Eng),
+        Language::Spanish => Some(Lang::Spa),
+    }
+}
+
+/// Language of the meeting, from the front matter or detected from the transcript.
+pub fn meeting_language(meeting: &Meeting) -> Option<Lang> {
+    if let Some(language) = meeting.language.as_deref().and_then(lang_from_code) {
+        return Some(language);
+    }
+    let mut text = String::new();
+    for line in &meeting.lines {
+        text.push_str(&line.text);
+        text.push(' ');
+    }
+    if text.trim().is_empty() {
+        for note in &meeting.notes {
+            text.push_str(&note.text);
+            text.push(' ');
+        }
+    }
+    crate::language::detect(&text)
+}
+
+/// Target language for the summary: the explicit choice, otherwise the meeting language.
+pub fn summary_language(meeting: &Meeting) -> Option<Lang> {
+    explicit_summary_language(meeting).or_else(|| meeting_language(meeting))
 }
 
 pub fn builtin_presets() -> Vec<SummaryPreset> {
@@ -123,12 +204,43 @@ pub fn custom_preset(
     })
 }
 
-pub fn system_prompt(settings: &SummaryConfig) -> String {
+fn language_instruction(meeting: &Meeting) -> String {
+    if let Some(target) = explicit_summary_language(meeting) {
+        return format!("Write the summary in {}.", target.eng_name());
+    }
+    match meeting_language(meeting) {
+        Some(language) => format!(
+            "Write the summary in {}, the language of the meeting.",
+            language.eng_name()
+        ),
+        None => "Write the summary in the same language as the meeting.".to_string(),
+    }
+}
+
+fn prompt_preset(settings: &SummaryConfig, target: Option<Lang>) -> (String, String) {
     let preset = active_preset(settings);
+    if let Some((name, instructions)) = builtin_text(&preset.id) {
+        let language = match target {
+            Some(Lang::Spa) => Language::Spanish,
+            _ => Language::English,
+        };
+        (
+            crate::i18n::t_for(language, name),
+            crate::i18n::t_for(language, instructions),
+        )
+    } else {
+        (preset.name, preset.instructions)
+    }
+}
+
+pub fn system_prompt(settings: &SummaryConfig, meeting: &Meeting) -> String {
+    let target = summary_language(meeting);
+    let (name, instructions) = prompt_preset(settings, target);
     format!(
-        "{SYSTEM}\n\nSummary preset: {}\n{}",
-        preset.name.trim(),
-        preset.instructions.trim()
+        "{SYSTEM}\n\n{}\nSummary preset: {}\n{}",
+        language_instruction(meeting),
+        name.trim(),
+        instructions.trim()
     )
 }
 
