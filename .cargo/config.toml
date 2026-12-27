@@ -3,3 +3,4 @@
 # `aws_lc_*` symbols undefined.
 [env]
 AWS_LC_SYS_USE_SYSTEM = "0"
+CMAKE_MSVC_RUNTIME_LIBRARY = "MultiThreadedDLL"

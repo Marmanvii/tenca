@@ -8339,7 +8339,7 @@ dependencies = [
 [[package]]
 name = "stt-bridge"
 version = "0.1.11"
-source = "git+https://github.com/Marmanvii/stt-bridge?rev=479f7b4#479f7b4bccf34f1f697582dcb0720b17284c9f9b"
+source = "git+https://github.com/Marmanvii/stt-bridge?rev=970b0fa#970b0fa75498f5bd3e0da8fff719cf0400f9532d"
 dependencies = [
  "anyhow",
  "flate2",
@@ -8732,7 +8732,7 @@ dependencies = [
 [[package]]
 name = "tinyasr"
 version = "0.1.0"
-source = "git+https://github.com/Marmanvii/stt-bridge?rev=479f7b4#479f7b4bccf34f1f697582dcb0720b17284c9f9b"
+source = "git+https://github.com/Marmanvii/stt-bridge?rev=970b0fa#970b0fa75498f5bd3e0da8fff719cf0400f9532d"
 
 [[package]]
 name = "tinystr"
