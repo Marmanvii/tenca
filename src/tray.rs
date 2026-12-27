@@ -3,10 +3,10 @@
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 
+use crate::tr;
 use anyhow::{anyhow, Context, Result};
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
-use crate::tr;
 
 const OPEN_ID: &str = "tenca.open";
 const TOGGLE_ID: &str = "tenca.toggle";

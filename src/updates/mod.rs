@@ -4,9 +4,9 @@
 mod apply;
 mod check;
 mod download;
-mod windows;
 #[cfg(test)]
 mod tests;
+mod windows;
 
 pub use apply::apply;
 pub use check::check;

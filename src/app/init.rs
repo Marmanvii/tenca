@@ -1,6 +1,6 @@
 use crate::app::prelude::*;
-use crate::app::*;
 use crate::app::util::*;
+use crate::app::*;
 
 impl Tenca {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -8,10 +8,7 @@ impl Tenca {
         tenca::i18n::set_language(config.ui.language);
         let engine = Engine::new();
         let engine_models = Engine::registry();
-        let model_ids: Vec<String> = engine_models
-            .iter()
-            .map(|model| model.id.clone())
-            .collect();
+        let model_ids: Vec<String> = engine_models.iter().map(|model| model.id.clone()).collect();
         let model_cache = tenca::engine::cached_model_ids(&model_ids);
         let model_downloads = engine.downloads();
         let local = match config.engine_mode {
@@ -72,13 +69,10 @@ impl Tenca {
         });
         let transcript = cx.new(|_| LiveTranscript::new());
         let notes_weak = cx.weak_entity();
-        let notes_view = cx.new(move |_| {
-            crate::app::views::live::LiveNotesCache::new(notes_weak)
-        });
+        let notes_view = cx.new(move |_| crate::app::views::live::LiveNotesCache::new(notes_weak));
         let sidebar_weak = cx.weak_entity();
-        let sidebar_view = cx.new(move |_| {
-            crate::app::views::sidebar::SidebarCache::new(sidebar_weak)
-        });
+        let sidebar_view =
+            cx.new(move |_| crate::app::views::sidebar::SidebarCache::new(sidebar_weak));
         let summary_endpoint = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(config.summary.base_url.clone())
@@ -161,8 +155,7 @@ impl Tenca {
                 let remote_model = remote_model.clone();
                 move |this, _, event: &InputEvent, _window, cx| {
                     if let InputEvent::Change = event {
-                        this.config.remote.model =
-                            remote_model.read(cx).value().trim().to_string();
+                        this.config.remote.model = remote_model.read(cx).value().trim().to_string();
                         this.config.save();
                     }
                 }
@@ -171,8 +164,7 @@ impl Tenca {
                 let remote_key = remote_key.clone();
                 move |this, _, event: &InputEvent, _window, cx| {
                     if let InputEvent::Change = event {
-                        this.config.remote.api_key =
-                            remote_key.read(cx).value().trim().to_string();
+                        this.config.remote.api_key = remote_key.read(cx).value().trim().to_string();
                         this.config.save();
                     }
                 }

@@ -8,15 +8,23 @@ impl Engine {
         let model = config::normalize_model(input);
         if let Some(entry) = stt_bridge::tinyasr::entry(&model) {
             if model_is_cached(&model) {
-                return Err(anyhow!("{}", tr!("{model} is already downloaded", model = model)));
+                return Err(anyhow!(
+                    "{}",
+                    tr!("{model} is already downloaded", model = model)
+                ));
             }
             {
-                let shared = self
-                    .inner
-                    .lock()
-                    .map_err(|_| anyhow!("{}", tr!("The local engine is busy. Wait a moment and try again.")))?;
+                let shared = self.inner.lock().map_err(|_| {
+                    anyhow!(
+                        "{}",
+                        tr!("The local engine is busy. Wait a moment and try again.")
+                    )
+                })?;
                 if shared.downloads.contains_key(&model) {
-                    return Err(anyhow!("{}", tr!("{model} is already downloading", model = model)));
+                    return Err(anyhow!(
+                        "{}",
+                        tr!("{model} is already downloading", model = model)
+                    ));
                 }
             }
             if let Ok(mut shared) = self.inner.lock() {
@@ -31,15 +39,16 @@ impl Engine {
             std::thread::spawn(move || {
                 let progress_engine = engine.clone();
                 let progress_model = worker_model.clone();
-                let result = stt_bridge::tinyasr::download(&entry, move |downloaded, total, file| {
-                    if let Ok(mut shared) = progress_engine.inner.lock() {
-                        if let Some(state) = shared.downloads.get_mut(&progress_model) {
-                            state.downloaded = downloaded;
-                            state.total = total;
-                            state.file = file.unwrap_or_default().to_string();
+                let result =
+                    stt_bridge::tinyasr::download(&entry, move |downloaded, total, file| {
+                        if let Ok(mut shared) = progress_engine.inner.lock() {
+                            if let Some(state) = shared.downloads.get_mut(&progress_model) {
+                                state.downloaded = downloaded;
+                                state.total = total;
+                                state.file = file.unwrap_or_default().to_string();
+                            }
                         }
-                    }
-                });
+                    });
                 if result.is_ok() {
                     let data = config::data_dir();
                     append_line(&data.join("models-ready.txt"), &worker_model);
@@ -56,15 +65,23 @@ impl Engine {
         }
         if let Some(entry) = stt_bridge::rust_asr::entry(&model) {
             if model_is_cached(&model) {
-                return Err(anyhow!("{}", tr!("{model} is already downloaded", model = model)));
+                return Err(anyhow!(
+                    "{}",
+                    tr!("{model} is already downloaded", model = model)
+                ));
             }
             {
-                let shared = self
-                    .inner
-                    .lock()
-                    .map_err(|_| anyhow!("{}", tr!("The local engine is busy. Wait a moment and try again.")))?;
+                let shared = self.inner.lock().map_err(|_| {
+                    anyhow!(
+                        "{}",
+                        tr!("The local engine is busy. Wait a moment and try again.")
+                    )
+                })?;
                 if shared.downloads.contains_key(&model) {
-                    return Err(anyhow!("{}", tr!("{model} is already downloading", model = model)));
+                    return Err(anyhow!(
+                        "{}",
+                        tr!("{model} is already downloading", model = model)
+                    ));
                 }
             }
             if let Ok(mut shared) = self.inner.lock() {
@@ -79,15 +96,16 @@ impl Engine {
             std::thread::spawn(move || {
                 let progress_engine = engine.clone();
                 let progress_model = worker_model.clone();
-                let result = stt_bridge::rust_asr::download(&entry, move |downloaded, total, file| {
-                    if let Ok(mut shared) = progress_engine.inner.lock() {
-                        if let Some(state) = shared.downloads.get_mut(&progress_model) {
-                            state.downloaded = downloaded;
-                            state.total = total;
-                            state.file = file.unwrap_or_default().to_string();
+                let result =
+                    stt_bridge::rust_asr::download(&entry, move |downloaded, total, file| {
+                        if let Ok(mut shared) = progress_engine.inner.lock() {
+                            if let Some(state) = shared.downloads.get_mut(&progress_model) {
+                                state.downloaded = downloaded;
+                                state.total = total;
+                                state.file = file.unwrap_or_default().to_string();
+                            }
                         }
-                    }
-                });
+                    });
                 if result.is_ok() {
                     let data = config::data_dir();
                     append_line(&data.join("models-ready.txt"), &worker_model);
@@ -117,10 +135,12 @@ impl Engine {
         let model = config::normalize_model(input);
         if let Some(entry) = stt_bridge::tinyasr::entry(&model) {
             {
-                let shared = self
-                    .inner
-                    .lock()
-                    .map_err(|_| anyhow!("{}", tr!("The local engine is busy. Wait a moment and try again.")))?;
+                let shared = self.inner.lock().map_err(|_| {
+                    anyhow!(
+                        "{}",
+                        tr!("The local engine is busy. Wait a moment and try again.")
+                    )
+                })?;
                 if shared.downloads.contains_key(&model) {
                     return Err(anyhow!(
                         "{}",
@@ -170,10 +190,12 @@ impl Engine {
         }
         if let Some(entry) = stt_bridge::rust_asr::entry(&model) {
             {
-                let shared = self
-                    .inner
-                    .lock()
-                    .map_err(|_| anyhow!("{}", tr!("The local engine is busy. Wait a moment and try again.")))?;
+                let shared = self.inner.lock().map_err(|_| {
+                    anyhow!(
+                        "{}",
+                        tr!("The local engine is busy. Wait a moment and try again.")
+                    )
+                })?;
                 if shared.downloads.contains_key(&model) {
                     return Err(anyhow!(
                         "{}",

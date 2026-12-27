@@ -1,6 +1,6 @@
 use crate::app::prelude::*;
-use crate::app::*;
 use crate::app::views::*;
+use crate::app::*;
 use tenca::tr;
 
 impl Tenca {
@@ -119,11 +119,7 @@ pub(crate) fn permission_row(
                 .gap_1()
                 .flex_1()
                 .min_w_0()
-                .child(
-                    Label::new(name)
-                        .text_base()
-                        .font_weight(FontWeight::MEDIUM),
-                )
+                .child(Label::new(name).text_base().font_weight(FontWeight::MEDIUM))
                 .child(
                     Label::new(detail)
                         .text_sm()

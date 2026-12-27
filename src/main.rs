@@ -1,4 +1,7 @@
-#![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
+#![cfg_attr(
+    all(target_os = "windows", not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
 
 mod app;
 
@@ -70,15 +73,16 @@ fn main() {
             gpui_kit::open_window(options, cx, |window, cx| {
                 let view = cx.new(|cx| Tenca::new(window, cx));
                 let observer = view.clone();
-                let visibility = window.observe_window_visibility(move |visibility, _window, cx| {
-                    let mut hidden = !visibility.is_visible();
-                    // macOS also reports a covered window as hidden; only a
-                    // minimized window counts there.
-                    if cfg!(target_os = "macos") {
-                        hidden = hidden && platform::minimized();
-                    }
-                    observer.update(cx, |this, cx| this.visibility_changed(!hidden, cx));
-                });
+                let visibility =
+                    window.observe_window_visibility(move |visibility, _window, cx| {
+                        let mut hidden = !visibility.is_visible();
+                        // macOS also reports a covered window as hidden; only a
+                        // minimized window counts there.
+                        if cfg!(target_os = "macos") {
+                            hidden = hidden && platform::minimized();
+                        }
+                        observer.update(cx, |this, cx| this.visibility_changed(!hidden, cx));
+                    });
                 view.update(cx, |this, _| this._visibility = Some(visibility));
                 let activation = view.update(cx, |this, cx| {
                     this.main_active = window.is_window_active();

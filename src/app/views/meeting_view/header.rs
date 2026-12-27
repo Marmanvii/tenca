@@ -1,40 +1,36 @@
 use crate::app::prelude::*;
-use crate::app::*;
 use crate::app::util::*;
 use crate::app::views::*;
+use crate::app::*;
 use tenca::tr;
 
 impl Tenca {
-    pub(crate) fn meeting_tabs(
-        &mut self,
-        notes: &[Note],
-        cx: &mut Context<Self>,
-    ) -> TabBar {
-let notes_label = if notes.is_empty() {
-    tr!("Notes")
-} else {
-    tr!("Notes ({count})", count = notes.len())
-};
-let tabs = TabBar::new("meeting-tabs")
-    .segmented()
-    .selected_index(match self.tab {
-        Tab::Transcript => 0,
-        Tab::Notes => 1,
-        Tab::Summary => 2,
-    })
-    .on_click(cx.listener(|this, index: &usize, _window, cx| {
-        this.tab = match *index {
-            0 => Tab::Transcript,
-            1 => Tab::Notes,
-            _ => Tab::Summary,
+    pub(crate) fn meeting_tabs(&mut self, notes: &[Note], cx: &mut Context<Self>) -> TabBar {
+        let notes_label = if notes.is_empty() {
+            tr!("Notes")
+        } else {
+            tr!("Notes ({count})", count = notes.len())
         };
-        cx.notify();
-    }))
-    .children(vec![
-        UiTab::new().label(tr!("Transcript")),
-        UiTab::new().label(notes_label),
-        UiTab::new().label(tr!("Summary")),
-    ]);
+        let tabs = TabBar::new("meeting-tabs")
+            .segmented()
+            .selected_index(match self.tab {
+                Tab::Transcript => 0,
+                Tab::Notes => 1,
+                Tab::Summary => 2,
+            })
+            .on_click(cx.listener(|this, index: &usize, _window, cx| {
+                this.tab = match *index {
+                    0 => Tab::Transcript,
+                    1 => Tab::Notes,
+                    _ => Tab::Summary,
+                };
+                cx.notify();
+            }))
+            .children(vec![
+                UiTab::new().label(tr!("Transcript")),
+                UiTab::new().label(notes_label),
+                UiTab::new().label(tr!("Summary")),
+            ]);
         tabs
     }
 
@@ -45,149 +41,153 @@ let tabs = TabBar::new("meeting-tabs")
         compact_actions: bool,
         cx: &mut Context<Self>,
     ) -> Div {
-let for_reveal = path.to_path_buf();
-let for_copy = path.to_path_buf();
-let title_text = self
-    .sessions
-    .iter()
-    .find(|entry| entry.path == path)
-    .map(title_of)
-    .unwrap_or_else(|| tr!("Meeting"));
-let title_row = if self.renaming {
-    div()
-        .h_flex()
-        .items_center()
-        .gap_3()
-        .w_full()
-        .child(
+        let for_reveal = path.to_path_buf();
+        let for_copy = path.to_path_buf();
+        let title_text = self
+            .sessions
+            .iter()
+            .find(|entry| entry.path == path)
+            .map(title_of)
+            .unwrap_or_else(|| tr!("Meeting"));
+        let title_row = if self.renaming {
             div()
-                .flex_1()
-                .min_w_0()
-                .children(self.title_input.as_ref().map(|input| {
-                    Input::new(input)
-                        .accessibility_id("meeting-title-input")
-                        .aria_label(tr!("Meeting title"))
-                })),
-        )
-        .child(
-            Button::new("rename-done")
-                .accessibility_id("meeting-rename-done")
-                .primary()
+                .h_flex()
+                .items_center()
+                .gap_3()
+                .w_full()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .children(self.title_input.as_ref().map(|input| {
+                            Input::new(input)
+                                .accessibility_id("meeting-title-input")
+                                .aria_label(tr!("Meeting title"))
+                        })),
+                )
+                .child(
+                    Button::new("rename-done")
+                        .accessibility_id("meeting-rename-done")
+                        .primary()
+                        .compact()
+                        .icon(IconName::Check)
+                        .label(tr!("Save title"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.renaming = false;
+                            this.refresh_sessions(cx);
+                            cx.notify();
+                        })),
+                )
+        } else {
+            let mut rename = Button::new("rename")
+                .accessibility_id("meeting-rename")
+                .ghost()
                 .compact()
-                .icon(IconName::Check)
-                .label(tr!("Save title"))
+                .icon(IconName::Pencil)
+                .accessibility_label(tr!("Rename"))
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.renaming = false;
-                    this.refresh_sessions(cx);
+                    this.renaming = true;
                     cx.notify();
-                })),
-        )
-} else {
-    let mut rename = Button::new("rename")
-        .accessibility_id("meeting-rename")
-        .ghost()
-        .compact()
-        .icon(IconName::Pencil)
-        .accessibility_label(tr!("Rename"))
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.renaming = true;
-            cx.notify();
-        }));
-    let mut reveal = Button::new("reveal")
-        .accessibility_id("meeting-reveal")
-        .ghost()
-        .compact()
-        .icon(IconName::FolderOpen)
-        .accessibility_label(reveal_label())
-        .on_click(move |_, _, _| {
-            platform::reveal(&for_reveal);
-        });
-    let copied_markdown = self.copied_active(Copied::Markdown, path);
-    let mut copy = Button::new("copy")
-        .accessibility_id("meeting-copy")
-        .ghost()
-        .compact()
-        .icon(if copied_markdown {
-            IconName::Check
-        } else {
-            IconName::Copy
-        })
-        .accessibility_label(if copied_markdown {
-            tr!("Copied")
-        } else {
-            tr!("Copy Markdown")
-        })
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.copy_markdown(&for_copy, cx);
-        }));
-    let mut delete = Button::new("delete")
-        .accessibility_id("meeting-delete")
-        .custom(danger_ghost(cx))
-        .compact()
-        .icon(IconName::Trash)
-        .accessibility_label(tr!("Delete"))
-        .disabled(self.summary_target.as_deref() == Some(path))
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.confirm_delete = true;
-            this.confirm_audio_delete = false;
-            cx.notify();
-        }));
-    if compact_actions {
-        rename = rename.tooltip(tr!("Rename"));
-        reveal = reveal.tooltip(reveal_label());
-        copy = copy.tooltip(if copied_markdown { tr!("Copied") } else { tr!("Copy") });
-        delete = delete.tooltip(tr!("Delete"));
-    } else {
-        rename = rename.label(tr!("Rename"));
-        reveal = reveal.label(reveal_label());
-        copy = copy.label(tr!("Copy Markdown"));
-        delete = delete.label(tr!("Delete"));
-    }
-    div()
-        .h_flex()
-        .items_center()
-        .gap(if compact_actions { px(4.) } else { px(12.) })
-        .w_full()
-        .child(
-            div().flex_1().min_w_0().child(
-                Label::new(title_text)
-                    .text_3xl()
-                    .line_height(rems(2.5))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .truncate(),
-            ),
-        )
-        .child(rename)
-        .child(reveal)
-        .child(copy)
-        .child(delete)
-};
-let heading = div()
-    .h_flex()
-    .items_center()
-    .gap_3()
-    .w_full()
-    .child(page_icon(IconName::FileText, cx))
-    .child(
-        div()
-            .v_flex()
-            .gap_2()
-            .flex_1()
-            .min_w_0()
-            .child(title_row)
+                }));
+            let mut reveal = Button::new("reveal")
+                .accessibility_id("meeting-reveal")
+                .ghost()
+                .compact()
+                .icon(IconName::FolderOpen)
+                .accessibility_label(reveal_label())
+                .on_click(move |_, _, _| {
+                    platform::reveal(&for_reveal);
+                });
+            let copied_markdown = self.copied_active(Copied::Markdown, path);
+            let mut copy = Button::new("copy")
+                .accessibility_id("meeting-copy")
+                .ghost()
+                .compact()
+                .icon(if copied_markdown {
+                    IconName::Check
+                } else {
+                    IconName::Copy
+                })
+                .accessibility_label(if copied_markdown {
+                    tr!("Copied")
+                } else {
+                    tr!("Copy Markdown")
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.copy_markdown(&for_copy, cx);
+                }));
+            let mut delete = Button::new("delete")
+                .accessibility_id("meeting-delete")
+                .custom(danger_ghost(cx))
+                .compact()
+                .icon(IconName::Trash)
+                .accessibility_label(tr!("Delete"))
+                .disabled(self.summary_target.as_deref() == Some(path))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.confirm_delete = true;
+                    this.confirm_audio_delete = false;
+                    cx.notify();
+                }));
+            if compact_actions {
+                rename = rename.tooltip(tr!("Rename"));
+                reveal = reveal.tooltip(reveal_label());
+                copy = copy.tooltip(if copied_markdown {
+                    tr!("Copied")
+                } else {
+                    tr!("Copy")
+                });
+                delete = delete.tooltip(tr!("Delete"));
+            } else {
+                rename = rename.label(tr!("Rename"));
+                reveal = reveal.label(reveal_label());
+                copy = copy.label(tr!("Copy Markdown"));
+                delete = delete.label(tr!("Delete"));
+            }
+            div()
+                .h_flex()
+                .items_center()
+                .gap(if compact_actions { px(4.) } else { px(12.) })
+                .w_full()
+                .child(
+                    div().flex_1().min_w_0().child(
+                        Label::new(title_text)
+                            .text_3xl()
+                            .line_height(rems(2.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .truncate(),
+                    ),
+                )
+                .child(rename)
+                .child(reveal)
+                .child(copy)
+                .child(delete)
+        };
+        let heading = div()
+            .h_flex()
+            .items_center()
+            .gap_3()
+            .w_full()
+            .child(page_icon(IconName::FileText, cx))
             .child(
-                Label::new(subtitle)
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground),
-            ),
-    );
+                div()
+                    .v_flex()
+                    .gap_2()
+                    .flex_1()
+                    .min_w_0()
+                    .child(title_row)
+                    .child(
+                        Label::new(subtitle)
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground),
+                    ),
+            );
 
-let top = div()
-    .v_flex()
-    .gap_4()
-    .w_full()
-    .child(heading)
-    .child(divider(cx));
+        let top = div()
+            .v_flex()
+            .gap_4()
+            .w_full()
+            .child(heading)
+            .child(divider(cx));
         top
     }
 

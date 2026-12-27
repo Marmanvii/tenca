@@ -1,5 +1,5 @@
-use super::*;
 use super::download::curl;
+use super::*;
 use crate::tr;
 
 pub(super) fn target_asset() -> &'static str {
@@ -53,13 +53,12 @@ pub(super) fn latest_json() -> Result<serde_json::Value> {
     let body = curl(&format!(
         "https://api.github.com/repos/{REPO}/releases/latest"
     ))?;
-    serde_json::from_slice(&body)
-        .map_err(|_| {
-            anyhow!(
-                "{}",
-                tr!("GitHub's response couldn't be read. Try again in a moment.")
-            )
-        })
+    serde_json::from_slice(&body).map_err(|_| {
+        anyhow!(
+            "{}",
+            tr!("GitHub's response couldn't be read. Try again in a moment.")
+        )
+    })
 }
 
 pub(super) fn checked_asset_name(name: &str) -> Result<&str> {
@@ -140,20 +139,21 @@ pub(super) fn sha256_file(path: &Path) -> Result<String> {
             .arg(path)
             .arg("SHA256")
             .output()
-            .context(tr!("certutil is required to verify updates. Install it and try again."))?;
+            .context(tr!(
+                "certutil is required to verify updates. Install it and try again."
+            ))?;
         anyhow::ensure!(
             output.status.success(),
             "{}",
             tr!("certutil couldn't hash the update.")
         );
         let text = String::from_utf8_lossy(&output.stdout);
-        return certutil_sha256(&text)
-            .ok_or_else(|| {
-                anyhow!(
-                    "{}",
-                    tr!("certutil couldn't read the update's SHA-256 hash.")
-                )
-            });
+        return certutil_sha256(&text).ok_or_else(|| {
+            anyhow!(
+                "{}",
+                tr!("certutil couldn't read the update's SHA-256 hash.")
+            )
+        });
     }
     #[cfg(not(target_os = "windows"))]
     {

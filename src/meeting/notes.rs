@@ -1,5 +1,5 @@
-use crate::tr;
 use super::*;
+use crate::tr;
 
 pub(super) fn clock(seconds: f64) -> String {
     let total = seconds.max(0.0) as u64;
@@ -31,7 +31,6 @@ pub fn transcript_line(line: &Line) -> String {
     format!("**{who}** `{}` · {}", clock(line.at), line.text)
 }
 
-
 /// Rewrite the Notes section in place, leaving front matter and other sections alone.
 pub fn write_notes(path: &Path, notes: &[Note]) -> Result<()> {
     let text = std::fs::read_to_string(path).map_err(|err| {
@@ -45,11 +44,7 @@ pub fn write_notes(path: &Path, notes: &[Note]) -> Result<()> {
         )
     })?;
     let lines: Vec<&str> = text.lines().collect();
-    let body = notes
-        .iter()
-        .map(note_line)
-        .collect::<Vec<_>>()
-        .join("\n");
+    let body = notes.iter().map(note_line).collect::<Vec<_>>().join("\n");
 
     let notes_start = lines.iter().position(|line| line.trim_end() == "## Notes");
     let next_section = notes_start.and_then(|start| {
@@ -81,7 +76,10 @@ pub fn write_notes(path: &Path, notes: &[Note]) -> Result<()> {
                 }
             }
         }
-        None => match lines.iter().position(|line| line.trim_end() == "## Transcript") {
+        None => match lines
+            .iter()
+            .position(|line| line.trim_end() == "## Transcript")
+        {
             Some(transcript) => {
                 for line in &lines[..transcript] {
                     out.push_str(line);
@@ -155,7 +153,6 @@ pub fn insert_note(path: &Path, index: usize, note: Note) -> Result<()> {
     write_notes(path, &notes)
 }
 
-
 /// Write the Summary section and record which model produced it.
 pub fn write_summary(path: &Path, markdown: &str, model: &str) -> Result<()> {
     let text = std::fs::read_to_string(path).map_err(|err| {
@@ -171,7 +168,11 @@ pub fn write_summary(path: &Path, markdown: &str, model: &str) -> Result<()> {
     let mut lines: Vec<String> = text.lines().map(|line| line.to_string()).collect();
     let body = markdown.trim();
 
-    if lines.first().map(|line| line.trim() == "---").unwrap_or(false) {
+    if lines
+        .first()
+        .map(|line| line.trim() == "---")
+        .unwrap_or(false)
+    {
         if let Some(close) = lines
             .iter()
             .enumerate()
@@ -244,7 +245,11 @@ fn set_front_matter(path: &Path, key: &str, value: Option<&str>) -> Result<()> {
         )
     })?;
     let mut lines: Vec<String> = text.lines().map(|line| line.to_string()).collect();
-    if lines.first().map(|line| line.trim() == "---").unwrap_or(false) {
+    if lines
+        .first()
+        .map(|line| line.trim() == "---")
+        .unwrap_or(false)
+    {
         let close = lines
             .iter()
             .enumerate()

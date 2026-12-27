@@ -16,6 +16,8 @@ pub use runtime::local_endpoint_port;
 
 use crate::errors;
 use anyhow::{anyhow, Context, Result};
+use cache::*;
+use runtime::*;
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
@@ -24,8 +26,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use stt_bridge::config::{self, Config as EngineConfig};
 use stt_bridge::supervisor::{Cmd, Supervisor};
-use cache::*;
-use runtime::*;
 
 pub use stt_bridge::config::ModelEntry as ModelInfo;
 

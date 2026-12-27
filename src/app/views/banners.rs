@@ -1,7 +1,7 @@
 use crate::app::prelude::*;
-use crate::app::*;
 use crate::app::util::*;
 use crate::app::views::*;
+use crate::app::*;
 use tenca::tr;
 
 impl Tenca {
@@ -223,7 +223,13 @@ pub(crate) fn notice_banner(notice: &Notice, cx: &mut Context<Tenca>) -> Div {
                 .gap_2()
                 .child(Label::new(notice.message.render()).text_sm())
                 .children(notice.progress.map(|fraction| {
-                    progress_bar("notice-progress", tr!("Task progress"), fraction, fraction <= 0.0, cx)
+                    progress_bar(
+                        "notice-progress",
+                        tr!("Task progress"),
+                        fraction,
+                        fraction <= 0.0,
+                        cx,
+                    )
                 })),
         )
         .children(notice.fix.map(|url| {

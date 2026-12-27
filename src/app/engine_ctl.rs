@@ -1,7 +1,7 @@
 use crate::app::prelude::*;
+use crate::app::util::*;
 use crate::app::*;
 use tenca::tr;
-use crate::app::util::*;
 
 impl Tenca {
     pub(crate) fn local_mode(&self) -> bool {
@@ -23,8 +23,16 @@ impl Tenca {
         }
     }
 
-    pub(crate) fn set_transcription_mode(&mut self, mode: TranscriptionMode, cx: &mut Context<Self>) {
-        if self.handle.is_some() || self.checking || self.engine_applying || self.finishing.is_some() {
+    pub(crate) fn set_transcription_mode(
+        &mut self,
+        mode: TranscriptionMode,
+        cx: &mut Context<Self>,
+    ) {
+        if self.handle.is_some()
+            || self.checking
+            || self.engine_applying
+            || self.finishing.is_some()
+        {
             return;
         }
         if self.config.transcription_mode != mode {
@@ -219,7 +227,8 @@ impl Tenca {
                             );
                             let fraction = Some(progress.fraction());
                             if let Some(notice) = &mut this.notice {
-                                if notice.message.render() != message || notice.progress != fraction {
+                                if notice.message.render() != message || notice.progress != fraction
+                                {
                                     notice.message = NoticeMessage::text(message);
                                     notice.progress = fraction;
                                     cx.notify();
@@ -261,7 +270,12 @@ impl Tenca {
         .detach();
     }
 
-    pub(crate) fn delete_model_cache(&mut self, model: String, label: String, cx: &mut Context<Self>) {
+    pub(crate) fn delete_model_cache(
+        &mut self,
+        model: String,
+        label: String,
+        cx: &mut Context<Self>,
+    ) {
         if self.engine_applying || self.checking {
             return;
         }
@@ -298,19 +312,21 @@ impl Tenca {
             return;
         }
         let base = self.effective_base();
-        let model = self
-            .engine_model
-            .read(cx)
-            .value()
-            .trim()
-            .to_string();
+        let model = self.engine_model.read(cx).value().trim().to_string();
         if model.is_empty() {
-            self.notice = Some(Notice::error_key("Choose a model or type a model ID first.", None));
+            self.notice = Some(Notice::error_key(
+                "Choose a model or type a model ID first.",
+                None,
+            ));
             cx.notify();
             return;
         }
         let normalized = tenca::engine::normalize_model(&model);
-        if let Some(entry) = self.engine_models.iter().find(|entry| entry.id == normalized) {
+        if let Some(entry) = self
+            .engine_models
+            .iter()
+            .find(|entry| entry.id == normalized)
+        {
             if !tenca::engine::model_is_cached(&entry.id) {
                 let label = if entry.label.is_empty() {
                     entry.id.clone()
@@ -382,7 +398,9 @@ impl Tenca {
                                 let speed = this.download_rate(&status.configured_model);
                                 let (message, progress) = engine_notice(&status, speed);
                                 if let Some(notice) = &mut this.notice {
-                                    if notice.message.render() != message || notice.progress != progress {
+                                    if notice.message.render() != message
+                                        || notice.progress != progress
+                                    {
                                         notice.message = NoticeMessage::text(message);
                                         notice.progress = progress;
                                         cx.notify();
@@ -398,7 +416,10 @@ impl Tenca {
                             this.update(&mut cx, |this, cx| {
                                 this.engine_applying = false;
                                 this.engine_status = this.engine.status(&base);
-                                this.notice = Some(Notice::error_key("Local engine setup stopped unexpectedly. Try again.", None));
+                                this.notice = Some(Notice::error_key(
+                                    "Local engine setup stopped unexpectedly. Try again.",
+                                    None,
+                                ));
                                 cx.notify();
                             })
                             .ok();

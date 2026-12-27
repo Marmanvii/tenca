@@ -3,8 +3,8 @@
 use std::time::Instant;
 use tenca::engine::{DownloadState, EngineStatus};
 use tenca::session;
-use tenca::uninstall;
 use tenca::tr;
+use tenca::uninstall;
 
 pub(crate) fn clock(seconds: f64) -> String {
     let total = seconds.max(0.0) as u64;
@@ -157,10 +157,7 @@ pub(crate) fn download_status(download: &DownloadState, speed: f64, include_file
             let remaining = download.total - download.downloaded;
             let seconds = (remaining as f64 / speed).ceil() as u64;
             text.push_str(", ");
-            text.push_str(&tr!(
-                "{time} left",
-                time = span_text(seconds)
-            ));
+            text.push_str(&tr!("{time} left", time = span_text(seconds)));
         }
     }
     if include_file && !download.file.is_empty() {
@@ -194,10 +191,7 @@ pub(crate) fn engine_notice(status: &EngineStatus, speed: f64) -> (String, Optio
         );
     }
     if status.phase.is_empty() {
-        (
-            tr!("Checking the endpoint, permissions and input…"),
-            None,
-        )
+        (tr!("Checking the endpoint, permissions and input…"), None)
     } else {
         (tr!("Local engine: {phase}", phase = status.phase), None)
     }

@@ -51,15 +51,7 @@ impl Playback {
             thread::spawn(move || {
                 let error_tx = ready_tx.clone();
                 if let Err(err) = run_output(
-                    samples,
-                    file_rate,
-                    stop,
-                    paused,
-                    finished,
-                    progress,
-                    seek,
-                    initial,
-                    ready_tx,
+                    samples, file_rate, stop, paused, finished, progress, seek, initial, ready_tx,
                 ) {
                     eprintln!("playback: {err:#}");
                     let _ = error_tx.send(Err(format!("{err:#}")));
@@ -236,14 +228,12 @@ fn run_output(
     let device = host
         .default_output_device()
         .ok_or_else(|| anyhow!("{}", tr!("No audio output device is available.")))?;
-    let supported = device
-        .default_output_config()
-        .map_err(|_| {
-            anyhow!(
-                "{}",
-                tr!("The audio output device didn't offer a playback format Tenca can use.")
-            )
-        })?;
+    let supported = device.default_output_config().map_err(|_| {
+        anyhow!(
+            "{}",
+            tr!("The audio output device didn't offer a playback format Tenca can use.")
+        )
+    })?;
     let format = supported.sample_format();
     let config: cpal::StreamConfig = supported.into();
 
@@ -330,14 +320,12 @@ fn run_output(
             ));
         }
     };
-    stream
-        .play()
-        .map_err(|_| {
-            anyhow!(
-                "{}",
-                tr!("The audio output device couldn't start playback.")
-            )
-        })?;
+    stream.play().map_err(|_| {
+        anyhow!(
+            "{}",
+            tr!("The audio output device couldn't start playback.")
+        )
+    })?;
     let _ = ready_tx.send(Ok(()));
     while !stop.load(Ordering::SeqCst) && !finished.load(Ordering::SeqCst) {
         thread::sleep(Duration::from_millis(30));
@@ -423,11 +411,7 @@ fn next_sample(
     let index = position.floor() as usize;
     let frac = (*position - index as f64) as f32;
     let a = samples[index] as f32 / 32768.0;
-    let b = samples
-        .get(index + 1)
-        .copied()
-        .unwrap_or(samples[index]) as f32
-        / 32768.0;
+    let b = samples.get(index + 1).copied().unwrap_or(samples[index]) as f32 / 32768.0;
     *position += step;
     let fraction = (*position / samples.len() as f64).clamp(0.0, 1.0) as f32;
     progress.store(fraction.to_bits(), Ordering::Relaxed);

@@ -24,13 +24,7 @@ pub(crate) fn smooth_level(previous: f32, raw: f32, dt: f32) -> f32 {
     (previous + (raw - previous) * alpha).clamp(0.0, 1.0)
 }
 
-fn track_peak(
-    peak: f32,
-    level: f32,
-    peak_at: &mut Instant,
-    now: Instant,
-    dt: f32,
-) -> f32 {
+fn track_peak(peak: f32, level: f32, peak_at: &mut Instant, now: Instant, dt: f32) -> f32 {
     if level >= peak {
         *peak_at = now;
         level
@@ -93,13 +87,7 @@ impl AudioMeters {
 
         self.mic = smooth_level(self.mic, raw_mic, dt);
         self.system = smooth_level(self.system, raw_system, dt);
-        self.mic_peak = track_peak(
-            self.mic_peak,
-            self.mic,
-            &mut self.mic_peak_at,
-            now,
-            dt,
-        );
+        self.mic_peak = track_peak(self.mic_peak, self.mic, &mut self.mic_peak_at, now, dt);
         self.system_peak = track_peak(
             self.system_peak,
             self.system,
@@ -137,9 +125,7 @@ pub(crate) fn meter_update_period(refresh: Option<Duration>) -> (Duration, Durat
     let frames = (TARGET_METER_INTERVAL.as_secs_f64() / refresh.as_secs_f64())
         .round()
         .max(1.0) as u32;
-    let period = refresh
-        .checked_mul(frames)
-        .unwrap_or(TARGET_METER_INTERVAL);
+    let period = refresh.checked_mul(frames).unwrap_or(TARGET_METER_INTERVAL);
     (period, refresh / 2)
 }
 

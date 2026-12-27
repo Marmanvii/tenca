@@ -1,7 +1,7 @@
 use crate::app::meters::AudioMeters;
 use crate::app::prelude::*;
-use crate::app::*;
 use crate::app::util::*;
+use crate::app::*;
 use tenca::tr;
 
 impl Tenca {
@@ -27,7 +27,11 @@ impl Tenca {
         if self.local_mode() {
             let model = self.engine.reload_config().model;
             let normalized = tenca::engine::normalize_model(&model);
-            if let Some(entry) = self.engine_models.iter().find(|entry| entry.id == normalized) {
+            if let Some(entry) = self
+                .engine_models
+                .iter()
+                .find(|entry| entry.id == normalized)
+            {
                 let cached = tenca::engine::model_is_cached(&entry.id)
                     || (self.engine_status.running && self.engine_status.model == entry.id);
                 if !cached {
@@ -143,13 +147,12 @@ impl Tenca {
                                     let (message, progress) = if status.managed {
                                         engine_notice(&status, speed)
                                     } else {
-                                        (
-                                            tr!("Checking the endpoint, permissions and input…"),
-                                            None,
-                                        )
+                                        (tr!("Checking the endpoint, permissions and input…"), None)
                                     };
                                     if let Some(notice) = &mut this.notice {
-                                        if notice.message.render() != message || notice.progress != progress {
+                                        if notice.message.render() != message
+                                            || notice.progress != progress
+                                        {
                                             notice.message = NoticeMessage::text(message);
                                             notice.progress = progress;
                                             cx.notify();
@@ -166,7 +169,10 @@ impl Tenca {
                             this.update(&mut cx, |this, cx| {
                                 this.checking = false;
                                 this.engine_status = this.engine.status(&base);
-                                this.notice = Some(Notice::error_key("The local engine stopped unexpectedly. Try again.", None));
+                                this.notice = Some(Notice::error_key(
+                                    "The local engine stopped unexpectedly. Try again.",
+                                    None,
+                                ));
                                 this.sync_tray();
                                 cx.notify();
                             })
@@ -298,13 +304,7 @@ impl Tenca {
                 .file_stem()
                 .map(|stem| stem.to_string_lossy().to_string())
                 .unwrap_or_default();
-            match stream::start_batch(
-                base,
-                remote_config,
-                path.clone(),
-                session_id,
-                echo_ranges,
-            ) {
+            match stream::start_batch(base, remote_config, path.clone(), session_id, echo_ranges) {
                 Ok((batch_handle, lines)) => {
                     self.handle = Some(batch_handle.clone());
                     self.finishing = Some(Finishing { path });
@@ -509,9 +509,8 @@ fn schedule_live_frame(weak: WeakEntity<Tenca>, window_id: u64, window: &mut Win
         let alive = weak
             .update(cx, |this, cx| {
                 let is_main = this.main_window.window_id().as_u64() == window_id;
-                let keep = this.handle.is_some()
-                    && this.meters.is_some()
-                    && (!is_main || this.live);
+                let keep =
+                    this.handle.is_some() && this.meters.is_some() && (!is_main || this.live);
                 if !keep {
                     this.live_ticker_windows.retain(|id| *id != window_id);
                     return false;
@@ -546,9 +545,12 @@ pub(crate) fn pump(lines: Receiver<Line>, handle: Handle, cx: &mut Context<Tenca
                                     return;
                                 }
                                 if let Some(session) = this.session.as_mut() {
-                                    if let Err(err) = session
-                                        .append(line.channel, line.speaker, line.at, &line.text)
-                                    {
+                                    if let Err(err) = session.append(
+                                        line.channel,
+                                        line.speaker,
+                                        line.at,
+                                        &line.text,
+                                    ) {
                                         eprintln!("session: {err:#}");
                                         this.notice = Some(Notice::error(err.to_string(), None));
                                     }
@@ -556,8 +558,7 @@ pub(crate) fn pump(lines: Receiver<Line>, handle: Handle, cx: &mut Context<Tenca
                                 this.transcript
                                     .update(cx, |transcript, cx| transcript.push(line, cx));
                                 if this.finishing.is_some()
-                                    && this.live_scroll.max_offset().y
-                                        + this.live_scroll.offset().y
+                                    && this.live_scroll.max_offset().y + this.live_scroll.offset().y
                                         <= px(24.)
                                 {
                                     this.live_scroll.scroll_to_bottom();

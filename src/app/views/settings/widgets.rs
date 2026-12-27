@@ -1,6 +1,6 @@
 use crate::app::prelude::*;
-use crate::app::*;
 use crate::app::views::widgets::concentric;
+use crate::app::*;
 
 pub(crate) fn settings_section_header(
     icon: IconName,
@@ -161,9 +161,10 @@ pub(crate) fn settings_option(
                                         .text_color(cx.theme().foreground),
                                 ),
                         )
-                        .children(selected.then(|| {
-                            Icon::new(IconName::Check).text_color(cx.theme().primary)
-                        })),
+                        .children(
+                            selected
+                                .then(|| Icon::new(IconName::Check).text_color(cx.theme().primary)),
+                        ),
                 )
                 .child(
                     Label::new(detail)

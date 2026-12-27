@@ -1,10 +1,9 @@
-use super::*;
 use super::batch::*;
 use super::capture::*;
 use super::echo::*;
 use super::gate::*;
 use super::recorder::*;
-
+use super::*;
 
 fn tone(frames: usize, rate: u32) -> Vec<f32> {
     let per_frame = rate as usize * FRAME_MS as usize / 1000;
@@ -84,9 +83,7 @@ fn handle_reports_microphone_and_system_levels() {
         .store(0.5f32.to_bits(), Ordering::Relaxed);
     assert_eq!(handle.level(), 0.25);
     assert_eq!(handle.system_level(), 0.5);
-    handle
-        .heard_signal
-        .store(true, Ordering::Relaxed);
+    handle.heard_signal.store(true, Ordering::Relaxed);
     assert!(handle.heard_signal());
 }
 
@@ -200,10 +197,7 @@ fn capture_loop_reports_system_peak() {
     let feed = sink.clone();
     feed.extend(&vec![0.5f32; 4800]);
     events_tx
-        .send(SystemEvent::Ready {
-            sink,
-            rate: 48_000,
-        })
+        .send(SystemEvent::Ready { sink, rate: 48_000 })
         .unwrap();
     let ctx = CaptureLoop {
         stop: stop.clone(),
@@ -253,10 +247,7 @@ fn capture_loop_latches_microphone_signal() {
     let sink = crate::system::SampleSink::new();
     sink.extend(&vec![0.0f32; 4800]);
     events_tx
-        .send(SystemEvent::Ready {
-            sink,
-            rate: 48_000,
-        })
+        .send(SystemEvent::Ready { sink, rate: 48_000 })
         .unwrap();
     let ctx = CaptureLoop {
         stop: stop.clone(),
@@ -292,7 +283,11 @@ fn gate_timestamps_follow_their_base() {
     let mut first = Gate::new_at(1, 48_000, 5.0);
     let _ = first.push(&samples);
     let first_segment = first.flush().expect("first segment");
-    assert!((first_segment.at - 5.0).abs() < 0.05, "at={}", first_segment.at);
+    assert!(
+        (first_segment.at - 5.0).abs() < 0.05,
+        "at={}",
+        first_segment.at
+    );
     let mut second = Gate::new_at(1, 48_000, 12.0);
     let _ = second.push(&samples);
     let second_segment = second.flush().expect("second segment");
@@ -313,8 +308,7 @@ fn gap_silence_matches_microphone_duration() {
 
 #[test]
 fn recorder_stays_aligned_across_gap_and_rate_change() {
-    let path =
-        std::env::temp_dir().join(format!("tenca-record-gap-{}.wav", std::process::id()));
+    let path = std::env::temp_dir().join(format!("tenca-record-gap-{}.wav", std::process::id()));
     let mut recorder = Recorder::create(&path).unwrap();
     recorder.set_rates(48_000, 48_000);
     let mic = vec![0.5f32; 480];

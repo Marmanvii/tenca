@@ -1,7 +1,7 @@
-use super::*;
 use super::echo::*;
 use super::gate::Gate;
 use super::recorder::Recorder;
+use super::*;
 
 pub(super) enum SystemEvent {
     Ready { sink: system::SampleSink, rate: u32 },
@@ -9,7 +9,9 @@ pub(super) enum SystemEvent {
 }
 
 pub(super) fn peak(samples: &[f32]) -> f32 {
-    samples.iter().fold(0.0f32, |peak, sample| peak.max(sample.abs()))
+    samples
+        .iter()
+        .fold(0.0f32, |peak, sample| peak.max(sample.abs()))
 }
 
 pub(super) fn gap_silence_count(mic_samples: usize, mic_rate: u32, sys_rate: u32) -> usize {
@@ -73,9 +75,7 @@ pub(super) fn run_capture_loop(ctx: CaptureLoop) {
                 SystemEvent::Stopped => {
                     let mut tail_segments = Vec::new();
                     let mut tail_for_recorder = Vec::new();
-                    if let (Some(gate), Some(sink)) =
-                        (sys_gate.as_mut(), sys_sink.as_ref())
-                    {
+                    if let (Some(gate), Some(sink)) = (sys_gate.as_mut(), sys_sink.as_ref()) {
                         let tail = sink.take();
                         if !tail.is_empty() {
                             tail_segments = gate.push(&tail);
@@ -95,9 +95,7 @@ pub(super) fn run_capture_loop(ctx: CaptureLoop) {
                     if initialized {
                         if let Some(recorder) = recorder.as_mut() {
                             if !tail_for_recorder.is_empty() {
-                                if let Err(err) =
-                                    recorder.push(&[], &tail_for_recorder)
-                                {
+                                if let Err(err) = recorder.push(&[], &tail_for_recorder) {
                                     eprintln!("audio: {err:#}");
                                 }
                             }
@@ -181,15 +179,13 @@ pub(super) fn run_capture_loop(ctx: CaptureLoop) {
                 if let Some(segment) = mine.flush() {
                     mic_segments.push(segment);
                 }
-                if let Some(segment) = sys_gate.as_mut().and_then(|gate| gate.flush())
-                {
+                if let Some(segment) = sys_gate.as_mut().and_then(|gate| gate.flush()) {
                     sys_segments.push(segment);
                 }
             }
             for segment in mic_segments {
                 if looks_like_echo(&segment, &echo_history) {
-                    let end = segment.at
-                        + segment.samples.len() as f64 / segment.rate as f64;
+                    let end = segment.at + segment.samples.len() as f64 / segment.rate as f64;
                     if let Ok(mut ranges) = echo_ranges.lock() {
                         ranges.push((segment.at, end));
                     }
@@ -220,7 +216,8 @@ pub(super) fn run_capture_loop(ctx: CaptureLoop) {
             eprintln!("audio: {err:#}");
         }
     }
-    done.store(true, Ordering::SeqCst);}
+    done.store(true, Ordering::SeqCst);
+}
 
 pub(super) fn run_system_capture(stop: Arc<AtomicBool>, events: Sender<SystemEvent>) {
     let mut stream: Option<system::Stream> = None;
@@ -313,7 +310,11 @@ pub(super) fn same_speech(a: &str, b: &str) -> bool {
     shared as f32 / union as f32 > 0.6
 }
 
-pub(super) fn enqueue(work_tx: &mpsc::SyncSender<Segment>, pending: &AtomicUsize, segment: Segment) {
+pub(super) fn enqueue(
+    work_tx: &mpsc::SyncSender<Segment>,
+    pending: &AtomicUsize,
+    segment: Segment,
+) {
     pending.fetch_add(1, Ordering::SeqCst);
     if work_tx.send(segment).is_err() {
         pending.fetch_sub(1, Ordering::SeqCst);

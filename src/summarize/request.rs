@@ -195,10 +195,7 @@ pub fn summarize(settings: &SummaryConfig, meeting: &Meeting) -> Result<String> 
         )
     })?;
     let status = response.status().as_u16();
-    let text = response
-        .body_mut()
-        .read_to_string()
-        .unwrap_or_default();
+    let text = response.body_mut().read_to_string().unwrap_or_default();
     if !(200..300).contains(&status) {
         return Err(anyhow!(
             "{}",
@@ -206,13 +203,12 @@ pub fn summarize(settings: &SummaryConfig, meeting: &Meeting) -> Result<String> 
         ));
     }
 
-    let json: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|_| {
-            anyhow!(
-                "{}",
-                tr!("The summary endpoint returned a response Tenca couldn't read.")
-            )
-        })?;
+    let json: serde_json::Value = serde_json::from_str(&text).map_err(|_| {
+        anyhow!(
+            "{}",
+            tr!("The summary endpoint returned a response Tenca couldn't read.")
+        )
+    })?;
     let content = json["choices"][0]["message"]["content"]
         .as_str()
         .ok_or_else(|| {

@@ -4,11 +4,11 @@ use std::rc::Rc;
 
 use gpui_kit::base::{v_virtual_list, VirtualListScrollHandle};
 
-use crate::app::COUNT_PULSE_DURATION;
 use crate::app::prelude::*;
-use tenca::tr;
 use crate::app::views::live::listening_dots;
 use crate::app::views::*;
+use crate::app::COUNT_PULSE_DURATION;
+use tenca::tr;
 
 const LINE_FADE: Duration = Duration::from_millis(240);
 
@@ -104,8 +104,7 @@ impl LiveTranscript {
     }
 
     pub(crate) fn push(&mut self, line: Line, cx: &mut Context<Self>) {
-        self.auto_scroll =
-            self.scroll.max_offset().y + self.scroll.offset().y <= px(24.);
+        self.auto_scroll = self.scroll.max_offset().y + self.scroll.offset().y <= px(24.);
         let now = std::time::Instant::now();
         self.fading_lines
             .retain(|(_, started)| now.duration_since(*started) < LINE_FADE);
@@ -241,9 +240,7 @@ impl Render for LiveTranscript {
                 .map(|started| started.elapsed())
                 .filter(|elapsed| *elapsed < COUNT_PULSE_DURATION)
                 .map(|elapsed| {
-                    1.0 - ease_out_cubic(
-                        elapsed.as_secs_f32() / COUNT_PULSE_DURATION.as_secs_f32(),
-                    )
+                    1.0 - ease_out_cubic(elapsed.as_secs_f32() / COUNT_PULSE_DURATION.as_secs_f32())
                 })
                 .unwrap_or(0.0)
         };
@@ -268,10 +265,8 @@ impl Render for LiveTranscript {
                     .label(tr!("Jump to latest"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         if !this.lines.is_empty() {
-                            this.scroll.scroll_to_item(
-                                this.lines.len() - 1,
-                                ScrollStrategy::Bottom,
-                            );
+                            this.scroll
+                                .scroll_to_item(this.lines.len() - 1, ScrollStrategy::Bottom);
                         }
                         this.auto_scroll = true;
                         this.needs_scroll = false;

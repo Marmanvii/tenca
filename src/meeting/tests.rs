@@ -1,6 +1,5 @@
-use super::*;
 use super::parser::*;
-
+use super::*;
 
 const OLD: &str = "---\ntitle: Budget review\nstarted: 2026-12-10 15:44\n---\n\n\
     **Them** `00:02` · 15:44 · Punto uno.\n\
@@ -98,19 +97,19 @@ fn active_line_follows_recorded_start_times() {
         Line {
             at: 1.0,
             channel: 0,
-        speaker: None,
+            speaker: None,
             text: "one".to_string(),
         },
         Line {
             at: 3.0,
             channel: 1,
-        speaker: None,
+            speaker: None,
             text: "two".to_string(),
         },
         Line {
             at: 5.0,
             channel: 0,
-        speaker: None,
+            speaker: None,
             text: "three".to_string(),
         },
     ];
@@ -128,13 +127,13 @@ fn active_line_handles_out_of_order_timestamps() {
         Line {
             at: 4.0,
             channel: 1,
-        speaker: None,
+            speaker: None,
             text: "later".to_string(),
         },
         Line {
             at: 2.0,
             channel: 0,
-        speaker: None,
+            speaker: None,
             text: "earlier".to_string(),
         },
     ];
@@ -209,17 +208,12 @@ fn write_notes_adds_a_section_to_old_files() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("old.md");
-    std::fs::write(
-        &path,
-        "---\ntitle: Old\n---\n\n**You** `00:05` · hi\n",
-    )
-    .unwrap();
+    std::fs::write(&path, "---\ntitle: Old\n---\n\n**You** `00:05` · hi\n").unwrap();
     add_note(&path, 5.0, "a note").unwrap();
     let meeting = read(&path).unwrap();
     assert_eq!(meeting.notes.len(), 1);
     assert_eq!(meeting.lines.len(), 1);
 }
-
 
 #[test]
 fn summary_is_written_with_its_model() {
@@ -338,7 +332,15 @@ fn insert_note_restores_a_removed_note_at_its_index() {
     assert_eq!(meeting.notes[1].text, "second");
 
     // An index past the end appends instead of panicking.
-    insert_note(&path, 99, Note { at: 30.0, text: "third".to_string() }).unwrap();
+    insert_note(
+        &path,
+        99,
+        Note {
+            at: 30.0,
+            text: "third".to_string(),
+        },
+    )
+    .unwrap();
     assert_eq!(read(&path).unwrap().notes.last().unwrap().text, "third");
 }
 
@@ -378,11 +380,15 @@ fn writes_and_clears_language_metadata() {
     write_summary_language(&path, Some("es")).unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     assert_eq!(
-        text.lines().filter(|line| line.starts_with("summary_language:")).count(),
+        text.lines()
+            .filter(|line| line.starts_with("summary_language:"))
+            .count(),
         1
     );
     assert_eq!(
-        text.lines().filter(|line| line.starts_with("language:")).count(),
+        text.lines()
+            .filter(|line| line.starts_with("language:"))
+            .count(),
         1
     );
 }

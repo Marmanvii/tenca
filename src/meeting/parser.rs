@@ -1,5 +1,5 @@
-use crate::tr;
 use super::*;
+use crate::tr;
 
 pub(super) fn parse_clock(text: &str) -> Option<f64> {
     let mut parts = text.split(':').map(|part| part.parse::<f64>().ok());
@@ -19,7 +19,11 @@ pub(super) fn parse_line(text: &str) -> Option<Line> {
         (0, None)
     } else if who == "Them" {
         (1, None)
-    } else if let Some(number) = who.strip_prefix("Them ").and_then(|value| value.parse::<usize>().ok()).filter(|number| *number > 0) {
+    } else if let Some(number) = who
+        .strip_prefix("Them ")
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|number| *number > 0)
+    {
         (1, Some(number))
     } else {
         return None;

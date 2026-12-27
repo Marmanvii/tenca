@@ -1,10 +1,14 @@
 use crate::app::prelude::*;
-use crate::app::*;
 use crate::app::views::{ghost_button, outline_button};
+use crate::app::*;
 use tenca::tr;
 
 impl Tenca {
-    pub(crate) fn meeting_delete_banner(&mut self, path: &Path, cx: &mut Context<Self>) -> Option<Div> {
+    pub(crate) fn meeting_delete_banner(
+        &mut self,
+        path: &Path,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
         if self.confirm_delete {
             let delete_path = path.to_path_buf();
             let delete_blocked = self.summary_target.as_deref() == Some(path);
@@ -52,7 +56,12 @@ impl Tenca {
         }
     }
 
-    pub(crate) fn meeting_audio_delete_banner(&mut self, path: &Path, has_audio: bool, cx: &mut Context<Self>) -> Option<Div> {
+    pub(crate) fn meeting_audio_delete_banner(
+        &mut self,
+        path: &Path,
+        has_audio: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
         if self.confirm_audio_delete && has_audio && !self.confirm_delete {
             let audio_meeting = path.to_path_buf();
             Some(
@@ -98,9 +107,12 @@ impl Tenca {
         }
     }
 
-    pub(crate) fn meeting_note_undo_banner(&mut self, path: &Path, cx: &mut Context<Self>) -> Option<Div> {
-        self
-            .undo_note
+    pub(crate) fn meeting_note_undo_banner(
+        &mut self,
+        path: &Path,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        self.undo_note
             .as_ref()
             .filter(|undo| undo.path.as_path() == path)
             .map(|undo| {
@@ -137,9 +149,12 @@ impl Tenca {
             })
     }
 
-    pub(crate) fn meeting_summary_undo_banner(&mut self, path: &Path, cx: &mut Context<Self>) -> Option<Div> {
-        self
-            .undo_summary
+    pub(crate) fn meeting_summary_undo_banner(
+        &mut self,
+        path: &Path,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        self.undo_summary
             .as_ref()
             .filter(|undo| undo.path.as_path() == path)
             .map(|_| {

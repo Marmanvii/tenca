@@ -10,12 +10,16 @@ pub(crate) mod welcome;
 pub(crate) mod widgets;
 
 pub(crate) use rows::*;
+pub(crate) use settings::widgets::{
+    settings_group_heading, settings_option, settings_section_header, settings_surface,
+};
 pub(crate) use widgets::*;
-pub(crate) use settings::widgets::{settings_group_heading, settings_option, settings_section_header, settings_surface};
 
 use crate::app::prelude::*;
 use crate::app::*;
-use crate::{FocusSearch, NewMeeting, ShowLive, ShowMeetings, ShowSettings, StopRecording, ToggleSidebar};
+use crate::{
+    FocusSearch, NewMeeting, ShowLive, ShowMeetings, ShowSettings, StopRecording, ToggleSidebar,
+};
 
 impl Render for Tenca {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -121,14 +125,7 @@ impl Render for Tenca {
             }
         };
 
-        root.child(
-            div()
-                .h_flex()
-                .flex_1()
-                .min_h_0()
-                .child(sidebar)
-                .child(body),
-        )
-        .into_any_element()
+        root.child(div().h_flex().flex_1().min_h_0().child(sidebar).child(body))
+            .into_any_element()
     }
 }

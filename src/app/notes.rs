@@ -103,7 +103,12 @@ impl Tenca {
         self.reload_meeting(path, cx);
     }
 
-    pub(crate) fn request_delete_note(&mut self, path: &Path, index: usize, cx: &mut Context<Self>) {
+    pub(crate) fn request_delete_note(
+        &mut self,
+        path: &Path,
+        index: usize,
+        cx: &mut Context<Self>,
+    ) {
         self.start_note_collapse(path.to_path_buf(), index, false, cx);
     }
 

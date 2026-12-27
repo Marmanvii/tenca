@@ -1,14 +1,16 @@
-use super::*;
 use super::apply::*;
 use super::check::*;
 use super::download::*;
 use super::windows::*;
-
+use super::*;
 
 #[test]
 fn auto_checks_are_daily() {
     assert!(auto_check_due(None, 1_000));
-    assert!(!auto_check_due(Some(1_000), 1_000 + AUTO_CHECK_INTERVAL - 1));
+    assert!(!auto_check_due(
+        Some(1_000),
+        1_000 + AUTO_CHECK_INTERVAL - 1
+    ));
     assert!(auto_check_due(Some(1_000), 1_000 + AUTO_CHECK_INTERVAL));
     assert!(auto_check_due(Some(1_000), 1_000 + AUTO_CHECK_INTERVAL * 2));
 }
@@ -120,9 +122,7 @@ fn windows_update_script_quotes_paths_and_waits() {
     assert!(script.contains("$waitPid = 4242"));
     assert!(script.contains("$relaunch = $true"));
     assert!(script.contains("Get-Process -Id $waitPid"));
-    assert!(
-        script.contains("Copy-Item -LiteralPath $item.FullName -Destination $target -Force")
-    );
+    assert!(script.contains("Copy-Item -LiteralPath $item.FullName -Destination $target -Force"));
     assert!(script.contains("Start-Process -FilePath $exe -WorkingDirectory $target"));
 }
 

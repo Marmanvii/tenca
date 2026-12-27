@@ -22,7 +22,9 @@ mod tests {
             Some(Lang::Eng)
         );
         assert_eq!(
-            detect("Tenemos que revisar el presupuesto y las notas de la reunión antes del viernes."),
+            detect(
+                "Tenemos que revisar el presupuesto y las notas de la reunión antes del viernes."
+            ),
             Some(Lang::Spa)
         );
         assert_eq!(

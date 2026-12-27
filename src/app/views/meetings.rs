@@ -1,11 +1,15 @@
 use crate::app::prelude::*;
-use crate::app::*;
 use crate::app::util::*;
 use crate::app::views::*;
+use crate::app::*;
 use tenca::tr;
 
 impl Tenca {
-    pub(crate) fn meetings_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn meetings_view(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let searching = !self.search_query.trim().is_empty();
         let query = self.search_query.trim().to_string();
         let entries = self.search_results.clone();
@@ -169,11 +173,9 @@ impl Tenca {
                 let path = entry.path.clone();
                 let delete_disabled = self.summary_target.as_deref() == Some(path.as_path());
                 let focus = window
-                    .use_keyed_state(
-                        format!("meeting-row-focus-{}", entry.name),
-                        cx,
-                        |_, cx| cx.focus_handle(),
-                    )
+                    .use_keyed_state(format!("meeting-row-focus-{}", entry.name), cx, |_, cx| {
+                        cx.focus_handle()
+                    })
                     .read(cx)
                     .clone();
                 let mut row = div()
@@ -240,8 +242,7 @@ impl Tenca {
                             ),
                     )
                     .child(
-                        Icon::new(IconName::ChevronRight)
-                            .text_color(cx.theme().muted_foreground),
+                        Icon::new(IconName::ChevronRight).text_color(cx.theme().muted_foreground),
                     ),
                 );
             }

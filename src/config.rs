@@ -283,8 +283,7 @@ impl Config {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ =
-                std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600));
+            let _ = std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600));
         }
         if let Err(err) = std::fs::rename(&temporary, &path) {
             let _ = std::fs::remove_file(&temporary);
@@ -299,7 +298,8 @@ mod tests {
 
     #[test]
     fn old_config_still_loads() {
-        let config: Config = serde_json::from_str(r#"{"base_url":"http://127.0.0.1:9000/v1"}"#).unwrap();
+        let config: Config =
+            serde_json::from_str(r#"{"base_url":"http://127.0.0.1:9000/v1"}"#).unwrap();
         assert_eq!(config.base_url, "http://127.0.0.1:9000/v1");
         assert!(!config.ui.sidebar_collapsed);
         assert_eq!(config.ui.appearance, AppearanceMode::System);
@@ -350,8 +350,14 @@ mod tests {
     fn provider_names_and_defaults() {
         let text = serde_json::to_string(&RemoteProvider::OpenAi).unwrap();
         assert_eq!(text, "\"openai\"");
-        assert_eq!(RemoteProvider::Deepgram.default_base(), "https://api.deepgram.com/v1");
-        assert_eq!(RemoteProvider::OpenAi.default_model(), "gpt-4o-mini-transcribe");
+        assert_eq!(
+            RemoteProvider::Deepgram.default_base(),
+            "https://api.deepgram.com/v1"
+        );
+        assert_eq!(
+            RemoteProvider::OpenAi.default_model(),
+            "gpt-4o-mini-transcribe"
+        );
         assert_eq!(RemoteProvider::Deepgram.default_model(), "nova-3");
         assert!(RemoteProvider::OpenAi.needs_api_key());
         assert!(!RemoteProvider::OpenAiCompatible.needs_api_key());
@@ -367,7 +373,11 @@ mod tests {
         };
         assert_eq!(remote.model_name(), "nova-3");
         assert_eq!(remote.language_code(), None);
-        let remote = RemoteConfig { language: "es".to_string(), model: "custom".to_string(), ..remote };
+        let remote = RemoteConfig {
+            language: "es".to_string(),
+            model: "custom".to_string(),
+            ..remote
+        };
         assert_eq!(remote.model_name(), "custom");
         assert_eq!(remote.language_code(), Some("es"));
     }
@@ -403,8 +413,7 @@ mod tests {
         assert!(text.contains("\"dark\""));
         let back: Config = serde_json::from_str(&text).unwrap();
         assert_eq!(back.ui.appearance, AppearanceMode::Dark);
-        let legacy: Config =
-            serde_json::from_str(r#"{"ui":{"sidebar_collapsed":true}}"#).unwrap();
+        let legacy: Config = serde_json::from_str(r#"{"ui":{"sidebar_collapsed":true}}"#).unwrap();
         assert!(legacy.ui.sidebar_collapsed);
         assert_eq!(legacy.ui.appearance, AppearanceMode::System);
     }

@@ -145,10 +145,7 @@ impl Engine {
             });
             if let Some(status) = &owned_status {
                 if let Some(error) = &status.error {
-                    let message = tr!(
-                        "Couldn't start the local engine: {error}",
-                        error = error
-                    );
+                    let message = tr!("Couldn't start the local engine: {error}", error = error);
                     return self.fail_owned(message);
                 }
             }
