@@ -138,7 +138,7 @@ impl Tenca {
                             .toggled(selected)
                             .accessibility_label(tr!(
                                 "Use {name}",
-                                name = summarize::preset_display_name(preset)
+                                name = summarize::preset_choice_name(preset)
                             ))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.select_summary_preset(&preset_id, cx);
@@ -222,7 +222,7 @@ impl Tenca {
             let index = draft.index;
             let name = draft.name.clone();
             let instructions = draft.instructions.clone();
-            let error = draft.error.clone();
+            let error = draft.error;
             div()
                 .v_flex()
                 .gap_3()
@@ -255,8 +255,8 @@ impl Tenca {
                         .w_full(),
                     cx,
                 ))
-                .children(error.map(|message| {
-                    Label::new(message)
+                .children(error.map(|error| {
+                    Label::new(error.message())
                         .text_sm()
                         .text_color(cx.theme().danger)
                 }))

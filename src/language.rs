@@ -30,7 +30,9 @@ mod tests {
             Some(Lang::Por)
         );
         assert_eq!(
-            detect("Nous devons revoir le budget et les notes de la réunion avant vendredi."),
+            detect(
+                "Nous devons revoir le budget avec l'équipe avant vendredi. Ensuite, je vais préparer les notes de la réunion et les envoyer à tout le monde. Merci de me dire si vous avez des questions ou des remarques."
+            ),
             Some(Lang::Fra)
         );
     }

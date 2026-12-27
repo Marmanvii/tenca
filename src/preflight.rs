@@ -77,7 +77,15 @@ fn system_audio_ok() -> Result<()> {
 fn mic_ok() -> Result<()> {
     let sink = Arc::new(Mutex::new(Vec::new()));
     let (mic, _) = audio::open_mic(sink.clone())?;
-    mic.play()?;
+    mic.play().map_err(|err| {
+        anyhow!(
+            "{}",
+            tr!(
+                "The microphone isn't sending audio. {message}",
+                message = err
+            )
+        )
+    })?;
     let deadline = Instant::now() + Duration::from_secs(6);
     let mut checked = 0usize;
     let mut peak = 0.0f32;
@@ -138,15 +146,7 @@ fn check_audio_and_mic(report: &mut Report) {
     log("preflight audio ok");
     if let Err(err) = mic_ok() {
         log(&format!("preflight mic failed: {err:#}"));
-        let message = err.to_string();
-        let named = message.starts_with(&tr!("No microphone").as_str())
-            || message.starts_with(&tr!("No sound").as_str())
-            || message.starts_with(&tr!("The microphone").as_str());
-        report.mic = Some(if named {
-            message
-        } else {
-            tr!("The microphone isn't sending audio. {message}", message = message)
-        });
+        report.mic = Some(err.to_string());
         report.settings = MIC_SETTINGS;
     }
 }

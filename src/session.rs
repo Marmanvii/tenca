@@ -227,7 +227,10 @@ impl Session {
 
     /// Human meeting title used while the recording is still in progress.
     pub fn display_title(&self) -> String {
-        format!("Meeting {:02}:{:02}", self.started.hour(), self.started.minute())
+        tr!(
+            "Meeting {time}",
+            time = format!("{:02}:{:02}", self.started.hour(), self.started.minute())
+        )
     }
 
     pub fn append(

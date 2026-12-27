@@ -120,7 +120,7 @@ impl Engine {
             } else {
                 shared
                     .custom_phase
-                    .clone()
+                    .map(CustomPhase::label)
                     .unwrap_or_else(|| tr!("Starting llama.cpp…"))
             };
             out.state = if out.error.is_some() {
@@ -137,8 +137,8 @@ impl Engine {
             let sup = supervisor.status();
             out.owned = true;
             out.error = shared.error.clone().or(sup.error);
-            out.phase = match &shared.custom_phase {
-                Some(phase) => phase.clone(),
+            out.phase = match shared.custom_phase {
+                Some(phase) => phase.label(),
                 None => match sup.phase.as_str() {
                     "Starting…" => tr!("Starting local engine…"),
                     other => other.to_string(),

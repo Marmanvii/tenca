@@ -221,7 +221,7 @@ pub(crate) fn notice_banner(notice: &Notice, cx: &mut Context<Tenca>) -> Div {
                 .min_w_0()
                 .v_flex()
                 .gap_2()
-                .child(Label::new(notice.message.clone()).text_sm())
+                .child(Label::new(notice.message.render()).text_sm())
                 .children(notice.progress.map(|fraction| {
                     progress_bar("notice-progress", tr!("Task progress"), fraction, fraction <= 0.0, cx)
                 })),

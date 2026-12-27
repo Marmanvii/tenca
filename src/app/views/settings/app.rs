@@ -101,7 +101,7 @@ impl Tenca {
                             selected,
                             false,
                             cx,
-                            move |this, _, cx| this.set_language(option, cx),
+                            move |this, window, cx| this.set_language(option, window, cx),
                         )
                     })),
             )
@@ -187,7 +187,7 @@ impl Tenca {
                 )
             }
             UpdateState::Failed(err) => (
-                err,
+                err.render(),
                 cx.theme().danger,
                 outline_button("retry-updates")
                     .label(tr!("Try again"))

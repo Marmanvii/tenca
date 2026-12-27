@@ -306,9 +306,9 @@ impl Tenca {
             weak.update(cx, |tenca, cx| {
                 if tenca.handle.is_some() || tenca.finishing.is_some() {
                     if tenca.handle.is_some() && tenca.finishing.is_none() {
-                        tenca.notice = Some(Notice::info(tr!(
-                            "Stop the recording before closing this window."
-                        )));
+                        tenca.notice = Some(Notice::info_key(
+                            "Stop the recording before closing this window.",
+                        ));
                         cx.notify();
                     }
                     false

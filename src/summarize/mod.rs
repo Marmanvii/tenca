@@ -68,6 +68,17 @@ pub fn preset_display_name(preset: &SummaryPreset) -> String {
         .unwrap_or_else(|| preset.name.clone())
 }
 
+/// Name used in menus and accessibility labels, marking custom presets so a
+/// localized built-in cannot hide them.
+pub fn preset_choice_name(preset: &SummaryPreset) -> String {
+    let name = preset_display_name(preset);
+    if builtin_text(&preset.id).is_some() {
+        name
+    } else {
+        crate::i18n::t_args("{name} (custom)", &[("name", name)])
+    }
+}
+
 pub fn preset_display_instructions(preset: &SummaryPreset) -> String {
     builtin_text(&preset.id)
         .map(|(_, instructions)| crate::i18n::t(instructions))

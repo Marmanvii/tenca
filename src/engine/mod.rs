@@ -169,6 +169,19 @@ struct LlamaProcess {
     model: String,
 }
 
+#[derive(Clone, Copy)]
+enum CustomPhase {
+    LoadingSpeechModel,
+}
+
+impl CustomPhase {
+    fn label(self) -> String {
+        match self {
+            Self::LoadingSpeechModel => tr!("Loading the speech model…"),
+        }
+    }
+}
+
 #[derive(Default)]
 struct Shared {
     supervisor: Option<Supervisor>,
@@ -177,7 +190,7 @@ struct Shared {
     config: Option<EngineConfig>,
     owned_model: Option<String>,
     /// Shown instead of the supervisor phase while Tenca loads the model.
-    custom_phase: Option<String>,
+    custom_phase: Option<CustomPhase>,
     error: Option<String>,
     last_health: Option<Health>,
     /// Per-model downloads started from the Settings list.

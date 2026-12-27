@@ -272,15 +272,23 @@ impl Config {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        if let Ok(text) = serde_json::to_string_pretty(self) {
-            if let Err(err) = std::fs::write(&path, text) {
-                eprintln!("config: {err}");
-            }
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-            }
+        let Ok(text) = serde_json::to_string_pretty(self) else {
+            return;
+        };
+        let temporary = path.with_extension("json.tmp");
+        if let Err(err) = std::fs::write(&temporary, text) {
+            eprintln!("config: {err}");
+            return;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ =
+                std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600));
+        }
+        if let Err(err) = std::fs::rename(&temporary, &path) {
+            let _ = std::fs::remove_file(&temporary);
+            eprintln!("config: {err}");
         }
     }
 }

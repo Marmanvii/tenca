@@ -334,11 +334,12 @@ pub(crate) fn meter_bar(
 
 pub(crate) fn meter_column(
     id: &'static str,
-    label: &'static str,
+    label: impl Into<SharedString>,
     level: f32,
     peak: f32,
     cx: &mut App,
 ) -> Div {
+    let label: SharedString = label.into();
     let percent = meter_percent(level);
     let muted = cx.theme().muted_foreground;
     let mono = cx.theme().mono_font_family.clone();
@@ -353,7 +354,7 @@ pub(crate) fn meter_column(
                 .items_center()
                 .justify_between()
                 .gap_2()
-                .child(Label::new(label).text_xs().text_color(muted))
+                .child(Label::new(label.clone()).text_xs().text_color(muted))
                 .child(
                     Label::new(format!("{percent}%"))
                         .text_xs()

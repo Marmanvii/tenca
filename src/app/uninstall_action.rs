@@ -16,11 +16,9 @@ impl Tenca {
             Ok(()) => cx.quit(),
             Err(err) => {
                 self.confirm_uninstall = false;
-                self.notice = Some(Notice::error(
-                    tr!(
-                        "Couldn't start the uninstall: {reason}.",
-                        reason = errors::io_problem(&err)
-                    ),
+                self.notice = Some(Notice::error_args(
+                    "Couldn't start the uninstall: {reason}.",
+                    &[("reason", errors::io_problem(&err).into())],
                     None,
                 ));
                 cx.notify();

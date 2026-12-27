@@ -18,6 +18,13 @@ impl ExportKind {
         }
     }
 
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::Transcript => "transcript",
+            Self::Summary => "summary",
+        }
+    }
+
     pub fn label(self) -> String {
         match self {
             Self::Transcript => tr!("transcript"),

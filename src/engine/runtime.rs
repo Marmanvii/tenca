@@ -227,7 +227,7 @@ impl Engine {
             return Ok(());
         }
         if let Ok(mut shared) = self.inner.lock() {
-            shared.custom_phase = Some(tr!("Loading the speech model…"));
+            shared.custom_phase = Some(CustomPhase::LoadingSpeechModel);
         }
         let result = prime_model(base);
         match result {

@@ -429,7 +429,8 @@ pub fn probe() -> Result<()> {
     }
     if !heard {
         return Err(anyhow!(
-            "Allow Tenca to record system audio in the permission prompt, then press Start again."
+            "{}",
+            tr!("Allow Tenca to record system audio in the permission prompt, then press Start again.")
         ));
     }
     Ok(())

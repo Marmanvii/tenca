@@ -47,7 +47,7 @@ pub(crate) enum UpdateState {
     Available(updates::Release),
     Downloading(updates::Release),
     Ready(PathBuf, String),
-    Failed(String),
+    Failed(NoticeMessage),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -141,9 +141,90 @@ pub(crate) enum NoticeKind {
     Error,
 }
 
+#[derive(Clone)]
+pub(crate) enum NoticeArg {
+    Text(String),
+    Key(&'static str),
+}
+
+impl NoticeArg {
+    pub(crate) fn key(key: &'static str) -> Self {
+        Self::Key(key)
+    }
+
+    fn render(&self) -> String {
+        match self {
+            Self::Text(value) => value.clone(),
+            Self::Key(key) => tenca::i18n::t(key),
+        }
+    }
+}
+
+impl From<String> for NoticeArg {
+    fn from(value: String) -> Self {
+        Self::Text(value)
+    }
+}
+
+impl From<&str> for NoticeArg {
+    fn from(value: &str) -> Self {
+        Self::Text(value.to_string())
+    }
+}
+
+#[derive(Clone)]
+pub(crate) enum NoticeMessage {
+    Text(String),
+    Key {
+        key: &'static str,
+        args: Vec<(&'static str, NoticeArg)>,
+    },
+}
+
+impl NoticeMessage {
+    pub(crate) fn text(message: impl Into<String>) -> Self {
+        Self::Text(message.into())
+    }
+
+    pub(crate) fn key(key: &'static str) -> Self {
+        Self::Key {
+            key,
+            args: Vec::new(),
+        }
+    }
+
+    pub(crate) fn args(key: &'static str, args: &[(&'static str, NoticeArg)]) -> Self {
+        Self::Key {
+            key,
+            args: args.to_vec(),
+        }
+    }
+
+    pub(crate) fn render(&self) -> String {
+        match self {
+            Self::Text(message) => message.clone(),
+            Self::Key { key, args } => {
+                if args.is_empty() {
+                    tenca::i18n::t(key)
+                } else {
+                    let rendered: Vec<(&str, String)> = args
+                        .iter()
+                        .map(|(name, value)| (*name, value.render()))
+                        .collect();
+                    tenca::i18n::t_args(key, &rendered)
+                }
+            }
+        }
+    }
+
+    pub(crate) fn is_key(&self, expected: &str) -> bool {
+        matches!(self, Self::Key { key, .. } if *key == expected)
+    }
+}
+
 pub(crate) struct Notice {
     kind: NoticeKind,
-    message: String,
+    message: NoticeMessage,
     fix: Option<&'static str>,
     progress: Option<f32>,
 }
@@ -152,7 +233,7 @@ impl Notice {
     fn info(message: impl Into<String>) -> Self {
         Self {
             kind: NoticeKind::Info,
-            message: message.into(),
+            message: NoticeMessage::text(message),
             fix: None,
             progress: None,
         }
@@ -161,7 +242,47 @@ impl Notice {
     fn error(message: impl Into<String>, fix: Option<&'static str>) -> Self {
         Self {
             kind: NoticeKind::Error,
-            message: message.into(),
+            message: NoticeMessage::text(message),
+            fix,
+            progress: None,
+        }
+    }
+
+    fn info_key(key: &'static str) -> Self {
+        Self {
+            kind: NoticeKind::Info,
+            message: NoticeMessage::key(key),
+            fix: None,
+            progress: None,
+        }
+    }
+
+    fn info_args(key: &'static str, args: &[(&'static str, NoticeArg)]) -> Self {
+        Self {
+            kind: NoticeKind::Info,
+            message: NoticeMessage::args(key, args),
+            fix: None,
+            progress: None,
+        }
+    }
+
+    fn error_key(key: &'static str, fix: Option<&'static str>) -> Self {
+        Self {
+            kind: NoticeKind::Error,
+            message: NoticeMessage::key(key),
+            fix,
+            progress: None,
+        }
+    }
+
+    fn error_args(
+        key: &'static str,
+        args: &[(&'static str, NoticeArg)],
+        fix: Option<&'static str>,
+    ) -> Self {
+        Self {
+            kind: NoticeKind::Error,
+            message: NoticeMessage::args(key, args),
             fix,
             progress: None,
         }
@@ -209,15 +330,45 @@ pub(crate) struct NoteCollapse {
     live: bool,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum PresetError {
+    Name,
+    Instructions,
+    Duplicate,
+}
+
+impl PresetError {
+    pub(crate) fn message(self) -> String {
+        match self {
+            Self::Name => tr!("Give the preset a name."),
+            Self::Instructions => tr!("Describe how the summary should be written."),
+            Self::Duplicate => tr!("A preset with that name already exists."),
+        }
+    }
+}
+
 pub(crate) struct PresetDraft {
     index: Option<usize>,
     name: Entity<InputState>,
     instructions: Entity<TextareaState>,
-    error: Option<String>,
+    error: Option<PresetError>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum PrepPhase {
+    CheckingPermissions,
+}
+
+impl PrepPhase {
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Self::CheckingPermissions => "Checking permissions and input…",
+        }
+    }
 }
 
 pub(crate) enum Prep {
-    Phase(String),
+    Phase(PrepPhase),
     Done(Result<preflight::Report, String>),
 }
 

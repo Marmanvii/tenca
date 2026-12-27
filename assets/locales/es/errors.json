@@ -69,5 +69,6 @@
   "{service} didn't answer. Check your internet connection and try again.": "{service} no respondió. Revisa tu conexión a internet e inténtalo de nuevo.",
   "{service} returned a response Tenca couldn't read.": "{service} devolvió una respuesta que Tenca no pudo leer.",
   "{service} returned HTTP {status}": "{service} devolvió HTTP {status}",
-  "{service} returned HTTP {status}: {detail}": "{service} devolvió HTTP {status}: {detail}"
+  "{service} returned HTTP {status}: {detail}": "{service} devolvió HTTP {status}: {detail}",
+  "Allow Tenca to record system audio in the permission prompt, then press Start again.": "Permite que Tenca grabe el audio del sistema en el aviso de permisos y vuelve a pulsar Iniciar."
 }

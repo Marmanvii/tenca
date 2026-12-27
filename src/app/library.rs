@@ -122,11 +122,9 @@ impl Tenca {
         self.stop_playback();
         if let Err(err) = std::fs::remove_file(path) {
             if err.kind() != std::io::ErrorKind::NotFound {
-                self.notice = Some(Notice::error(
-                    tr!(
-                        "Couldn't delete the meeting: {reason}.",
-                        reason = errors::io_problem(&err)
-                    ),
+                self.notice = Some(Notice::error_args(
+                    "Couldn't delete the meeting: {reason}.",
+                    &[("reason", errors::io_problem(&err).into())],
                     None,
                 ));
                 cx.notify();

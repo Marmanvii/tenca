@@ -44,5 +44,6 @@
   "Summary preset name": "Summary preset name",
   "Use short sections such as Overview, Decisions and Follow-ups when they fit the content. Write action items as Markdown task list items (`- [ ]`), with an owner or due date when the meeting states one.": "Use short sections such as Overview, Decisions and Follow-ups when they fit the content. Write action items as Markdown task list items (`- [ ]`), with an owner or due date when the meeting states one.",
   "Use {name}": "Use {name}",
-  "Write a thorough summary with sections such as Context, Discussion, Decisions, Action items and Open questions when they fit the content. Capture important details, numbers and differing views, and write action items as Markdown task list items (`- [ ]`).": "Write a thorough summary with sections such as Context, Discussion, Decisions, Action items and Open questions when they fit the content. Capture important details, numbers and differing views, and write action items as Markdown task list items (`- [ ]`)."
+  "Write a thorough summary with sections such as Context, Discussion, Decisions, Action items and Open questions when they fit the content. Capture important details, numbers and differing views, and write action items as Markdown task list items (`- [ ]`).": "Write a thorough summary with sections such as Context, Discussion, Decisions, Action items and Open questions when they fit the content. Capture important details, numbers and differing views, and write action items as Markdown task list items (`- [ ]`).",
+  "{name} (custom)": "{name} (custom)"
 }

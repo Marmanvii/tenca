@@ -128,11 +128,25 @@ pub fn t_for(language: Language, key: &str) -> String {
 }
 
 pub fn t_args(key: &str, args: &[(&str, String)]) -> String {
-    let mut text = t(key);
-    for (name, value) in args {
-        text = text.replace(&format!("{{{name}}}"), value);
+    let text = t(key);
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let tail = &rest[open + 1..];
+        if let Some(close) = tail.find('}') {
+            let name = &tail[..close];
+            if let Some((_, value)) = args.iter().find(|(arg, _)| *arg == name) {
+                out.push_str(value);
+                rest = &tail[close + 1..];
+                continue;
+            }
+        }
+        out.push('{');
+        rest = tail;
     }
-    text
+    out.push_str(rest);
+    out
 }
 
 /// Translate an English key, optionally filling `{name}` placeholders.
@@ -205,6 +219,17 @@ mod tests {
                 "placeholder mismatch: {key}"
             );
         }
+    }
+
+    #[test]
+    fn arguments_do_not_expand_placeholders() {
+        let output = t_args(
+            "Downloading {label}…",
+            &[("label", "/tmp/{reason}.md".to_string())],
+        );
+        assert!(output.contains("/tmp/{reason}.md"), "{output}");
+        let repeated = t_args("{a} and {a}", &[("a", "{b}".to_string())]);
+        assert_eq!(repeated, "{b} and {b}");
     }
 
     #[test]

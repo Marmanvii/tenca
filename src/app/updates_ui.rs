@@ -99,8 +99,8 @@ impl Tenca {
                             if manual {
                                 this.update(&mut cx, |this, cx| {
                                     this.update_in_flight = false;
-                                    this.update = UpdateState::Failed(tr!(
-                                        "Couldn't check for updates. Try again."
+                                    this.update = UpdateState::Failed(NoticeMessage::key(
+                                        "Couldn't check for updates. Try again.",
                                     ));
                                     cx.notify();
                                 })
@@ -153,7 +153,7 @@ impl Tenca {
             }
             Err(err) => {
                 if manual {
-                    self.update = UpdateState::Failed(err);
+                    self.update = UpdateState::Failed(NoticeMessage::text(err));
                 }
                 // Leave `last_checked` alone for automatic checks so the
                 // periodic loop retries after a transient network failure.
@@ -216,7 +216,7 @@ impl Tenca {
                             this.update(&mut cx, |this, cx| {
                                 this.update = match result {
                                     Ok((path, version)) => UpdateState::Ready(path, version),
-                                    Err(err) => UpdateState::Failed(err),
+                                    Err(err) => UpdateState::Failed(NoticeMessage::text(err)),
                                 };
                                 cx.notify();
                             })
@@ -230,8 +230,8 @@ impl Tenca {
                         }
                         Err(TryRecvError::Disconnected) => {
                             this.update(&mut cx, |this, cx| {
-                                this.update = UpdateState::Failed(tr!(
-                                    "The update download stopped unexpectedly. Try again."
+                                this.update = UpdateState::Failed(NoticeMessage::key(
+                                    "The update download stopped unexpectedly. Try again.",
                                 ));
                                 cx.notify();
                             })
@@ -249,10 +249,12 @@ impl Tenca {
         match updates::apply(&archive) {
             Ok(()) => cx.quit(),
             Err(err) => {
-                self.update = UpdateState::Failed(tr!(
+                self.update = UpdateState::Failed(NoticeMessage::args(
                     "Couldn't install version {version}. {error}",
-                    version = version,
-                    error = err
+                    &[
+                        ("version", version.into()),
+                        ("error", err.to_string().into()),
+                    ],
                 ));
                 cx.notify();
             }

@@ -99,14 +99,14 @@ impl Tenca {
         };
         if name.is_empty() {
             if let Some(draft) = self.summary_preset_draft.as_mut() {
-                draft.error = Some(tr!("Give the preset a name."));
+                draft.error = Some(PresetError::Name);
             }
             cx.notify();
             return;
         }
         if instructions.is_empty() {
             if let Some(draft) = self.summary_preset_draft.as_mut() {
-                draft.error = Some(tr!("Describe how the summary should be written."));
+                draft.error = Some(PresetError::Instructions);
             }
             cx.notify();
             return;
@@ -123,7 +123,7 @@ impl Tenca {
                 .any(|(i, preset)| Some(i) != index && preset.name.eq_ignore_ascii_case(&name));
         if duplicate {
             if let Some(draft) = self.summary_preset_draft.as_mut() {
-                draft.error = Some(tr!("A preset with that name already exists."));
+                draft.error = Some(PresetError::Duplicate);
             }
             cx.notify();
             return;
@@ -187,7 +187,7 @@ impl Tenca {
             .dropdown_caret(true)
             .label(tr!(
                 "Preset: {name}",
-                name = summarize::preset_display_name(&active)
+                name = summarize::preset_choice_name(&active)
             ))
             .tooltip(tr!("Choose how the summary is written"))
             .dropdown_menu(move |mut menu, _, _| {
@@ -195,7 +195,7 @@ impl Tenca {
                     let id = preset.id.clone();
                     let weak = weak.clone();
                     menu = menu.item(
-                        PopupMenuItem::new(summarize::preset_display_name(preset))
+                        PopupMenuItem::new(summarize::preset_choice_name(preset))
                             .checked(preset.id == active_id)
                             .on_click(move |_, _, cx| {
                                 let id = id.clone();
