@@ -163,7 +163,7 @@ let title_row = if self.renaming {
 };
 let heading = div()
     .h_flex()
-    .items_start()
+    .items_center()
     .gap_3()
     .w_full()
     .child(page_icon(IconName::FileText, cx))
