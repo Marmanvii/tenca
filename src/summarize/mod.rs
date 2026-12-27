@@ -4,6 +4,7 @@ use crate::config::{Language, SummaryConfig, SummaryPreset, DEFAULT_SUMMARY_PRES
 use crate::errors;
 use crate::meeting::{Meeting, Note};
 use anyhow::{anyhow, Result};
+use whatlang::Lang;
 use std::time::Duration;
 
 
@@ -73,9 +74,36 @@ pub fn preset_display_instructions(preset: &SummaryPreset) -> String {
         .unwrap_or_else(|| preset.instructions.clone())
 }
 
+fn lang_from_code(code: &str) -> Option<Lang> {
+    let code = code.trim();
+    if code.is_empty() {
+        return None;
+    }
+    let lower = code.to_ascii_lowercase();
+    if let Some(language) = Lang::from_code(lower.clone()) {
+        return Some(language);
+    }
+    match lower.as_str() {
+        "en" => Some(Lang::Eng),
+        "es" => Some(Lang::Spa),
+        _ => None,
+    }
+}
+
+fn explicit_summary_language(meeting: &Meeting) -> Option<Lang> {
+    match meeting
+        .summary_language
+        .as_deref()
+        .and_then(Language::from_code)?
+    {
+        Language::English => Some(Lang::Eng),
+        Language::Spanish => Some(Lang::Spa),
+    }
+}
+
 /// Language of the meeting, from the front matter or detected from the transcript.
-pub fn meeting_language(meeting: &Meeting) -> Option<Language> {
-    if let Some(language) = meeting.language.as_deref().and_then(Language::from_code) {
+pub fn meeting_language(meeting: &Meeting) -> Option<Lang> {
+    if let Some(language) = meeting.language.as_deref().and_then(lang_from_code) {
         return Some(language);
     }
     let mut text = String::new();
@@ -93,12 +121,8 @@ pub fn meeting_language(meeting: &Meeting) -> Option<Language> {
 }
 
 /// Target language for the summary: the explicit choice, otherwise the meeting language.
-pub fn summary_language(meeting: &Meeting) -> Option<Language> {
-    meeting
-        .summary_language
-        .as_deref()
-        .and_then(Language::from_code)
-        .or_else(|| meeting_language(meeting))
+pub fn summary_language(meeting: &Meeting) -> Option<Lang> {
+    explicit_summary_language(meeting).or_else(|| meeting_language(meeting))
 }
 
 pub fn builtin_presets() -> Vec<SummaryPreset> {
@@ -170,32 +194,23 @@ pub fn custom_preset(
 }
 
 fn language_instruction(meeting: &Meeting) -> String {
-    if let Some(target) = meeting
-        .summary_language
-        .as_deref()
-        .and_then(Language::from_code)
-    {
-        return match target {
-            Language::English => "Write the summary in English.".to_string(),
-            Language::Spanish => "Write the summary in Spanish.".to_string(),
-        };
+    if let Some(target) = explicit_summary_language(meeting) {
+        return format!("Write the summary in {}.", target.eng_name());
     }
     match meeting_language(meeting) {
-        Some(Language::English) => {
-            "Write the summary in English, the language of the meeting.".to_string()
-        }
-        Some(Language::Spanish) => {
-            "Write the summary in Spanish, the language of the meeting.".to_string()
-        }
+        Some(language) => format!(
+            "Write the summary in {}, the language of the meeting.",
+            language.eng_name()
+        ),
         None => "Write the summary in the same language as the meeting.".to_string(),
     }
 }
 
-fn prompt_preset(settings: &SummaryConfig, target: Option<Language>) -> (String, String) {
+fn prompt_preset(settings: &SummaryConfig, target: Option<Lang>) -> (String, String) {
     let preset = active_preset(settings);
     if let Some((name, instructions)) = builtin_text(&preset.id) {
         let language = match target {
-            Some(Language::Spanish) => Language::Spanish,
+            Some(Lang::Spa) => Language::Spanish,
             _ => Language::English,
         };
         (

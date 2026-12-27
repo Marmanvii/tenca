@@ -239,7 +239,7 @@ impl Tenca {
         let auto_label = match detected {
             Some(language) => tr!(
                 "Meeting language ({language})",
-                language = language.native_name()
+                language = language.name()
             ),
             None => tr!("Meeting language"),
         };

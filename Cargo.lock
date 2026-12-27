@@ -7391,6 +7391,7 @@ dependencies = [
  "ureq",
  "wasapi",
  "webrtc-vad",
+ "whatlang",
 ]
 
 [[package]]
@@ -8572,6 +8573,16 @@ dependencies = [
  "raw-window-handle",
  "static_assertions",
  "web-sys",
+]
+
+[[package]]
+name = "whatlang"
+version = "0.16.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "471d1c1645d361eb782a1650b1786a8fb58dd625e681a04c09f5ff7c8764a7b0"
+dependencies = [
+ "hashbrown 0.14.5",
+ "once_cell",
 ]
 
 [[package]]
