@@ -1,4 +1,4 @@
-//! Translated interface strings, one JSON file per language.
+//! Translated interface strings, one JSON file per namespace and language.
 
 use crate::config::Language;
 use std::collections::HashMap;
@@ -9,14 +9,91 @@ static CURRENT: AtomicU8 = AtomicU8::new(0);
 static ENGLISH: OnceLock<HashMap<String, String>> = OnceLock::new();
 static SPANISH: OnceLock<HashMap<String, String>> = OnceLock::new();
 
-fn load(source: &'static str) -> HashMap<String, String> {
-    serde_json::from_str(source).expect("locale file is valid JSON")
+const NAMESPACES: [(&str, &str, &str); 12] = [
+    (
+        "common",
+        include_str!("../assets/locales/en/common.json"),
+        include_str!("../assets/locales/es/common.json"),
+    ),
+    (
+        "shell",
+        include_str!("../assets/locales/en/shell.json"),
+        include_str!("../assets/locales/es/shell.json"),
+    ),
+    (
+        "sidebar",
+        include_str!("../assets/locales/en/sidebar.json"),
+        include_str!("../assets/locales/es/sidebar.json"),
+    ),
+    (
+        "onboarding",
+        include_str!("../assets/locales/en/onboarding.json"),
+        include_str!("../assets/locales/es/onboarding.json"),
+    ),
+    (
+        "meetings",
+        include_str!("../assets/locales/en/meetings.json"),
+        include_str!("../assets/locales/es/meetings.json"),
+    ),
+    (
+        "live",
+        include_str!("../assets/locales/en/live.json"),
+        include_str!("../assets/locales/es/live.json"),
+    ),
+    (
+        "summary",
+        include_str!("../assets/locales/en/summary.json"),
+        include_str!("../assets/locales/es/summary.json"),
+    ),
+    (
+        "settings",
+        include_str!("../assets/locales/en/settings.json"),
+        include_str!("../assets/locales/es/settings.json"),
+    ),
+    (
+        "engine",
+        include_str!("../assets/locales/en/engine.json"),
+        include_str!("../assets/locales/es/engine.json"),
+    ),
+    (
+        "tray",
+        include_str!("../assets/locales/en/tray.json"),
+        include_str!("../assets/locales/es/tray.json"),
+    ),
+    (
+        "errors",
+        include_str!("../assets/locales/en/errors.json"),
+        include_str!("../assets/locales/es/errors.json"),
+    ),
+    (
+        "updates",
+        include_str!("../assets/locales/en/updates.json"),
+        include_str!("../assets/locales/es/updates.json"),
+    ),
+];
+
+fn load(language: Language) -> HashMap<String, String> {
+    let mut merged = HashMap::new();
+    for (namespace, english, spanish) in NAMESPACES {
+        let source = match language {
+            Language::English => english,
+            Language::Spanish => spanish,
+        };
+        let entries: HashMap<String, String> = serde_json::from_str(source)
+            .unwrap_or_else(|err| panic!("locale {namespace}.json is valid JSON: {err}"));
+        for (key, value) in entries {
+            if merged.insert(key.clone(), value).is_some() {
+                panic!("duplicate key {key:?} in locale {namespace}.json");
+            }
+        }
+    }
+    merged
 }
 
 fn catalogue(language: Language) -> &'static HashMap<String, String> {
     match language {
-        Language::English => ENGLISH.get_or_init(|| load(include_str!("../assets/locales/en.json"))),
-        Language::Spanish => SPANISH.get_or_init(|| load(include_str!("../assets/locales/es.json"))),
+        Language::English => ENGLISH.get_or_init(|| load(Language::English)),
+        Language::Spanish => SPANISH.get_or_init(|| load(Language::Spanish)),
     }
 }
 
@@ -75,7 +152,7 @@ macro_rules! tr {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeSet;
+    use std::collections::{BTreeSet, HashSet};
 
     fn placeholders(text: &str) -> BTreeSet<String> {
         let mut names = BTreeSet::new();
@@ -96,6 +173,23 @@ mod tests {
         let english: BTreeSet<_> = catalogue(Language::English).keys().collect();
         let spanish: BTreeSet<_> = catalogue(Language::Spanish).keys().collect();
         assert_eq!(english, spanish);
+    }
+
+    #[test]
+    fn namespace_files_match_and_have_no_duplicates() {
+        let mut seen: HashSet<String> = HashSet::new();
+        for (namespace, english, spanish) in NAMESPACES {
+            let en: HashMap<String, String> = serde_json::from_str(english)
+                .unwrap_or_else(|err| panic!("{namespace}.json is valid JSON: {err}"));
+            let es: HashMap<String, String> = serde_json::from_str(spanish)
+                .unwrap_or_else(|err| panic!("{namespace}.json is valid JSON: {err}"));
+            let en_keys: BTreeSet<_> = en.keys().collect();
+            let es_keys: BTreeSet<_> = es.keys().collect();
+            assert_eq!(en_keys, es_keys, "mismatched keys in {namespace}.json");
+            for key in en.keys() {
+                assert!(seen.insert(key.clone()), "duplicate key {key:?} in {namespace}.json");
+            }
+        }
     }
 
     #[test]

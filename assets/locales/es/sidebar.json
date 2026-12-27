@@ -1,0 +1,17 @@
+{
+  "All meetings": "Todas las reuniones",
+  "Finishing": "Terminando",
+  "Hide sidebar": "Ocultar barra lateral",
+  "Live": "En vivo",
+  "New meeting ({shortcut})": "Nueva reunión ({shortcut})",
+  "No matches": "Sin coincidencias",
+  "Nothing matches \"{query}\" in meeting titles or transcripts.": "Nada coincide con \"{query}\" en títulos ni transcripciones de reuniones.",
+  "Recent": "Recientes",
+  "Search meetings": "Buscar reuniones",
+  "Search meetings ({shortcut})": "Buscar reuniones ({shortcut})",
+  "Search results": "Resultados de la búsqueda",
+  "See all {count} results": "Ver los {count} resultados",
+  "Show sidebar": "Mostrar barra lateral",
+  "Starting": "Iniciando",
+  "{count} found": "{count} encontrados"
+}

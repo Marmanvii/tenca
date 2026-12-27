@@ -1,0 +1,16 @@
+{
+  "Allowed": "Allowed",
+  "Check permissions": "Check permissions",
+  "Checking permissions. macOS may ask for your microphone and system audio.": "Checking permissions. macOS may ask for your microphone and system audio.",
+  "Checking the microphone and the audio monitor…": "Checking the microphone and the audio monitor…",
+  "Go to meetings": "Go to meetings",
+  "Linux has no per-app audio permission; devices are checked when a meeting starts.": "Linux has no per-app audio permission; devices are checked when a meeting starts.",
+  "macOS asks the first time Tenca checks or starts a meeting.": "macOS asks the first time Tenca checks or starts a meeting.",
+  "Not granted yet": "Not granted yet",
+  "Off in System Settings": "Off in System Settings",
+  "Records your microphone and other apps' audio. Saves each meeting as a Markdown file in Documents.": "Records your microphone and other apps' audio. Saves each meeting as a Markdown file in Documents.",
+  "The other people on a call or video.": "The other people on a call or video.",
+  "Welcome to Tenca": "Welcome to Tenca",
+  "Windows grants microphone and system audio access without a prompt.": "Windows grants microphone and system audio access without a prompt.",
+  "Your voice in the room.": "Your voice in the room."
+}
