@@ -26,6 +26,8 @@ jobs:
   windows:
     if: ${{ github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore(release):') }}
     runs-on: windows-latest
+    env:
+      CXXFLAGS: /MD
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
