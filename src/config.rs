@@ -3,10 +3,20 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AppearanceMode {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
 #[derive(Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Ui {
     pub sidebar_collapsed: bool,
+    pub appearance: AppearanceMode,
 }
 
 pub const DEFAULT_SUMMARY_PRESET: &str = "standard";
@@ -246,6 +256,7 @@ mod tests {
         let config: Config = serde_json::from_str(r#"{"base_url":"http://127.0.0.1:9000/v1"}"#).unwrap();
         assert_eq!(config.base_url, "http://127.0.0.1:9000/v1");
         assert!(!config.ui.sidebar_collapsed);
+        assert_eq!(config.ui.appearance, AppearanceMode::System);
         assert!(!config.summary.auto);
         assert!(config.summary.model.is_empty());
         assert_eq!(config.summary.preset, DEFAULT_SUMMARY_PRESET);
@@ -333,6 +344,22 @@ mod tests {
         let text = serde_json::to_string(&config).unwrap();
         let back: Config = serde_json::from_str(&text).unwrap();
         assert_eq!(back.engine_mode, Some(EngineMode::External));
+    }
+
+    #[test]
+    fn appearance_mode_round_trips() {
+        let config: Config = serde_json::from_str("{}").unwrap();
+        assert_eq!(config.ui.appearance, AppearanceMode::System);
+        let mut dark = Config::default();
+        dark.ui.appearance = AppearanceMode::Dark;
+        let text = serde_json::to_string(&dark).unwrap();
+        assert!(text.contains("\"dark\""));
+        let back: Config = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.ui.appearance, AppearanceMode::Dark);
+        let legacy: Config =
+            serde_json::from_str(r#"{"ui":{"sidebar_collapsed":true}}"#).unwrap();
+        assert!(legacy.ui.sidebar_collapsed);
+        assert_eq!(legacy.ui.appearance, AppearanceMode::System);
     }
 
     #[test]

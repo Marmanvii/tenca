@@ -17,7 +17,10 @@ pub use gpui_kit::component::TitleBar;
 pub use gpui_kit::assets::IconName;
 pub use gpui_kit::component::*;
 pub use gpui_kit::*;
-pub use tenca::config::{Config, EngineMode, RemoteProvider, TranscriptionMode, DEFAULT_SUMMARY_PRESET};
+pub use tenca::config::{
+    AppearanceMode, Config, EngineMode, RemoteProvider, TranscriptionMode,
+    DEFAULT_SUMMARY_PRESET,
+};
 pub use tenca::engine::{DownloadState, Engine, EngineState, EngineStatus, ModelInfo};
 pub use tenca::errors;
 pub use tenca::export::{self, ExportKind};
