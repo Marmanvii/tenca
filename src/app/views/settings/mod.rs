@@ -45,7 +45,7 @@ impl Tenca {
                 .gap_1()
                 .w(px(216.))
                 .flex_shrink_0()
-                .pt(px(2.))
+                .pt(px(4.))
                 .children(SettingsSection::ALL.into_iter().map(|target| {
                     let active = section == target;
                     let active_bg = cx.theme().primary.opacity(0.08);
@@ -121,7 +121,7 @@ impl Tenca {
                         .v_flex()
                         .gap_5()
                         .w_full()
-                        .pb(px(28.))
+                        .pb(px(24.))
                         .child(section_heading)
                         .child(content),
                 )
@@ -188,7 +188,7 @@ impl Tenca {
                         .gap_5()
                         .w_full()
                         .pt(px(4.))
-                        .pb(px(28.))
+                        .pb(px(24.))
                         .child(section_heading)
                         .child(content),
                 )

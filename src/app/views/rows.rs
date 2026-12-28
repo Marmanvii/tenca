@@ -114,7 +114,7 @@ pub(crate) fn sidebar_library_row(
                     })
                     .child(
                         Icon::new(IconName::FileText)
-                            .size(px(15.))
+                            .size(px(16.))
                             .text_color(if active { primary } else { muted }),
                     ),
             )
@@ -170,7 +170,7 @@ pub(crate) fn line_row(
         .w_full()
         .mx(px(-8.))
         .px(px(8.))
-        .py(px(6.))
+        .py(px(8.))
         .rounded_md()
         .bg(row_bg);
     if let (Some(focus), Some(on_click)) = (focus, on_click) {
@@ -335,7 +335,7 @@ pub(crate) fn saved_note_row(
         .items_center()
         .gap_3()
         .w_full()
-        .py(px(6.))
+        .py(px(8.))
         .px(px(8.))
         .mx(px(-8.))
         .rounded_md()

@@ -22,7 +22,11 @@ pub(crate) fn settings_section_header(
                 .flex_shrink_0()
                 .rounded_lg()
                 .bg(cx.theme().muted)
-                .child(Icon::new(icon).text_color(cx.theme().muted_foreground)),
+                .child(
+                    Icon::new(icon)
+                        .size(px(20.))
+                        .text_color(cx.theme().muted_foreground),
+                ),
         )
         .child(
             div()
@@ -50,8 +54,6 @@ pub(crate) fn settings_surface(cx: &mut Context<Tenca>) -> Div {
         .gap_4()
         .w_full()
         .rounded(concentric(8., 16.))
-        .border_1()
-        .border_color(cx.theme().border)
         .bg(cx.theme().muted)
         .p_4()
 }
@@ -97,11 +99,6 @@ pub(crate) fn settings_option(
     } else {
         cx.theme().border
     };
-    let icon_background = if selected {
-        cx.theme().primary.opacity(0.12)
-    } else {
-        cx.theme().muted
-    };
     let icon_color = if selected {
         cx.theme().primary
     } else {
@@ -113,7 +110,7 @@ pub(crate) fn settings_option(
         .min_w_0()
         .h(px(100.))
         .p_3()
-        .rounded(concentric(6., 12.))
+        .rounded_lg()
         .border_1()
         .border_color(border)
         .bg(background)
@@ -144,15 +141,11 @@ pub(crate) fn settings_option(
                                 .gap_2()
                                 .min_w_0()
                                 .child(
-                                    div()
-                                        .h_flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .size(px(30.))
-                                        .flex_shrink_0()
-                                        .rounded_md()
-                                        .bg(icon_background)
-                                        .child(Icon::new(icon).text_color(icon_color)),
+                                    div().flex_shrink_0().child(
+                                        Icon::new(icon)
+                                            .size(px(20.))
+                                            .text_color(icon_color),
+                                    ),
                                 )
                                 .child(
                                     Label::new(title)
