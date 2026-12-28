@@ -6,7 +6,8 @@
 
 **Recommended defaults:**
 
-- Chat is a fourth tab in the meeting view, next to Transcript, Notes and Summary.
+- Chat lives in a bottom floating bar in the meeting view, not in a fourth tab.
+- The bar combines the composer with a preview of the last answer. Expanding it opens the full conversation history.
 - It reuses the existing OpenAI-compatible endpoint, model and key from Summary settings. No second provider setup.
 - Chat history is stored locally in a sidecar file beside the meeting, `<meeting-stem>.chat.json`.
 - Answers wait for the full reply in v1. No token streaming yet.
@@ -17,7 +18,10 @@
 
 ### In v1
 
-- Ask free-form questions about the currently open meeting.
+- Ask free-form questions about the currently open meeting from any meeting tab.
+- Keep the transcript visible while asking; no separate Chat tab hides it.
+- Show the last assistant answer in the bar as a compact preview.
+- Expand the bar into a conversation panel with the full last answer and previous messages.
 - Answer only from that meeting's transcript, notes and summary.
 - Show timestamps as `[MM:SS]` references when the transcript is used.
 - Keep a per-meeting conversation, with Clear chat.
@@ -32,29 +36,55 @@
 - Chatting during a live recording; this starts with finished meetings.
 - Streaming token output.
 - Clickable timestamp citations that seek the audio.
+- A separate full-height Chat tab or chat page.
 
 ---
 
 ## User experience
 
-1. Open a meeting. The tabs become `Transcript`, `Notes`, `Summary`, `Chat`.
-2. The Chat tab shows an empty state when there is no conversation:
-   - Empty state copy: "Ask anything about this meeting. Answers use its transcript, notes and summary."
-   - A muted hint makes the data path clear: "Your question and meeting text are sent to the endpoint configured in Settings."
-3. The composer sits at the bottom: a multiline input that grows up to a few lines, with a Send button.
+1. Open a meeting. The tabs stay `Transcript`, `Notes` and `Summary`.
+2. A floating chat bar sits at the bottom of the meeting column, matching the reading width. It uses the normal large radius, border and small shadow so it reads as a floating surface. It is a layout child below the scroll area, not an overlay covering transcript lines.
+3. With no conversation yet, the bar is a single compact row: input with "Ask about this meeting…" and a Send button.
    - Enter sends, Shift+Enter inserts a newline.
+   - The input grows up to about three lines.
    - Send is disabled when the input is empty or a chat request is already running.
-4. On send, the user question appears immediately and an assistant bubble shows "Thinking…".
-5. The assistant answer appears as rendered Markdown, using the same `TextView` component as the summary. User messages are plain text in a right-aligned bubble.
-6. On failure, the question remains visible with an inline error and a Retry button. The failed exchange is not saved.
-7. A small `Clear chat` action is available when the conversation has messages. It asks for inline confirmation, then removes the conversation and its sidecar file.
-8. If the summary endpoint or model is missing, the Chat tab shows a setup message and an `Open Settings` button that routes to Settings -> Summary.
-9. If the meeting has no transcript, notes or summary, the tab explains that there is nothing to ask about yet and disables the composer.
-10. Switching tabs, meetings or routes keeps a running answer attached to the meeting that asked the question. It does not appear in another meeting.
+4. After an exchange, the bar shows a preview of the last assistant answer above the composer.
+   - Short answers are shown in full.
+   - Long answers show the first two or three lines or about 200 characters, then an ellipsis and an Expand control.
+   - The preview preserves timestamp references as plain text.
+5. Expanding the bar opens a panel anchored above it, over the upper meeting content:
+   - Same width as the reading column, with a maximum height of about 65 percent of the meeting view.
+   - Shows the complete last answer, rendered as Markdown, and all earlier messages.
+   - Has a small header with "Meeting chat", Clear chat and Close controls.
+   - Scrolls independently; the composer stays in the bar below it.
+   - Sending a question while expanded appends the question and scrolls the panel to the newest row.
+6. On send, the question appears in the preview area, or at the bottom of the open panel, with a "Thinking…" row.
+7. The assistant answer appears as rendered Markdown, using the same `TextView` component as the summary. Complete formatting is shown in the expanded panel; the bar preview is plain text.
+8. On failure, the question stays visible with an inline error and a Retry button. The failed exchange is not saved.
+9. `Clear chat` lives in the expanded panel header when the conversation has messages. It asks for inline confirmation, then removes the conversation and its sidecar file.
+10. If the summary endpoint or model is missing, the bar shows a setup hint and an `Open Settings` button that routes to Settings -> Summary.
+11. If the meeting has no transcript, notes or summary, the bar disables the composer and explains that there is nothing to ask about yet.
+12. Switching between Transcript, Notes and Summary keeps the bar in place. Switching meetings collapses the conversation panel and loads that meeting's last answer preview if it has history. A running answer stays attached to the meeting that asked the question.
 
 ---
 
 ## Design decisions
+
+### Floating bar instead of a fourth tab
+
+- Keeping the existing three tabs avoids crowding the meeting header and keeps the transcript visible while asking questions, which is the main use case.
+- The bar shows the last answer at a glance and hides older messages until expanded, matching the calm, minimal surface style.
+- The expanded panel is temporary history, not a permanent route. Closing it returns to the meeting with the bar still showing the last answer.
+- The bar belongs to the meeting view only; Welcome, Settings and the live recording view do not show it.
+
+### Bar behavior and layout
+
+- The bar is the last child of the centered meeting column, below the scrollable body. It does not cover content and needs no dynamic transcript padding.
+- Collapsed height stays small: one composer row before any conversation, then a bounded preview above the composer after an answer.
+- Preview text comes from the last assistant message. Strip Markdown formatting for the compact preview and keep `[MM:SS]` references; render full Markdown in the expanded panel.
+- The expanded panel is positioned above the bar inside the meeting column, with a border and shadow. It closes with its Close button or by collapsing the same toggle. It is not a separate window.
+- Use the existing radius scale: the bar and panel use the 12px large radius, hairline border and small shadow; keep spacing on the 4/8/12/16/24 scale.
+- Focus management: clicking the composer or expanding focuses the input where appropriate; the Expand toggle exposes an accessible label and expanded state.
 
 ### Connection reuse
 
@@ -96,12 +126,13 @@
 New pure-logic module `src/chat/`:
 
 - `ChatMessage { role: ChatRole, content: String }` with `ChatRole::User | Assistant`, serializable for the sidecar.
-- `ChatThread { messages: Vec<ChatMessage> }` plus helpers for push, trim-to-history, clear.
+- `ChatThread { messages: Vec<ChatMessage> }` plus helpers for push, trim-to-history, last assistant message and clear.
 - `context(meeting: &Meeting) -> String` builds the title, summary, notes and transcript block.
 - `system_prompt(meeting: &Meeting) -> String` contains the grounding rules and the context.
 - `build_messages(meeting: &Meeting, history: &[ChatMessage], question: &str) -> Vec<Value>`.
 - `ask(settings: &SummaryConfig, meeting: &Meeting, history: &[ChatMessage], question: &str) -> Result<String>` calls `src/llm` with a low temperature such as 0.2.
 - A `has_context` check covers transcript, notes and a non-empty summary.
+- A `preview(text: &str, max_chars: usize) -> String` helper produces the bounded plain-text bar preview and is unit tested.
 
 ### Storage
 
@@ -144,14 +175,14 @@ New pure-logic module `src/chat/`:
 - `cargo test --lib summarize` via CI.
 - Existing summary TCP mock test still verifies `/v1/chat/completions`, bearer auth, model and prompt.
 
-### Task 2: Chat context and request logic
+### Task 2: Chat context, preview and request logic
 
 **Files:**
 - Create: `src/chat/mod.rs`, `src/chat/tests.rs`
 - Modify: `src/lib.rs`
 
 **Work:**
-- Add `ChatRole`, `ChatMessage`, `ChatThread`, `context`, `system_prompt`, `build_messages`, `ask` and `has_context`.
+- Add `ChatRole`, `ChatMessage`, `ChatThread`, `context`, `system_prompt`, `build_messages`, `ask`, `has_context` and `preview`.
 - Add mock-server tests that verify:
   - Context includes title, transcript lines with timestamps and speaker labels, notes and summary.
   - Empty sections are omitted.
@@ -160,6 +191,7 @@ New pure-logic module `src/chat/`:
   - History trims to the last 12 messages.
   - A mocked endpoint response becomes the assistant answer.
   - HTTP errors, unreadable responses and empty answers map to distinct `LlmError` paths.
+  - Preview truncates long text at a word boundary with an ellipsis and leaves short answers intact.
 
 ### Task 3: Sidecar persistence and cleanup
 
@@ -176,45 +208,49 @@ New pure-logic module `src/chat/`:
 
 **Files:**
 - Create: `src/app/chat.rs`
-- Modify: `src/app/mod.rs`, `src/app/init.rs`, `src/app/library.rs`, `src/app/mod.rs` state fields
+- Modify: `src/app/mod.rs`, `src/app/init.rs`, `src/app/library.rs`
 
 **Work:**
-- Add `Tab::Chat` and update selected-index mapping in `src/app/views/meeting_view/header.rs`.
+- Do not add a `Tab::Chat`; tabs stay Transcript, Notes and Summary.
 - Add state fields:
-  - `chat_input: Entity<TextareaState>` created in `init.rs` with placeholder and `submit_on_enter(true)`.
-  - `chat_scroll: ScrollHandle`.
+  - `chat_input: Entity<TextareaState>` created in `init.rs` with placeholder `tr!("Ask about this meeting…")`, auto-grow up to three lines and `submit_on_enter(true)`.
+  - `chat_scroll: ScrollHandle` for the expanded conversation panel.
   - `chats: HashMap<PathBuf, chat::ChatThread>` for per-meeting threads.
+  - `chat_expanded: bool` for the conversation panel; collapse when switching meetings.
   - `chat_pending: Option<ChatPending>` keyed by meeting path and question text.
   - `chat_error: Option<ChatFailure>` keyed by meeting path, question and localized/structured message.
   - Inline clear confirmation path.
 - Subscribe to `InputEvent::PressEnter { shift: false, .. }` from the chat input to submit.
 - On send: read the meeting in a background task, call `chat::ask`, then update only the original path's thread and save its sidecar. Keep one chat request in flight at a time.
 - On completion: ignore the result if the meeting file disappeared; otherwise update the thread if the user is still on that meeting and notify.
-- On open meeting: load the sidecar into `chats` if not loaded, clear the input draft for the newly opened meeting and reset errors for it.
+- On open meeting: load the sidecar into `chats` if not loaded, clear the input draft for the newly opened meeting, collapse the panel and reset errors for it.
 - On delete meeting: remove the chat map entry and pending state for that path in addition to removing the sidecar.
 - On language change: refresh the chat input placeholder with `set_placeholder`.
 - Do not call `cx.notify()` on cached children from parent render; use normal `Context::notify` after state changes.
 
-### Task 5: Chat tab UI and strings
+### Task 5: Floating bar, expanded history and strings
 
 **Files:**
 - Create: `src/app/views/meeting_view/chat.rs`
-- Modify: `src/app/views/meeting_view/mod.rs`, `src/app/views/meeting_view/header.rs`
+- Modify: `src/app/views/meeting_view/mod.rs`
 - Create: `assets/locales/en/chat.json`, `assets/locales/es/chat.json`
 - Modify: `src/i18n.rs`
 
 **Work:**
-- Add the `Chat` tab label and selected-index handling.
 - Add a `chat` namespace to the i18n catalogue and register it in `NAMESPACES`.
-- Render in `meeting_view`:
-  - Chat rows in the scrollable body when `Tab::Chat` is selected.
-  - Empty state with the settings button when unconfigured, or the nothing-to-ask message when the meeting is empty.
-  - User bubbles, assistant Markdown via `TextView::markdown`, "Thinking…" row, error row with Retry.
-  - Clear chat action with inline confirmation.
-- Add the composer outside the scroll container, pinned under the conversation, so it stays visible while messages scroll.
-- Use `chat_scroll` for the Chat tab body and scroll to the newest row after sending or receiving; keep the existing playback follow logic scoped to Transcript.
-- Keep the audio card and other meeting header controls unchanged.
-- Add strings for the tab, empty states, placeholder, Send, Thinking, Retry, Clear chat, confirmation, privacy hint and errors in English and Spanish.
+- Render the bar as the last child of the meeting column in `meeting_view`, below the scrollable body, for every meeting tab.
+- Render:
+  - Composer row with input and Send button.
+  - Last-answer preview area when history exists, with plain text and Expand toggle.
+  - Expanded history panel with header ("Meeting chat", Clear chat, Close), Markdown assistant bubbles, user bubbles and the Thinking/error rows.
+  - Setup state with Open Settings when the endpoint is unconfigured.
+  - Nothing-to-ask state with disabled composer when the meeting has no context.
+  - Inline clear confirmation.
+- Keep the composer available in both collapsed and expanded states; keep panel scrolling separate from the transcript scroll.
+- Use `TextView::markdown` for full assistant messages in the panel, with stable element ids including the meeting path and message index.
+- Scroll the panel to the newest row after sending or receiving; do not move the transcript scroll while chatting.
+- Add strings for the placeholder, Send, Expand, Collapse, preview states, Thinking, Retry, Clear chat, confirmation, Close, setup hint and errors in English and Spanish.
+- Keep the three tabs and `src/app/views/meeting_view/header.rs` unchanged.
 
 ### Task 6: Settings copy and verification
 
@@ -236,7 +272,7 @@ New pure-logic module `src/chat/`:
 - `src/session.rs`
 - `src/lib.rs`
 - `src/app/mod.rs`, `src/app/init.rs`, `src/app/library.rs`, `src/app/chat.rs`
-- `src/app/views/meeting_view/mod.rs`, `src/app/views/meeting_view/header.rs`, `src/app/views/meeting_view/chat.rs`
+- `src/app/views/meeting_view/mod.rs`, `src/app/views/meeting_view/chat.rs`
 - `assets/locales/en/chat.json`, `assets/locales/es/chat.json`
 - `src/i18n.rs`
 - `assets/locales/en/summary.json`, `assets/locales/es/summary.json`
@@ -246,25 +282,33 @@ New pure-logic module `src/chat/`:
 
 ## Validation checklist
 
+- [ ] Chat bar is visible on Transcript, Notes and Summary tabs and does not cover content.
+- [ ] Tabs remain Transcript, Notes and Summary.
 - [ ] Chat context includes transcript timestamps, speakers, notes, summary and title.
 - [ ] Requests include system instructions, trimmed history and the new question.
+- [ ] Bar preview shows the last answer, truncating long answers with an Expand control.
+- [ ] Expanding shows the full last answer and all earlier messages with Markdown formatting.
+- [ ] Collapsing returns to the meeting view with the last answer still previewed.
 - [ ] Answers render Markdown; citations show as timestamps.
 - [ ] Missing endpoint shows Open Settings and routes to Settings -> Summary.
 - [ ] Empty meeting disables sending with an explanatory message.
 - [ ] Pending state blocks duplicate sends and survives tab switches.
 - [ ] Failed requests keep the question, show an error and offer Retry.
-- [ ] Reopening a meeting reloads the sidecar thread.
+- [ ] Reopening a meeting reloads the sidecar thread and last-answer preview.
 - [ ] Clearing chat removes both UI messages and sidecar.
 - [ ] Deleting a meeting removes its sidecar.
 - [ ] Existing summary generation and all `cargo test --lib` tests still pass.
 - [ ] English and Spanish locale keys have matching placeholders.
-- [ ] Light and dark themes, reading width and long messages look correct in a local visual pass.
+- [ ] Light and dark themes, reading width, expanded panel height and long answers look correct in a local visual pass.
 
 ---
 
 ## Risks and tradeoffs
 
-- **Privacy:** The question and full meeting text are sent to the configured endpoint, just like summary generation. Make this clear in the Chat empty state and keep Ollama or a local endpoint fully supported.
+- **Vertical space:** The bar sits below the scroll area, so a tall preview reduces the transcript viewport. Keep the preview to two or three lines and let the expanded panel overlay the upper content only when the user asks for it.
+- **Occlusion when expanded:** The history panel covers part of the meeting while open. It is temporary, closes with one control and leaves the composer visible, which is the intended tradeoff for keeping the tabs simple.
+- **Discoverability:** A persistent bar is more discoverable than a hidden shortcut, but it is always present in meetings. If it feels heavy, a later option can collapse it to an Ask pill when idle.
+- **Privacy:** The question and full meeting text are sent to the configured endpoint, just like summary generation. Make this clear in the expanded empty state and keep Ollama or a local endpoint fully supported.
 - **Context length:** Long meetings can exceed a model's context window. V1 uses the full record and surfaces the endpoint error rather than silently dropping transcript lines. A later retrieval pass can be added without changing the chat storage format.
 - **No streaming:** Users wait for the full answer. The request runs on the background executor, input stays responsive, and the 180 second timeout matches summary generation. Streaming can be added later behind the same `ask` result.
 - **History growth:** Only the last 12 messages are sent to the model, while the full thread stays on disk and in the UI. Clear chat is the escape hatch.
@@ -277,6 +321,7 @@ New pure-logic module `src/chat/`:
 
 1. **History persistence:** Recommend the sidecar file for v1. If chats should be ephemeral, drop Task 3 and keep `chats` in memory only.
 2. **Settings naming:** Recommend renaming Settings -> Summary to Settings -> Summary and chat so users know the endpoint powers both.
-3. **Streaming:** Recommend deferring streaming until the basic question-and-answer flow is proven.
-4. **Long meetings:** Recommend full context in v1, with retrieval or chunking as a later feature if real transcript sizes exceed model limits.
-5. **Live meetings:** Confirm that chatting with an in-progress recording is out of scope for the first version.
+3. **Always-visible bar:** Recommend keeping the composer visible in every meeting. If it feels too heavy, the alternative is a small Ask button that expands the bar on demand.
+4. **Streaming:** Recommend deferring streaming until the basic question-and-answer flow is proven.
+5. **Long meetings:** Recommend full context in v1, with retrieval or chunking as a later feature if real transcript sizes exceed model limits.
+6. **Live meetings:** Confirm that chatting with an in-progress recording is out of scope for the first version.
