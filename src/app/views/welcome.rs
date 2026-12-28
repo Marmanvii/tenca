@@ -112,7 +112,7 @@ pub(crate) fn permission_row(
         .items_center()
         .gap_4()
         .w_full()
-        .py(px(14.))
+        .py(px(16.))
         .child(
             div()
                 .v_flex()

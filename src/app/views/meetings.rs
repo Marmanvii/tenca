@@ -129,7 +129,7 @@ impl Tenca {
                         .gap_3()
                         .w_full()
                         .px_6()
-                        .py(px(56.))
+                        .py(px(48.))
                         .child(
                             div()
                                 .h_flex()

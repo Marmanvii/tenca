@@ -66,7 +66,11 @@ pub(crate) fn icon_tile(icon: IconName, cx: &mut Context<Tenca>) -> Div {
         .flex_shrink_0()
         .rounded_md()
         .bg(cx.theme().muted)
-        .child(Icon::new(icon).text_color(cx.theme().muted_foreground))
+        .child(
+            Icon::new(icon)
+                .size(px(20.))
+                .text_color(cx.theme().muted_foreground),
+        )
 }
 
 pub(crate) fn reveal_label() -> String {
@@ -138,7 +142,7 @@ pub(crate) fn column(width: f32) -> Div {
         .max_w(px(width))
         .h_full()
         .min_h_0()
-        .px(px(36.))
+        .px(px(32.))
         .py(px(32.))
 }
 
@@ -221,7 +225,7 @@ pub(crate) fn field_block(
 ) -> Div {
     div()
         .v_flex()
-        .gap(px(6.))
+        .gap_2()
         .w_full()
         .child(Label::new(label).text_sm().font_weight(FontWeight::MEDIUM))
         .child(input)

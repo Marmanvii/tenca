@@ -142,7 +142,7 @@ impl Tenca {
                 .on_click(cx.listener(|this, _, _, cx| this.start(cx)));
             div()
                 .v_flex()
-                .gap(px(10.))
+                .gap_3()
                 .w_full()
                 .px(px(1.))
                 .pt(px(1.))
@@ -252,14 +252,14 @@ impl Tenca {
                 tr!("Recent")
             };
             let count_text = searching.then(|| tr!("{count} found", count = entries.len()));
-            let mut library = div().v_flex().gap_1().w_full().pt(px(10.)).child(
+            let mut library = div().v_flex().gap_1().w_full().pt(px(12.)).child(
                 div()
                     .h_flex()
                     .items_center()
                     .justify_between()
                     .w_full()
                     .px_2()
-                    .pb(px(2.))
+                    .pb(px(4.))
                     .child(
                         Label::new(heading)
                             .text_xs()
