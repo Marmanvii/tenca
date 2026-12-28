@@ -77,7 +77,10 @@ fn parec_command() -> Command {
 }
 
 fn default_sink() -> Option<String> {
-    let output = Command::new("pactl").arg("get-default-sink").output().ok()?;
+    let output = Command::new("pactl")
+        .arg("get-default-sink")
+        .output()
+        .ok()?;
     if output.status.success() {
         let name = String::from_utf8_lossy(&output.stdout).trim().to_string();
         if !name.is_empty() {

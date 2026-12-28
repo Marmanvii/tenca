@@ -1,9 +1,9 @@
-use super::*;
 #[cfg(target_os = "linux")]
 use super::check::appimage_path;
-use crate::tr;
 #[cfg(target_os = "windows")]
 use super::windows::apply_windows;
+use super::*;
+use crate::tr;
 
 /// Replace the installed copy and reopen it once this process is gone.
 pub fn apply(archive: &Path) -> Result<()> {
@@ -14,13 +14,12 @@ pub fn apply(archive: &Path) -> Result<()> {
     );
     #[cfg(target_os = "macos")]
     {
-        let bundle =
-            crate::uninstall::bundle_path().ok_or_else(|| {
-                anyhow!(
-                    "{}",
-                    tr!("Tenca isn't running from an app bundle, so it can't update itself.")
-                )
-            })?;
+        let bundle = crate::uninstall::bundle_path().ok_or_else(|| {
+            anyhow!(
+                "{}",
+                tr!("Tenca isn't running from an app bundle, so it can't update itself.")
+            )
+        })?;
         apply_to(archive, &bundle, true)
     }
     #[cfg(target_os = "linux")]
@@ -115,19 +114,20 @@ pub(super) fn apply_binary_archive_to(archive: &Path, exe: &Path, relaunch: bool
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
-            .context(tr!("tar is required to unpack Linux updates. Install tar and try again."))?;
+            .context(tr!(
+                "tar is required to unpack Linux updates. Install tar and try again."
+            ))?;
         anyhow::ensure!(
             status.success(),
             "{}",
             tr!("The update archive couldn't be unpacked.")
         );
-        let binary = find_update_binary(&work)
-            .ok_or_else(|| {
-                anyhow!(
-                    "{}",
-                    tr!("The update archive doesn't contain the Tenca binary.")
-                )
-            })?;
+        let binary = find_update_binary(&work).ok_or_else(|| {
+            anyhow!(
+                "{}",
+                tr!("The update archive doesn't contain the Tenca binary.")
+            )
+        })?;
         stage_and_replace(&binary, exe, relaunch)
     })();
     let _ = std::fs::remove_dir_all(&work);
@@ -158,17 +158,15 @@ pub(super) fn find_update_binary(root: &Path) -> Option<PathBuf> {
 #[cfg(target_os = "linux")]
 pub(super) fn stage_and_replace(source: &Path, target: &Path, relaunch: bool) -> Result<()> {
     let target = std::fs::canonicalize(target).unwrap_or_else(|_| target.to_path_buf());
-    let parent = target
-        .parent()
-        .ok_or_else(|| {
-            anyhow!(
-                "{}",
-                tr!(
-                    "Tenca couldn't locate the folder for its binary at {path}.",
-                    path = target.display()
-                )
+    let parent = target.parent().ok_or_else(|| {
+        anyhow!(
+            "{}",
+            tr!(
+                "Tenca couldn't locate the folder for its binary at {path}.",
+                path = target.display()
             )
-        })?;
+        )
+    })?;
     let name = target
         .file_name()
         .and_then(|name| name.to_str())

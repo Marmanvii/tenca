@@ -1,6 +1,6 @@
 use crate::app::prelude::*;
-use crate::app::*;
 use crate::app::views::*;
+use crate::app::*;
 use tenca::tr;
 
 impl Tenca {
@@ -30,9 +30,11 @@ impl Tenca {
                                     .font_weight(FontWeight::MEDIUM),
                             )
                             .child(
-                                Label::new(tr!("Fill the endpoint and model for a known provider."))
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground),
+                                Label::new(tr!(
+                                    "Fill the endpoint and model for a known provider."
+                                ))
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground),
                             ),
                     )
                     .child(
@@ -53,18 +55,16 @@ impl Tenca {
                                         )
                                     })),
                             )
-                            .child(
-                                outline_button("preset-ollama")
-                                    .label("Ollama")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.apply_summary_preset(
-                                            "http://127.0.0.1:11434/v1",
-                                            "llama3.2",
-                                            window,
-                                            cx,
-                                        )
-                                    })),
-                            ),
+                            .child(outline_button("preset-ollama").label("Ollama").on_click(
+                                cx.listener(|this, _, window, cx| {
+                                    this.apply_summary_preset(
+                                        "http://127.0.0.1:11434/v1",
+                                        "llama3.2",
+                                        window,
+                                        cx,
+                                    )
+                                }),
+                            )),
                     ),
             )
             .child(field_block(
@@ -158,19 +158,16 @@ impl Tenca {
                                             .w_full()
                                             .min_w_0()
                                             .child(
-                                                div()
-                                                    .flex_1()
-                                                    .min_w_0()
-                                                    .child(
-                                                        Label::new(name)
-                                                            .text_sm()
-                                                            .font_weight(if selected {
-                                                                FontWeight::SEMIBOLD
-                                                            } else {
-                                                                FontWeight::MEDIUM
-                                                            })
-                                                            .truncate(),
-                                                    ),
+                                                div().flex_1().min_w_0().child(
+                                                    Label::new(name)
+                                                        .text_sm()
+                                                        .font_weight(if selected {
+                                                            FontWeight::SEMIBOLD
+                                                        } else {
+                                                            FontWeight::MEDIUM
+                                                        })
+                                                        .truncate(),
+                                                ),
                                             )
                                             .children(custom_index.is_some().then(|| {
                                                 Label::new(tr!("Custom"))

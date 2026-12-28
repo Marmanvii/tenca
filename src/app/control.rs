@@ -1,8 +1,8 @@
 use crate::app::meters::AudioMeters;
 use crate::app::prelude::*;
-use crate::app::*;
 use crate::app::util::*;
 use crate::app::views::*;
+use crate::app::*;
 use tenca::tr;
 
 pub(crate) struct RecordingControl {
@@ -39,13 +39,13 @@ impl RecordingControl {
         }
     }
 
-    pub(crate) fn clamp_bar_position(pos: Point<Pixels>, area: gpui_kit::Size<Pixels>) -> Point<Pixels> {
+    pub(crate) fn clamp_bar_position(
+        pos: Point<Pixels>,
+        area: gpui_kit::Size<Pixels>,
+    ) -> Point<Pixels> {
         let max_x = (area.width - px(440.)).max(px(0.));
         let max_y = (area.height - px(76.)).max(px(0.));
-        point(
-            pos.x.max(px(0.)).min(max_x),
-            pos.y.max(px(0.)).min(max_y),
-        )
+        point(pos.x.max(px(0.)).min(max_x), pos.y.max(px(0.)).min(max_y))
     }
 
     fn start_drag(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -86,7 +86,8 @@ impl RecordingControl {
             let rect = Bounds::new(self.bar_pos, size(px(440.), px(76.)));
             window.set_input_region(Some(&[rect]));
             let pos = self.bar_pos;
-            self.main.update(cx, |tenca, _| tenca.control_pos = Some(pos));
+            self.main
+                .update(cx, |tenca, _| tenca.control_pos = Some(pos));
         }
         cx.notify();
     }
@@ -179,8 +180,7 @@ impl Render for RecordingControl {
                         }),
                     )
                     .child(
-                        Icon::new(IconName::GripVertical)
-                            .text_color(cx.theme().muted_foreground),
+                        Icon::new(IconName::GripVertical).text_color(cx.theme().muted_foreground),
                     ),
             )
             .child(
@@ -225,7 +225,9 @@ impl Render for RecordingControl {
                                     .items_center()
                                     .justify_between()
                                     .gap_2()
-                                    .child(Label::new(tr!("Microphone")).text_xs().text_color(muted))
+                                    .child(
+                                        Label::new(tr!("Microphone")).text_xs().text_color(muted),
+                                    )
                                     .child(
                                         Label::new(format!("{mic_percent}%"))
                                             .text_xs()
@@ -252,7 +254,9 @@ impl Render for RecordingControl {
                                     .items_center()
                                     .justify_between()
                                     .gap_2()
-                                    .child(Label::new(tr!("System audio")).text_xs().text_color(muted))
+                                    .child(
+                                        Label::new(tr!("System audio")).text_xs().text_color(muted),
+                                    )
                                     .child(
                                         Label::new(format!("{system_percent}%"))
                                             .text_xs()
@@ -299,9 +303,9 @@ impl Render for RecordingControl {
                 .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                     this.drag_move(event, window, cx)
                 }))
-                .capture_any_mouse_up(cx.listener(|this, _: &MouseUpEvent, window, cx| {
-                    this.finish_drag(window, cx)
-                }))
+                .capture_any_mouse_up(
+                    cx.listener(|this, _: &MouseUpEvent, window, cx| this.finish_drag(window, cx)),
+                )
                 .child(
                     div()
                         .absolute()

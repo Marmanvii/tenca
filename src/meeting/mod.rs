@@ -15,7 +15,6 @@ pub use notes::{
 };
 pub use parser::{active_line, parse, read};
 
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
     pub at: f64,

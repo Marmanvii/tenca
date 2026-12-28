@@ -7,13 +7,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 #[cfg(target_os = "macos")]
-pub const AUDIO_SETTINGS: Option<&str> = Some(
-    "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
-);
+pub const AUDIO_SETTINGS: Option<&str> =
+    Some("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture");
 #[cfg(target_os = "macos")]
-pub const MIC_SETTINGS: Option<&str> = Some(
-    "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
-);
+pub const MIC_SETTINGS: Option<&str> =
+    Some("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone");
 #[cfg(not(target_os = "macos"))]
 pub const AUDIO_SETTINGS: Option<&str> = None;
 #[cfg(not(target_os = "macos"))]

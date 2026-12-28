@@ -72,9 +72,6 @@ pub(super) fn prime_model(base: &str) -> Result<()> {
 
 impl Engine {
     pub(super) fn start_owned(&self, config: EngineConfig) -> Result<()> {
-        if is_llama_model(&config.model) {
-            return self.start_llama(config);
-        }
         if let Ok(mut shared) = self.inner.lock() {
             shared.error = None;
             shared.custom_phase = None;
@@ -91,26 +88,11 @@ impl Engine {
     }
 
     pub(super) fn stop_owned(&self) {
-        let llama = self
-            .inner
-            .lock()
-            .ok()
-            .and_then(|mut shared| shared.llama.take());
-        if let Some(mut process) = llama {
-            let _ = process.child.kill();
-            let _ = process.child.wait();
-            if let Ok(mut shared) = self.inner.lock() {
-                shared.owned_model = None;
-                shared.last_health = None;
-                shared.custom_phase = None;
-                shared.lock = None;
-            }
-        }
-        let supervisor = match self.inner.lock() {
-            Ok(shared) => shared.supervisor.as_ref().map(|_| ()),
-            Err(_) => None,
+        let has_supervisor = match self.inner.lock() {
+            Ok(shared) => shared.supervisor.is_some(),
+            Err(_) => false,
         };
-        if supervisor.is_none() {
+        if !has_supervisor {
             self.release_lock();
             return;
         }
@@ -163,26 +145,9 @@ impl Engine {
             });
             if let Some(status) = &owned_status {
                 if let Some(error) = &status.error {
-                    let message = tr!(
-                        "Couldn't start the local engine: {error}",
-                        error = error
-                    );
+                    let message = tr!("Couldn't start the local engine: {error}", error = error);
                     return self.fail_owned(message);
                 }
-            }
-            let llama_exit = self.inner.lock().ok().and_then(|mut shared| {
-                shared
-                    .llama
-                    .as_mut()
-                    .and_then(|llama| llama.child.try_wait().ok().flatten())
-            });
-            if let Some(status) = llama_exit {
-                let message = tr!(
-                    "llama.cpp exited ({status}). See the log at {path}.",
-                    status = status,
-                    path = llama_log().display()
-                );
-                return self.fail_owned(message);
             }
             if let Some(health) = probe_health(port) {
                 if let Ok(mut shared) = self.inner.lock() {
@@ -191,19 +156,9 @@ impl Engine {
                 return Ok(health);
             }
             if started.elapsed() > START_TIMEOUT {
-                let log = if self
-                    .inner
-                    .lock()
-                    .map(|shared| shared.llama.is_some())
-                    .unwrap_or(false)
-                {
-                    llama_log()
-                } else {
-                    config::data_dir().join("bridge.log")
-                };
                 let message = tr!(
                     "The local engine didn't start in time. See the log at {path}.",
-                    path = log.display()
+                    path = config::data_dir().join("bridge.log").display()
                 );
                 return self.fail_owned(message);
             }
@@ -212,17 +167,6 @@ impl Engine {
     }
 
     pub(super) fn prime_if_needed(&self, base: &str, port: u16, health: Health) -> Result<()> {
-        let configured_model = self.shared_config().model;
-        if is_llama_model(&configured_model) {
-            // llama-server loads the model before it answers /health.
-            if let Ok(mut shared) = self.inner.lock() {
-                shared.last_health = Some(Health {
-                    model: configured_model,
-                    loaded: true,
-                });
-            }
-            return Ok(());
-        }
         if health.loaded {
             return Ok(());
         }

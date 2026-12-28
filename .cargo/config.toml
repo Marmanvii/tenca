@@ -3,3 +3,8 @@
 # `aws_lc_*` symbols undefined.
 [env]
 AWS_LC_SYS_USE_SYSTEM = "0"
+CMAKE_MSVC_RUNTIME_LIBRARY = "MultiThreadedDLL"
+CMAKE_POLICY_DEFAULT_CMP0091 = "NEW"
+
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=-crt-static"]

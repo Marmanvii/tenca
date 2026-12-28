@@ -1,6 +1,6 @@
 use crate::app::prelude::*;
-use crate::app::*;
 use crate::app::views::*;
+use crate::app::*;
 use tenca::tr;
 
 impl Tenca {
@@ -38,9 +38,7 @@ impl Tenca {
                         appearance == AppearanceMode::Light,
                         false,
                         cx,
-                        |this, window, cx| {
-                            this.set_appearance(AppearanceMode::Light, window, cx)
-                        },
+                        |this, window, cx| this.set_appearance(AppearanceMode::Light, window, cx),
                     ))
                     .child(settings_option(
                         "appearance-dark",
@@ -50,9 +48,7 @@ impl Tenca {
                         appearance == AppearanceMode::Dark,
                         false,
                         cx,
-                        |this, window, cx| {
-                            this.set_appearance(AppearanceMode::Dark, window, cx)
-                        },
+                        |this, window, cx| this.set_appearance(AppearanceMode::Dark, window, cx),
                     ))
                     .child(settings_option(
                         "appearance-system",
@@ -62,9 +58,7 @@ impl Tenca {
                         appearance == AppearanceMode::System,
                         false,
                         cx,
-                        |this, window, cx| {
-                            this.set_appearance(AppearanceMode::System, window, cx)
-                        },
+                        |this, window, cx| this.set_appearance(AppearanceMode::System, window, cx),
                     )),
             )
     }
@@ -77,34 +71,29 @@ impl Tenca {
                 tr!("Choose the language Tenca uses for its interface."),
                 cx,
             ))
-            .child(
-                div()
-                    .h_flex()
-                    .items_stretch()
-                    .gap_3()
-                    .w_full()
-                    .children(Language::ALL.into_iter().map(|option| {
-                        let selected = language == option;
-                        let id = match option {
-                            Language::English => "language-english",
-                            Language::Spanish => "language-spanish",
-                        };
-                        let detail = match option {
-                            Language::English => tr!("Use Tenca in English."),
-                            Language::Spanish => tr!("Use Tenca in Spanish."),
-                        };
-                        settings_option(
-                            id,
-                            IconName::Globe,
-                            option.native_name(),
-                            detail,
-                            selected,
-                            false,
-                            cx,
-                            move |this, window, cx| this.set_language(option, window, cx),
-                        )
-                    })),
-            )
+            .child(div().h_flex().items_stretch().gap_3().w_full().children(
+                Language::ALL.into_iter().map(|option| {
+                    let selected = language == option;
+                    let id = match option {
+                        Language::English => "language-english",
+                        Language::Spanish => "language-spanish",
+                    };
+                    let detail = match option {
+                        Language::English => tr!("Use Tenca in English."),
+                        Language::Spanish => tr!("Use Tenca in Spanish."),
+                    };
+                    settings_option(
+                        id,
+                        IconName::Globe,
+                        option.native_name(),
+                        detail,
+                        selected,
+                        false,
+                        cx,
+                        move |this, window, cx| this.set_language(option, window, cx),
+                    )
+                }),
+            ))
     }
 
     pub(crate) fn about_card(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -117,83 +106,77 @@ impl Tenca {
             )
         } else {
             match self.update.clone() {
-            UpdateState::Idle => (
-                tr!("Check GitHub for a newer release."),
-                cx.theme().muted_foreground,
-                outline_button("check-updates")
-                    .label(tr!("Check for updates"))
-                    .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(cx)))
-                    .into_any_element(),
-            ),
-            UpdateState::Checking => (
-                tr!("Checking GitHub for a newer release…"),
-                cx.theme().info,
-                outline_button("checking-updates")
-                    .loading(true)
-                    .disabled(true)
-                    .label(tr!("Checking…"))
-                    .into_any_element(),
-            ),
-            UpdateState::Latest => (
-                tr!("You are on the latest version."),
-                cx.theme().success,
-                outline_button("check-updates")
-                    .label(tr!("Check again"))
-                    .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(cx)))
-                    .into_any_element(),
-            ),
-            UpdateState::Available(release) => (
-                tr!("Version {version} is available.", version = release.version),
-                cx.theme().primary,
-                Button::new("download-update")
-                    .primary()
-                    .compact()
-                    .label(tr!("Download {version}", version = release.version))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.download_update(release.clone(), cx)
-                    }))
-                    .into_any_element(),
-            ),
-            UpdateState::Downloading(release) => (
-                tr!(
-                    "Downloading version {version}…",
-                    version = release.version
+                UpdateState::Idle => (
+                    tr!("Check GitHub for a newer release."),
+                    cx.theme().muted_foreground,
+                    outline_button("check-updates")
+                        .label(tr!("Check for updates"))
+                        .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(cx)))
+                        .into_any_element(),
                 ),
-                cx.theme().info,
-                Button::new("downloading-update")
-                    .primary()
-                    .compact()
-                    .loading(true)
-                    .disabled(true)
-                    .label(tr!("Downloading…"))
-                    .into_any_element(),
-            ),
-            UpdateState::Ready(archive, version) => {
-                let label = tr!("Restart to update to {version}", version = version);
-                (
-                    tr!(
-                        "Version {version} is ready to install.",
-                        version = version
-                    ),
+                UpdateState::Checking => (
+                    tr!("Checking GitHub for a newer release…"),
+                    cx.theme().info,
+                    outline_button("checking-updates")
+                        .loading(true)
+                        .disabled(true)
+                        .label(tr!("Checking…"))
+                        .into_any_element(),
+                ),
+                UpdateState::Latest => (
+                    tr!("You are on the latest version."),
                     cx.theme().success,
-                    Button::new("apply-update")
+                    outline_button("check-updates")
+                        .label(tr!("Check again"))
+                        .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(cx)))
+                        .into_any_element(),
+                ),
+                UpdateState::Available(release) => (
+                    tr!("Version {version} is available.", version = release.version),
+                    cx.theme().primary,
+                    Button::new("download-update")
                         .primary()
                         .compact()
-                        .label(label)
+                        .label(tr!("Download {version}", version = release.version))
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.apply_update(archive.clone(), version.clone(), cx)
+                            this.download_update(release.clone(), cx)
                         }))
                         .into_any_element(),
-                )
-            }
-            UpdateState::Failed(err) => (
-                err.render(),
-                cx.theme().danger,
-                outline_button("retry-updates")
-                    .label(tr!("Try again"))
-                    .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(cx)))
-                    .into_any_element(),
-            ),
+                ),
+                UpdateState::Downloading(release) => (
+                    tr!("Downloading version {version}…", version = release.version),
+                    cx.theme().info,
+                    Button::new("downloading-update")
+                        .primary()
+                        .compact()
+                        .loading(true)
+                        .disabled(true)
+                        .label(tr!("Downloading…"))
+                        .into_any_element(),
+                ),
+                UpdateState::Ready(archive, version) => {
+                    let label = tr!("Restart to update to {version}", version = version);
+                    (
+                        tr!("Version {version} is ready to install.", version = version),
+                        cx.theme().success,
+                        Button::new("apply-update")
+                            .primary()
+                            .compact()
+                            .label(label)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.apply_update(archive.clone(), version.clone(), cx)
+                            }))
+                            .into_any_element(),
+                    )
+                }
+                UpdateState::Failed(err) => (
+                    err.render(),
+                    cx.theme().danger,
+                    outline_button("retry-updates")
+                        .label(tr!("Try again"))
+                        .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(cx)))
+                        .into_any_element(),
+                ),
             }
         };
 
@@ -342,11 +325,7 @@ impl Tenca {
                                     .text_base()
                                     .font_weight(FontWeight::MEDIUM),
                             )
-                            .child(
-                                Label::new(status)
-                                    .text_sm()
-                                    .text_color(status_color),
-                            ),
+                            .child(Label::new(status).text_sm().text_color(status_color)),
                     )
                     .child(action),
             )
@@ -355,10 +334,8 @@ impl Tenca {
     }
 
     pub(crate) fn uninstall_card(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let support_size =
-            uninstall::human_size(uninstall::dir_size(&uninstall::support_dir()));
-        let meetings_size =
-            uninstall::human_size(uninstall::dir_size(&uninstall::documents_dir()));
+        let support_size = uninstall::human_size(uninstall::dir_size(&uninstall::support_dir()));
+        let meetings_size = uninstall::human_size(uninstall::dir_size(&uninstall::documents_dir()));
         let brew = uninstall::installed_by_brew();
         let mut panel = div()
             .v_flex()
@@ -459,22 +436,18 @@ impl Tenca {
                 );
         } else {
             panel = panel.child(
-                div()
-                    .h_flex()
-                    .justify_end()
-                    .w_full()
-                    .child(
-                        Button::new("uninstall")
-                            .danger()
-                            .outline()
-                            .compact()
-                            .label(tr!("Uninstall Tenca…"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.confirm_uninstall = true;
-                                this.delete_meetings = false;
-                                cx.notify();
-                            })),
-                    ),
+                div().h_flex().justify_end().w_full().child(
+                    Button::new("uninstall")
+                        .danger()
+                        .outline()
+                        .compact()
+                        .label(tr!("Uninstall Tenca…"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.confirm_uninstall = true;
+                            this.delete_meetings = false;
+                            cx.notify();
+                        })),
+                ),
             );
         }
         panel

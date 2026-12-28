@@ -1,7 +1,7 @@
 use crate::app::prelude::*;
-use crate::app::*;
 use crate::app::util::*;
 use crate::app::views::*;
+use crate::app::*;
 use tenca::tr;
 
 pub(crate) mod audio;
@@ -46,7 +46,11 @@ impl Tenca {
                 meeting::active_line(&lines, position)
             });
 
-        let sidebar_width = if self.config.ui.sidebar_collapsed { 64. } else { 272. };
+        let sidebar_width = if self.config.ui.sidebar_collapsed {
+            64.
+        } else {
+            272.
+        };
         let compact_actions = window.viewport_size().width - px(sidebar_width) < px(700.);
 
         let (rows, active_child) = match self.tab {
@@ -72,8 +76,7 @@ impl Tenca {
             None
         };
         let delete_banner = self.meeting_delete_banner(path, cx);
-        let audio_delete_banner =
-            self.meeting_audio_delete_banner(path, has_audio, cx);
+        let audio_delete_banner = self.meeting_audio_delete_banner(path, has_audio, cx);
         let note_undo_banner = self.meeting_note_undo_banner(path, cx);
         let summary_undo_banner = self.meeting_summary_undo_banner(path, cx);
 

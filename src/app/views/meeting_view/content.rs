@@ -1,7 +1,7 @@
 use crate::app::prelude::*;
-use crate::app::*;
 use crate::app::util::*;
 use crate::app::views::*;
+use crate::app::*;
 use gpui::Animation;
 use tenca::tr;
 
@@ -27,23 +27,21 @@ impl Tenca {
             any = true;
             let focus = has_audio.then(|| {
                 window
-                    .use_keyed_state(
-                        format!("line-focus-{name}-{index}"),
-                        cx,
-                        |_, cx| cx.focus_handle(),
-                    )
+                    .use_keyed_state(format!("line-focus-{name}-{index}"), cx, |_, cx| {
+                        cx.focus_handle()
+                    })
                     .read(cx)
                     .clone()
             });
-            let on_click: Option<
-                Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>,
-            > = has_audio.then(|| {
-                let seek_path = path.to_path_buf();
-                let seek_at = line.at;
-                Box::new(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.seek_to_time(&seek_path, seek_at, cx);
-                })) as Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>
-            });
+            let on_click: Option<Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>> =
+                has_audio.then(|| {
+                    let seek_path = path.to_path_buf();
+                    let seek_at = line.at;
+                    Box::new(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.seek_to_time(&seek_path, seek_at, cx);
+                    }))
+                        as Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>
+                });
             if active_line == Some(index) {
                 active_child = Some(rows.len());
             }
@@ -127,11 +125,9 @@ impl Tenca {
                                 .compact()
                                 .icon(IconName::Check)
                                 .label(tr!("Save note"))
-                                .on_click(cx.listener(
-                                    move |this, _, _, cx| {
-                                        this.save_note(&save_path, index, cx)
-                                    },
-                                )),
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.save_note(&save_path, index, cx)
+                                })),
                         )
                         .child(
                             Button::new(format!("note-cancel-{index}"))

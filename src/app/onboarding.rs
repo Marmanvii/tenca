@@ -1,6 +1,6 @@
 use crate::app::prelude::*;
-use tenca::tr;
 use crate::app::*;
+use tenca::tr;
 
 impl Tenca {
     pub(crate) fn finish_onboarding(&mut self, cx: &mut Context<Self>) {

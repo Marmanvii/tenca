@@ -70,8 +70,7 @@ pub(super) fn envelope(samples: &[f32]) -> Vec<f32> {
     samples
         .chunks(20)
         .map(|chunk| {
-            (chunk.iter().map(|sample| sample * sample).sum::<f32>() / chunk.len() as f32)
-                .sqrt()
+            (chunk.iter().map(|sample| sample * sample).sum::<f32>() / chunk.len() as f32).sqrt()
         })
         .collect()
 }

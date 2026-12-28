@@ -42,7 +42,6 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "__SOURCE_DIR__\tenca.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "__SOURCE_DIR__\uv.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Tenca"; Filename: "{app}\tenca.exe"

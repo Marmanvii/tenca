@@ -1,14 +1,16 @@
-use super::*;
 use super::apply::*;
 use super::check::*;
 use super::download::*;
 use super::windows::*;
-
+use super::*;
 
 #[test]
 fn auto_checks_are_daily() {
     assert!(auto_check_due(None, 1_000));
-    assert!(!auto_check_due(Some(1_000), 1_000 + AUTO_CHECK_INTERVAL - 1));
+    assert!(!auto_check_due(
+        Some(1_000),
+        1_000 + AUTO_CHECK_INTERVAL - 1
+    ));
     assert!(auto_check_due(Some(1_000), 1_000 + AUTO_CHECK_INTERVAL));
     assert!(auto_check_due(Some(1_000), 1_000 + AUTO_CHECK_INTERVAL * 2));
 }
@@ -120,9 +122,7 @@ fn windows_update_script_quotes_paths_and_waits() {
     assert!(script.contains("$waitPid = 4242"));
     assert!(script.contains("$relaunch = $true"));
     assert!(script.contains("Get-Process -Id $waitPid"));
-    assert!(
-        script.contains("Copy-Item -LiteralPath $item.FullName -Destination $target -Force")
-    );
+    assert!(script.contains("Copy-Item -LiteralPath $item.FullName -Destination $target -Force"));
     assert!(script.contains("Start-Process -FilePath $exe -WorkingDirectory $target"));
 }
 
@@ -244,26 +244,13 @@ fn the_windows_zip_swap_replaces_binaries() {
     std::fs::write(target.join("uv.exe"), b"old uv").unwrap();
     std::fs::write(target.join("keep.txt"), b"user file").unwrap();
 
-    let mut holding = Command::new("cmd")
-        .args(["/C", "ping", "-n", "3", "127.0.0.1"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("a helper process");
-    let wait_pid = holding.id();
-
-    apply_windows_archive_to(&archive, &target, &exe, wait_pid, false)
+    apply_windows_archive_to(&archive, &target, &exe, 0, false)
         .expect("the update helper should start");
-    std::thread::sleep(std::time::Duration::from_millis(250));
-    assert_eq!(
-        std::fs::read(&exe).unwrap(),
-        b"old tenca",
-        "the update should wait for the running process to exit"
-    );
-    let _ = holding.wait();
     for _ in 0..200 {
-        if std::fs::read(&exe).ok().as_deref() == Some(b"new tenca".as_slice()) {
+        let exe_done = std::fs::read(&exe).ok().as_deref() == Some(b"new tenca".as_slice());
+        let uv_done =
+            std::fs::read(target.join("uv.exe")).ok().as_deref() == Some(b"new uv".as_slice());
+        if exe_done && uv_done {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));

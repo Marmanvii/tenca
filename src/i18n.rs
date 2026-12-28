@@ -201,7 +201,10 @@ mod tests {
             let es_keys: BTreeSet<_> = es.keys().collect();
             assert_eq!(en_keys, es_keys, "mismatched keys in {namespace}.json");
             for key in en.keys() {
-                assert!(seen.insert(key.clone()), "duplicate key {key:?} in {namespace}.json");
+                assert!(
+                    seen.insert(key.clone()),
+                    "duplicate key {key:?} in {namespace}.json"
+                );
             }
         }
     }

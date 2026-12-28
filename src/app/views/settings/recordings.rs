@@ -10,7 +10,9 @@ impl Tenca {
         settings_surface(cx)
             .child(settings_group_heading(
                 tr!("Meeting folder"),
-                tr!("One markdown file per meeting, named by start time. Audio is saved beside it."),
+                tr!(
+                    "One markdown file per meeting, named by start time. Audio is saved beside it."
+                ),
                 cx,
             ))
             .child(

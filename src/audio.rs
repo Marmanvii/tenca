@@ -91,22 +91,18 @@ fn output_hold(_host: &cpal::Host, _input: &cpal::Device) -> Option<cpal::Stream
 pub fn open_mic(sink: Arc<Mutex<Vec<f32>>>) -> Result<(Mic, u32)> {
     let host = cpal::default_host();
     activate_default_input();
-    let device = host
-        .default_input_device()
-        .ok_or_else(|| {
-            anyhow!(
-                "{}",
-                tr!("No microphone was found. Check that one is connected and enabled.")
-            )
-        })?;
-    let supported = device
-        .default_input_config()
-        .map_err(|_| {
-            anyhow!(
-                "{}",
-                tr!("The microphone didn't offer a recording format Tenca can use.")
-            )
-        })?;
+    let device = host.default_input_device().ok_or_else(|| {
+        anyhow!(
+            "{}",
+            tr!("No microphone was found. Check that one is connected and enabled.")
+        )
+    })?;
+    let supported = device.default_input_config().map_err(|_| {
+        anyhow!(
+            "{}",
+            tr!("The microphone didn't offer a recording format Tenca can use.")
+        )
+    })?;
     let rate = supported.sample_rate();
     let config: cpal::StreamConfig = supported.into();
     let channels = config.channels as usize;
@@ -116,30 +112,32 @@ pub fn open_mic(sink: Arc<Mutex<Vec<f32>>>) -> Result<(Mic, u32)> {
     let stream = match supported.sample_format() {
         cpal::SampleFormat::F32 => {
             let sink = sink.clone();
-            device.build_input_stream(
-                config,
-                move |data: &[f32], _: &_| {
-                    let mono = to_mono(data, channels);
-                    sink.lock().unwrap().extend_from_slice(&mono);
-                },
-                on_error,
-                None,
-            )
-            .map_err(|_| anyhow!("{}", tr!("The microphone couldn't be opened.")))?
+            device
+                .build_input_stream(
+                    config,
+                    move |data: &[f32], _: &_| {
+                        let mono = to_mono(data, channels);
+                        sink.lock().unwrap().extend_from_slice(&mono);
+                    },
+                    on_error,
+                    None,
+                )
+                .map_err(|_| anyhow!("{}", tr!("The microphone couldn't be opened.")))?
         }
         cpal::SampleFormat::I16 => {
             let sink = sink.clone();
-            device.build_input_stream(
-                config,
-                move |data: &[i16], _: &_| {
-                    let floats: Vec<f32> = data.iter().map(|s| *s as f32 / 32768.0).collect();
-                    let mono = to_mono(&floats, channels);
-                    sink.lock().unwrap().extend_from_slice(&mono);
-                },
-                on_error,
-                None,
-            )
-            .map_err(|_| anyhow!("{}", tr!("The microphone couldn't be opened.")))?
+            device
+                .build_input_stream(
+                    config,
+                    move |data: &[i16], _: &_| {
+                        let floats: Vec<f32> = data.iter().map(|s| *s as f32 / 32768.0).collect();
+                        let mono = to_mono(&floats, channels);
+                        sink.lock().unwrap().extend_from_slice(&mono);
+                    },
+                    on_error,
+                    None,
+                )
+                .map_err(|_| anyhow!("{}", tr!("The microphone couldn't be opened.")))?
         }
         other => {
             return Err(anyhow!(
@@ -204,8 +202,7 @@ pub fn resample(samples: &[f32], from: u32, to: u32) -> Vec<f32> {
                         / (std::f32::consts::PI * distance)
                 };
                 let window = 0.54
-                    - 0.46
-                        * (2.0 * std::f32::consts::PI * tap as f32 / (TAPS as f32 - 1.0)).cos();
+                    - 0.46 * (2.0 * std::f32::consts::PI * tap as f32 / (TAPS as f32 - 1.0)).cos();
                 let weight = sinc * window;
                 let position = base + tap as isize - half;
                 let sample = samples
@@ -253,7 +250,11 @@ pub struct StreamResampler {
 
 impl StreamResampler {
     pub fn new(from: u32, to: u32) -> Self {
-        let ratio = if to == 0 { 1.0 } else { from as f64 / to as f64 };
+        let ratio = if to == 0 {
+            1.0
+        } else {
+            from as f64 / to as f64
+        };
         Self {
             from,
             to,
@@ -267,9 +268,7 @@ impl StreamResampler {
         if self.from == self.to || samples.is_empty() {
             return samples.to_vec();
         }
-        let mut out = Vec::with_capacity(
-            (samples.len() as f64 / self.ratio).ceil() as usize + 1,
-        );
+        let mut out = Vec::with_capacity((samples.len() as f64 / self.ratio).ceil() as usize + 1);
         let len = samples.len() as f64;
         let mut pos = self.next;
         loop {
@@ -289,10 +288,7 @@ impl StreamResampler {
             let b = if index + 1 < 0 {
                 self.previous
             } else {
-                samples
-                    .get((index + 1) as usize)
-                    .copied()
-                    .unwrap_or(a)
+                samples.get((index + 1) as usize).copied().unwrap_or(a)
             };
             out.push(a + (b - a) * frac as f32);
             pos += self.ratio;
@@ -468,13 +464,21 @@ mod tests {
         for chunk in input.chunks(883) {
             output.extend(resampler.push(chunk));
         }
-        assert!((output.len() as i64 - 16_000).abs() <= 2, "{}", output.len());
+        assert!(
+            (output.len() as i64 - 16_000).abs() <= 2,
+            "{}",
+            output.len()
+        );
     }
 
     #[test]
     fn rejects_what_would_alias() {
         let input = sine(10_000.0, 48_000, 16_000);
         let output = resample(&input, 48_000, 16_000);
-        assert!(rms(&output) < 0.05, "aliased energy leaked through: {}", rms(&output));
+        assert!(
+            rms(&output) < 0.05,
+            "aliased energy leaked through: {}",
+            rms(&output)
+        );
     }
 }

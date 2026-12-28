@@ -1,6 +1,6 @@
 use crate::app::prelude::*;
-use crate::app::*;
 use crate::app::views::*;
+use crate::app::*;
 use tenca::tr;
 
 pub(crate) mod app;
@@ -72,10 +72,11 @@ impl Tenca {
                                 .gap_3()
                                 .w_full()
                                 .min_w_0()
-                                .child(
-                                    Icon::new(target.icon())
-                                        .text_color(if active { primary } else { muted }),
-                                )
+                                .child(Icon::new(target.icon()).text_color(if active {
+                                    primary
+                                } else {
+                                    muted
+                                }))
                                 .child(
                                     div()
                                         .v_flex()
@@ -125,12 +126,8 @@ impl Tenca {
                         .child(content),
                 )
         } else {
-            let tabs = div()
-                .h_flex()
-                .items_center()
-                .gap_1()
-                .w_full()
-                .children(SettingsSection::ALL.into_iter().map(|target| {
+            let tabs = div().h_flex().items_center().gap_1().w_full().children(
+                SettingsSection::ALL.into_iter().map(|target| {
                     let active = section == target;
                     let active_bg = cx.theme().primary.opacity(0.08);
                     let base_bg = cx.theme().background;
@@ -153,10 +150,11 @@ impl Tenca {
                                 .h_flex()
                                 .items_center()
                                 .gap_2()
-                                .child(
-                                    Icon::new(target.icon())
-                                        .text_color(if active { primary } else { muted }),
-                                )
+                                .child(Icon::new(target.icon()).text_color(if active {
+                                    primary
+                                } else {
+                                    muted
+                                }))
                                 .child(
                                     Label::new(target.label())
                                         .text_sm()
@@ -168,7 +166,8 @@ impl Tenca {
                                         .text_color(foreground),
                                 ),
                         )
-                }));
+                }),
+            );
             div()
                 .v_flex()
                 .gap_4()

@@ -15,14 +15,13 @@ use coreaudio::{
 use objc2::rc::Retained;
 use objc2::AllocAnyThread;
 use objc2_core_audio::{
-    AudioHardwareCreateAggregateDevice, AudioHardwareCreateProcessTap,
-    AudioHardwareDestroyAggregateDevice, AudioHardwareDestroyProcessTap, AudioObjectID,
-    CATapDescription, CATapMuteBehavior, kAudioAggregateDeviceIsPrivateKey,
-    kAudioAggregateDeviceIsStackedKey, kAudioAggregateDeviceMainSubDeviceKey,
-    kAudioAggregateDeviceNameKey, kAudioAggregateDeviceSubDeviceListKey,
-    kAudioAggregateDeviceTapAutoStartKey, kAudioAggregateDeviceTapListKey,
-    kAudioAggregateDeviceUIDKey, kAudioSubDeviceUIDKey, kAudioSubTapDriftCompensationKey,
-    kAudioSubTapUIDKey,
+    kAudioAggregateDeviceIsPrivateKey, kAudioAggregateDeviceIsStackedKey,
+    kAudioAggregateDeviceMainSubDeviceKey, kAudioAggregateDeviceNameKey,
+    kAudioAggregateDeviceSubDeviceListKey, kAudioAggregateDeviceTapAutoStartKey,
+    kAudioAggregateDeviceTapListKey, kAudioAggregateDeviceUIDKey, kAudioSubDeviceUIDKey,
+    kAudioSubTapDriftCompensationKey, kAudioSubTapUIDKey, AudioHardwareCreateAggregateDevice,
+    AudioHardwareCreateProcessTap, AudioHardwareDestroyAggregateDevice,
+    AudioHardwareDestroyProcessTap, AudioObjectID, CATapDescription, CATapMuteBehavior,
 };
 use objc2_foundation::{NSArray, NSNumber, NSString};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
@@ -88,10 +87,8 @@ extern "C" {
 fn preflight_symbol() -> Option<PreflightFn> {
     static FN: OnceLock<Option<PreflightFn>> = OnceLock::new();
     *FN.get_or_init(|| unsafe {
-        let path = CString::new(
-            "/System/Library/PrivateFrameworks/TCC.framework/Versions/A/TCC",
-        )
-        .ok()?;
+        let path =
+            CString::new("/System/Library/PrivateFrameworks/TCC.framework/Versions/A/TCC").ok()?;
         let handle = dlopen(path.as_ptr(), 2);
         if handle.is_null() {
             return None;
@@ -193,10 +190,7 @@ fn create_aggregate(tap_uid: &str, output_uid: &str) -> Result<AudioObjectID> {
         NEXT.fetch_add(1, Ordering::Relaxed)
     );
     let tap = CFDictionary::from_CFType_pairs(&[
-        (
-            key(kAudioSubTapUIDKey),
-            CFString::new(tap_uid).as_CFType(),
-        ),
+        (key(kAudioSubTapUIDKey), CFString::new(tap_uid).as_CFType()),
         (
             key(kAudioSubTapDriftCompensationKey),
             CFBoolean::true_value().as_CFType(),
@@ -302,28 +296,24 @@ fn mix_callback(sink: SampleSink) -> impl FnMut(&mut [AudioBuffer]) + Send + 'st
 
 fn current_output_signature() -> Result<(String, u32)> {
     let system = AudioObject::<System>::default();
-    let output = system
-        .current_device(Scope::Output)
-        .map_err(|err| {
-            anyhow!(
-                "{}",
-                tr!(
-                    "System audio isn't available: no default output device was found ({error}).",
-                    error = err
-                )
+    let output = system.current_device(Scope::Output).map_err(|err| {
+        anyhow!(
+            "{}",
+            tr!(
+                "System audio isn't available: no default output device was found ({error}).",
+                error = err
             )
-        })?;
-    let uid: String = output
-        .get_property(DEVICE_UID)
-        .map_err(|err| {
-            anyhow!(
-                "{}",
-                tr!(
-                    "System audio isn't available: the output device couldn't be read ({error}).",
-                    error = err
-                )
+        )
+    })?;
+    let uid: String = output.get_property(DEVICE_UID).map_err(|err| {
+        anyhow!(
+            "{}",
+            tr!(
+                "System audio isn't available: the output device couldn't be read ({error}).",
+                error = err
             )
-        })?;
+        )
+    })?;
     let rate = output
         .get_property(DEVICE_NOMINAL_SAMPLE_RATE)
         .ok()

@@ -1,7 +1,7 @@
 use crate::app::prelude::*;
-use crate::app::*;
 use crate::app::util::*;
 use crate::app::views::*;
+use crate::app::*;
 use tenca::tr;
 
 pub(crate) fn meeting_context_menu(
@@ -135,12 +135,7 @@ pub(crate) fn sidebar_library_row(
                             .text_color(foreground)
                             .truncate(),
                     )
-                    .child(
-                        Label::new(date)
-                            .text_xs()
-                            .text_color(muted)
-                            .truncate(),
-                    ),
+                    .child(Label::new(date).text_xs().text_color(muted).truncate()),
             ),
     )
 }
@@ -250,14 +245,7 @@ pub(crate) fn live_note_row(
                         .tooltip(tr!("Edit note"))
                         .accessibility_label(tr!("Edit note"))
                         .on_click(cx.listener(move |this, _, window, cx| {
-                            this.begin_note_edit(
-                                index,
-                                edit_text.clone(),
-                                true,
-                                None,
-                                window,
-                                cx,
-                            )
+                            this.begin_note_edit(index, edit_text.clone(), true, None, window, cx)
                         })),
                 )
                 .child(
@@ -312,9 +300,9 @@ pub(crate) fn live_note_edit_row(
                         .compact()
                         .icon(IconName::Check)
                         .label(tr!("Save note"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.save_live_note(index, cx)
-                        })),
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.save_live_note(index, cx)),
+                        ),
                 )
                 .child(
                     Button::new(format!("live-note-cancel-{index}"))
@@ -353,18 +341,14 @@ pub(crate) fn saved_note_row(
         .rounded_md()
         .cursor_pointer()
         .hover(|style| style.bg(cx.theme().muted.opacity(0.35)))
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.jump_to_note_time(jump_at, cx)
-        }))
+        .on_click(cx.listener(move |this, _, _, cx| this.jump_to_note_time(jump_at, cx)))
         .child(
             Button::new(format!("note-jump-{index}"))
                 .accessibility_id(format!("note-jump-{index}"))
                 .ghost()
                 .compact()
                 .label(clock(note.at))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.jump_to_note_time(jump_at, cx)
-                })),
+                .on_click(cx.listener(move |this, _, _, cx| this.jump_to_note_time(jump_at, cx))),
         )
         .child(
             div().flex_1().min_w_0().child(
@@ -388,14 +372,7 @@ pub(crate) fn saved_note_row(
                         .and_then(|open| open.meeting.notes.get(index))
                         .map(|note| note.text.clone())
                         .unwrap_or_default();
-                    this.begin_note_edit(
-                        index,
-                        text,
-                        false,
-                        Some(edit_path.clone()),
-                        window,
-                        cx,
-                    );
+                    this.begin_note_edit(index, text, false, Some(edit_path.clone()), window, cx);
                 })),
         )
         .child(

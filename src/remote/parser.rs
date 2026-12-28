@@ -1,5 +1,5 @@
-use crate::tr;
 use super::*;
+use crate::tr;
 
 pub(super) fn parse_openai_transcript(json: &serde_json::Value) -> Transcript {
     let mut pieces = Vec::new();
@@ -38,7 +38,10 @@ pub(super) fn parse_openai_transcript(json: &serde_json::Value) -> Transcript {
     Transcript { text, pieces }
 }
 
-pub(super) fn parse_deepgram_transcript(json: &serde_json::Value, diarize: bool) -> Result<Transcript> {
+pub(super) fn parse_deepgram_transcript(
+    json: &serde_json::Value,
+    diarize: bool,
+) -> Result<Transcript> {
     let alternative = &json["results"]["channels"][0]["alternatives"][0];
     let text = alternative["transcript"]
         .as_str()
