@@ -4,6 +4,8 @@ use crate::app::*;
 use gpui::Animation;
 use tenca::tr;
 
+pub(crate) const PANE_HEADER_HEIGHT: f32 = 32.;
+
 pub(crate) fn ease_out_cubic(t: f32) -> f32 {
     1.0 - (1.0 - t).powi(3)
 }

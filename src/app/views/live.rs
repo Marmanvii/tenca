@@ -252,6 +252,7 @@ impl Tenca {
                     .items_center()
                     .gap_2()
                     .w_full()
+                    .h(px(PANE_HEADER_HEIGHT))
                     .child(section_heading(
                         tr!("Notes"),
                         self.notes.len().to_string(),

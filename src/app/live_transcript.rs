@@ -253,6 +253,7 @@ impl Render for LiveTranscript {
             .items_center()
             .gap_3()
             .w_full()
+            .h(px(PANE_HEADER_HEIGHT))
             .child(section_label(tr!("Transcript")))
             .child(count_badge)
             .children(batch_badge)
