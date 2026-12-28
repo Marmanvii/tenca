@@ -79,6 +79,13 @@
 
 ### Bar behavior and layout
 
+- Build one shared `MeetingChat` view for both alternatives. It owns the pill, bar, last-answer preview, history panel, composer, pending state and sidecar thread.
+- The two alternatives are resting states of that same view, not separate components:
+  - **Always-visible bar:** resting state is the full bar.
+  - **Compact Ask pill:** resting state is the pill; expanding changes the state to the same full bar used by the first alternative.
+- The expanded bar in the pill alternative must render the exact same preview, history, composer and controls. Only the minimize control differs, because the pill alternative needs a way back to its resting state.
+- History expansion is another boolean on the same component. It does not create a separate panel component or duplicate the last-answer card.
+- The mockup duplicates the markup only to show both alternatives side by side. The implementation must not.
 - The bar is the last child of the centered meeting column, below the scrollable body. It does not cover content and needs no dynamic transcript padding.
 - Collapsed height stays small: one composer row before any conversation, then a bounded preview above the composer after an answer.
 - Preview text comes from the last assistant message. Strip Markdown formatting for the compact preview and keep `[MM:SS]` references; render full Markdown in the expanded panel.
@@ -238,8 +245,9 @@ New pure-logic module `src/chat/`:
 
 **Work:**
 - Add a `chat` namespace to the i18n catalogue and register it in `NAMESPACES`.
-- Render the bar as the last child of the meeting column in `meeting_view`, below the scrollable body, for every meeting tab.
+- Render the one `MeetingChat` view as the last child of the meeting column in `meeting_view`, below the scrollable body, for every meeting tab. Do not create separate widgets for the always-visible bar and the Ask pill.
 - Render:
+  - Resting state: either the full bar or the compact Ask pill, driven by one presentation state on the shared view.
   - Composer row with input and Send button.
   - Last-answer preview area when history exists, with plain text and Expand toggle.
   - Expanded history panel with header ("Meeting chat", Clear chat, Close), Markdown assistant bubbles, user bubbles and the Thinking/error rows.
