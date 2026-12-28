@@ -6,9 +6,6 @@ cd "$(dirname "$0")/.."
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 echo "Building tenca $VERSION for Windows x86_64"
 
-# Static CRT so the executable runs without the Visual C++ redistributable.
-export RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=+crt-static"
-
 cargo build --release --locked
 
 rm -rf out dist/windows

@@ -55,7 +55,7 @@ brew install --cask marmanvii/tap/tenca
 
 ### Windows
 
-Run `Tenca-windows-x86_64-setup.exe`. It installs under `%LOCALAPPDATA%\Programs\Tenca` for the current user without admin rights. The portable `Tenca-windows-x86_64.zip` is also available.
+Run `Tenca-windows-x86_64-setup.exe`. It installs under `%LOCALAPPDATA%\Programs\Tenca` for the current user without admin rights. The portable `Tenca-windows-x86_64.zip` is also available. The Windows build uses the Microsoft Visual C++ runtime (VC++ 2015-2022 Redistributable x64).
 
 ### Linux
 
