@@ -8338,8 +8338,8 @@ dependencies = [
 
 [[package]]
 name = "stt-bridge"
-version = "0.2.0"
-source = "git+https://github.com/Marmanvii/stt-bridge?rev=a0f46b6#a0f46b6df47d200315bb5d721a6ffc4528a6ad55"
+version = "0.2.1"
+source = "git+https://github.com/Marmanvii/stt-bridge?rev=5c1b088#5c1b0888e6bb0ad1d4c29c7bfed387d7549a9adc"
 dependencies = [
  "anyhow",
  "flate2",
@@ -8552,7 +8552,7 @@ dependencies = [
 
 [[package]]
 name = "tenca"
-version = "0.19.0"
+version = "0.19.1"
 dependencies = [
  "anyhow",
  "core-foundation 0.10.1",
@@ -8732,7 +8732,7 @@ dependencies = [
 [[package]]
 name = "tinyasr"
 version = "0.1.0"
-source = "git+https://github.com/Marmanvii/stt-bridge?rev=a0f46b6#a0f46b6df47d200315bb5d721a6ffc4528a6ad55"
+source = "git+https://github.com/Marmanvii/stt-bridge?rev=5c1b088#5c1b0888e6bb0ad1d4c29c7bfed387d7549a9adc"
 
 [[package]]
 name = "tinystr"

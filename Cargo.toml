@@ -1,6 +1,6 @@
 [package]
 name = "tenca"
-version = "0.19.0"
+version = "0.19.1"
 edition = "2021"
 description = "Local-first meeting transcription"
 license = "GPL-3.0-or-later"
@@ -20,7 +20,7 @@ gpui-kit = "1.1.0"
 webrtc-vad = "0.4"
 time = { version = "0.3", features = ["local-offset"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
-stt-bridge = { git = "https://github.com/Marmanvii/stt-bridge", rev = "a0f46b6", default-features = false }
+stt-bridge = { git = "https://github.com/Marmanvii/stt-bridge", rev = "5c1b088", default-features = false }
 whatlang = "0.16"
 
 [profile.release]
