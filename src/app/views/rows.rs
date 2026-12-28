@@ -84,7 +84,7 @@ pub(crate) fn sidebar_library_row(
         .w_full()
         .h(px(52.))
         .px_2()
-        .rounded(concentric(6., 8.))
+        .rounded_md()
         .selected(active)
         .accessibility_label(title.clone())
         .on_click(on_click);
