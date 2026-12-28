@@ -392,7 +392,7 @@ impl Tenca {
                 .gap_3()
                 .w_full()
                 .flex_shrink_0()
-                .rounded(concentric(6., 12.))
+                .rounded(concentric(8., 12.))
                 .border_1()
                 .border_color(cx.theme().danger.opacity(0.28))
                 .bg(cx.theme().danger.opacity(0.06))

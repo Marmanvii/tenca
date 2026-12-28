@@ -1,6 +1,8 @@
 {
   "name": "Tenca Dark",
   "mode": "dark",
+  "radius": 8,
+  "radius.lg": 12,
   "colors": {
     "background": "#101513",
     "foreground": "#E6EDE9",

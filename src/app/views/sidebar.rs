@@ -62,7 +62,7 @@ impl Tenca {
             .w_full()
             .aria_label(tr!("Search meetings"))
             .cleanable(true)
-            .rounded_lg()
+            .rounded_md()
             .bg(cx.theme().popover)
             .border_color(cx.theme().input)
             .prefix(Icon::new(IconName::Search).size(px(14.)).text_color(muted));
@@ -133,7 +133,7 @@ impl Tenca {
                 .primary()
                 .w_full()
                 .h(px(36.))
-                .rounded_lg()
+                .rounded_md()
                 .font_weight(FontWeight::MEDIUM)
                 .shadow_xs()
                 .icon(IconName::Plus)
@@ -329,7 +329,7 @@ impl Tenca {
                             .w_full()
                             .h(px(32.))
                             .px_2()
-                            .rounded_lg()
+                            .rounded_md()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if this.finishing.is_some() {
                                     this.live = true;
@@ -428,7 +428,7 @@ pub(crate) fn sidebar_nav_row(
         .w_full()
         .h(px(38.))
         .px_2()
-        .rounded_lg()
+        .rounded_md()
         .selected(active)
         .accessibility_label(label.clone())
         .on_click(on_click);

@@ -314,7 +314,7 @@ impl Render for RecordingControl {
                         .w(px(440.))
                         .h(px(76.))
                         .child(
-                            bar.rounded(px(16.))
+                            bar.rounded_lg()
                                 .border_1()
                                 .border_color(cx.theme().border)
                                 .overflow_hidden()

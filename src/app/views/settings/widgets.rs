@@ -53,9 +53,9 @@ pub(crate) fn settings_surface(cx: &mut Context<Tenca>) -> Div {
         .v_flex()
         .gap_4()
         .w_full()
-        .rounded(concentric(8., 16.))
+        .rounded(concentric(12., 12.))
         .bg(cx.theme().muted)
-        .p_4()
+        .p_3()
 }
 
 pub(crate) fn settings_group_heading(

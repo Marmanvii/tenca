@@ -126,12 +126,12 @@ pub(crate) fn toolbar(cx: &mut Context<Tenca>) -> Div {
         .items_center()
         .gap_2()
         .w_full()
-        .rounded(concentric(6., 12.))
+        .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().muted)
-        .px_3()
-        .py_2()
+        .px_1()
+        .py_1()
 }
 
 pub(crate) fn column(width: f32) -> Div {
