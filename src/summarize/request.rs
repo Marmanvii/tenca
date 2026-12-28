@@ -1,6 +1,7 @@
 use super::*;
 use crate::llm::{chat_completion, LlmError};
 use crate::tr;
+#[cfg(test)]
 pub(super) use crate::llm::error_detail;
 
 /// Short display name for a provider model id, e.g.

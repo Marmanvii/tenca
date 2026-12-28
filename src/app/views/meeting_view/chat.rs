@@ -1,120 +1,120 @@
 use crate::app::chat::chat_error_text;
 use crate::app::prelude::*;
-use crate::app::views::*;
 use crate::app::*;
 use tenca::tr;
 
-pub(crate) fn meeting_chat(
-    &mut self,
-    path: &Path,
-    window: &mut Window,
-    cx: &mut Context<Self>,
-) -> AnyElement {
-    let thread = self.chats.get(path).cloned().unwrap_or_default();
-    let store_error = self.chat_load_errors.get(path).cloned();
-    let pending = self
-        .chat_pending
-        .as_ref()
-        .filter(|pending| pending.path == path)
-        .cloned();
-    let error = self
-        .chat_error
-        .as_ref()
-        .filter(|failure| failure.path == path)
-        .cloned();
-    let configured = summarize::configured(&self.config.summary);
-    let has_context = self
-        .viewing
-        .as_ref()
-        .is_some_and(|open| chat_core::has_context(&open.meeting));
-    let busy = self.chat_pending.is_some();
-    let history_open = self.chat_history_open;
-    let clear_confirm = self.chat_clear_confirm;
+impl Tenca {
+    pub(crate) fn meeting_chat(
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let thread = self.chats.get(path).cloned().unwrap_or_default();
+        let store_error = self.chat_load_errors.get(path).cloned();
+        let pending = self
+            .chat_pending
+            .as_ref()
+            .filter(|pending| pending.path == path)
+            .cloned();
+        let error = self
+            .chat_error
+            .as_ref()
+            .filter(|failure| failure.path == path)
+            .cloned();
+        let configured = summarize::configured(&self.config.summary);
+        let has_context = self
+            .viewing
+            .as_ref()
+            .is_some_and(|open| chat_core::has_context(&open.meeting));
+        let busy = self.chat_pending.is_some();
+        let history_open = self.chat_history_open;
+        let clear_confirm = self.chat_clear_confirm;
 
-    if !self.chat_open {
-        let focus = window
-            .use_keyed_state("chat-pill-focus", cx, |_, cx| cx.focus_handle())
-            .read(cx)
-            .clone();
-        let primary = cx.theme().primary;
-        let muted = cx.theme().muted_foreground;
-        let hover_bg = cx.theme().muted.opacity(0.6);
-        let focus_bg = hover_bg;
-        let pill = div()
-            .id("chat-pill")
-            .h_flex()
-            .items_center()
-            .gap_2()
-            .h(px(36.))
-            .px(px(12.))
-            .rounded_full()
-            .border_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().popover)
-            .shadow_sm()
-            .cursor_pointer()
-            .track_focus(&focus)
-            .tab_index(0)
-            .role(gpui::Role::Button)
-            .aria_label(tr!("Ask about this meeting"))
-            .aria_expanded(false)
-            .hover(move |style| style.bg(hover_bg))
-            .focus_visible(move |style| style.bg(focus_bg))
-            .on_click(cx.listener(|this, _, window, cx| this.open_chat(window, cx)))
-            .child(
-                Icon::new(IconName::Sparkles)
-                    .size(px(15.))
-                    .text_color(primary),
-            )
-            .child(
-                Label::new(tr!("Ask about this meeting"))
-                    .text_sm()
-                    .font_weight(FontWeight::MEDIUM),
-            )
-            .child(
-                Icon::new(IconName::ChevronUp)
-                    .size(px(13.))
-                    .text_color(muted),
-            );
-        return div()
-            .w_full()
-            .h_flex()
-            .justify_end()
-            .flex_shrink_0()
-            .child(pill)
-            .into_any_element();
-    }
-
-    let input_text = self.chat_input.read(cx).value().trim().to_string();
-    let can_send =
-        configured && has_context && store_error.is_none() && !busy && !input_text.is_empty();
-    let input_disabled = !has_context || store_error.is_some();
-    let last_preview = thread
-        .last_assistant_text()
-        .map(|text| chat_core::preview(text, chat_core::PREVIEW_LIMIT));
-
-    let mut preview_area: Option<AnyElement> = None;
-    if history_open {
-        if let Some(preview) = last_preview.clone() {
-            preview_area = Some(last_answer_area(preview, true, cx));
+        if !self.chat_open {
+            let focus = window
+                .use_keyed_state("chat-pill-focus", cx, |_, cx| cx.focus_handle())
+                .read(cx)
+                .clone();
+            let primary = cx.theme().primary;
+            let muted = cx.theme().muted_foreground;
+            let hover_bg = cx.theme().muted.opacity(0.6);
+            let focus_bg = hover_bg;
+            let pill = div()
+                .id("chat-pill")
+                .h_flex()
+                .items_center()
+                .gap_2()
+                .h(px(36.))
+                .px(px(12.))
+                .rounded_full()
+                .border_1()
+                .border_color(cx.theme().border)
+                .bg(cx.theme().popover)
+                .shadow_sm()
+                .cursor_pointer()
+                .track_focus(&focus)
+                .tab_index(0)
+                .role(gpui::Role::Button)
+                .aria_label(tr!("Ask about this meeting"))
+                .aria_expanded(false)
+                .hover(move |style| style.bg(hover_bg))
+                .focus_visible(move |style| style.bg(focus_bg))
+                .on_click(cx.listener(|this, _, window, cx| this.open_chat(window, cx)))
+                .child(
+                    Icon::new(IconName::Sparkles)
+                        .size(px(15.))
+                        .text_color(primary),
+                )
+                .child(
+                    Label::new(tr!("Ask about this meeting"))
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM),
+                )
+                .child(
+                    Icon::new(IconName::ChevronUp)
+                        .size(px(13.))
+                        .text_color(muted),
+                );
+            return div()
+                .w_full()
+                .h_flex()
+                .justify_end()
+                .flex_shrink_0()
+                .child(pill)
+                .into_any_element();
         }
-    } else if let Some(pending) = &pending {
-        preview_area = Some(pending_area(pending, cx));
-    } else if let Some(error) = &error {
-        preview_area = Some(error_area(error, cx));
-    } else if let Some(preview) = last_preview.clone() {
-        preview_area = Some(last_answer_area(preview, false, cx));
-    }
 
-    let mut bar_children: Vec<AnyElement> = Vec::new();
-    if let Some(message) = &store_error {
-        bar_children.push(store_error_block(message, path, clear_confirm, cx));
-        bar_children.push(divider_line(cx));
-    } else if !configured {
-        bar_children.push(setup_block(cx));
-        bar_children.push(divider_line(cx));
-    } else if !has_context {
-        bar_children.push(
+        let input_text = self.chat_input.read(cx).value().trim().to_string();
+        let can_send =
+            configured && has_context && store_error.is_none() && !busy && !input_text.is_empty();
+        let input_disabled = !has_context || store_error.is_some();
+        let last_preview = thread
+            .last_assistant_text()
+            .map(|text| chat_core::preview(text, chat_core::PREVIEW_LIMIT));
+
+        let mut preview_area: Option<AnyElement> = None;
+        if history_open {
+            if let Some(preview) = last_preview.clone() {
+                preview_area = Some(last_answer_area(preview, true, cx));
+            }
+        } else if let Some(pending) = &pending {
+            preview_area = Some(pending_area(pending, cx));
+        } else if let Some(error) = &error {
+            preview_area = Some(error_area(error, cx));
+        } else if let Some(preview) = last_preview.clone() {
+            preview_area = Some(last_answer_area(preview, false, cx));
+        }
+
+        let mut bar_children: Vec<AnyElement> = Vec::new();
+        if let Some(message) = &store_error {
+            bar_children.push(store_error_block(message, path, clear_confirm, cx));
+            bar_children.push(divider_line(cx));
+        } else if !configured {
+            bar_children.push(setup_block(cx));
+            bar_children.push(divider_line(cx));
+        } else if !has_context {
+            bar_children.push(
             div()
                 .w_full()
                 .px_3()
@@ -129,80 +129,81 @@ pub(crate) fn meeting_chat(
                 )
                 .into_any_element(),
         );
-        bar_children.push(divider_line(cx));
-    }
-    if let Some(preview) = preview_area {
-        bar_children.push(preview);
-        bar_children.push(divider_line(cx));
-    }
+            bar_children.push(divider_line(cx));
+        }
+        if let Some(preview) = preview_area {
+            bar_children.push(preview);
+            bar_children.push(divider_line(cx));
+        }
 
-    let send = Button::new("chat-send")
-        .accessibility_id("chat-send")
-        .primary()
-        .compact()
-        .icon(IconName::Send)
-        .label(tr!("Send"))
-        .disabled(!can_send)
-        .on_click(cx.listener(|this, _, window, cx| this.send_chat(window, cx)));
-    let composer = div()
-        .h_flex()
-        .items_center()
-        .gap_2()
-        .w_full()
-        .px_2()
-        .py_2()
-        .child(
-            div().flex_1().min_w_0().child(
-                Textarea::new(&self.chat_input)
-                    .accessibility_id("chat-input")
-                    .aria_label(tr!("Ask about this meeting"))
-                    .appearance(false)
-                    .bordered(false)
-                    .disabled(input_disabled)
-                    .w_full(),
-            ),
-        )
-        .child(send)
-        .child(
-            Button::new("chat-minimize")
-                .accessibility_id("chat-minimize")
-                .ghost()
-                .compact()
-                .icon(IconName::ChevronDown)
-                .accessibility_label(tr!("Minimize chat"))
-                .tooltip(tr!("Minimize chat"))
-                .on_click(cx.listener(|this, _, _, cx| this.minimize_chat(cx))),
-        );
-    bar_children.push(composer.into_any_element());
+        let send = Button::new("chat-send")
+            .accessibility_id("chat-send")
+            .primary()
+            .compact()
+            .icon(IconName::Send)
+            .label(tr!("Send"))
+            .disabled(!can_send)
+            .on_click(cx.listener(|this, _, window, cx| this.send_chat(window, cx)));
+        let composer = div()
+            .h_flex()
+            .items_center()
+            .gap_2()
+            .w_full()
+            .px_2()
+            .py_2()
+            .child(
+                div().flex_1().min_w_0().child(
+                    Textarea::new(&self.chat_input)
+                        .accessibility_id("chat-input")
+                        .aria_label(tr!("Ask about this meeting"))
+                        .appearance(false)
+                        .bordered(false)
+                        .disabled(input_disabled)
+                        .w_full(),
+                ),
+            )
+            .child(send)
+            .child(
+                Button::new("chat-minimize")
+                    .accessibility_id("chat-minimize")
+                    .ghost()
+                    .compact()
+                    .icon(IconName::ChevronDown)
+                    .accessibility_label(tr!("Minimize chat"))
+                    .tooltip(tr!("Minimize chat"))
+                    .on_click(cx.listener(|this, _, _, cx| this.minimize_chat(cx))),
+            );
+        bar_children.push(composer.into_any_element());
 
-    let bar = div()
-        .w_full()
-        .v_flex()
-        .rounded_lg()
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().popover)
-        .shadow_sm()
-        .overflow_hidden()
-        .children(bar_children)
-        .into_any_element();
+        let bar = div()
+            .w_full()
+            .v_flex()
+            .rounded_lg()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().popover)
+            .shadow_sm()
+            .overflow_hidden()
+            .children(bar_children)
+            .into_any_element();
 
-    let mut root = div()
-        .relative()
-        .w_full()
-        .v_flex()
-        .flex_shrink_0()
-        .child(bar);
-    if history_open {
-        let max_height = px((window.viewport_size().height.as_f32() * 0.65).clamp(220.0, 480.0));
-        let scroll_max = px((max_height.as_f32() - 96.).max(120.));
-        let mut rows: Vec<AnyElement> = Vec::new();
-        if thread.messages.is_empty()
-            && pending.is_none()
-            && error.is_none()
-            && store_error.is_none()
-        {
-            rows.push(
+        let mut root = div()
+            .relative()
+            .w_full()
+            .v_flex()
+            .flex_shrink_0()
+            .child(bar);
+        if history_open {
+            let max_height =
+                px((window.viewport_size().height.as_f32() * 0.65).clamp(220.0, 480.0));
+            let scroll_max = px((max_height.as_f32() - 96.).max(120.));
+            let mut rows: Vec<AnyElement> = Vec::new();
+            if thread.messages.is_empty()
+                && pending.is_none()
+                && error.is_none()
+                && store_error.is_none()
+            {
+                rows.push(
                 Label::new(tr!(
                     "Ask anything about this meeting. Answers use its transcript, notes and summary."
                 ))
@@ -211,122 +212,127 @@ pub(crate) fn meeting_chat(
                 .line_height(rems(1.4))
                 .into_any_element(),
             );
-        }
-        for (index, message) in thread.messages.iter().enumerate() {
-            match message.role {
-                chat_core::ChatRole::User => {
-                    rows.push(user_bubble(message.content.clone(), cx));
-                }
-                chat_core::ChatRole::Assistant => {
-                    rows.push(assistant_bubble(
-                        format!("chat-md-{}-{index}", path.display()),
-                        message.content.clone(),
-                        cx,
-                    ));
+            }
+            for (index, message) in thread.messages.iter().enumerate() {
+                match message.role {
+                    chat_core::ChatRole::User => {
+                        rows.push(user_bubble(message.content.clone(), cx));
+                    }
+                    chat_core::ChatRole::Assistant => {
+                        rows.push(assistant_bubble(
+                            format!("chat-md-{}-{index}", path.display()),
+                            message.content.clone(),
+                            cx,
+                        ));
+                    }
                 }
             }
-        }
-        if let Some(pending) = &pending {
-            rows.push(user_bubble(pending.question.clone(), cx));
-            rows.push(thinking_row(cx));
-        }
-        if let Some(error) = &error {
-            rows.push(user_bubble(error.question.clone(), cx));
-            rows.push(error_row(error, cx));
-        }
+            if let Some(pending) = &pending {
+                rows.push(user_bubble(pending.question.clone(), cx));
+                rows.push(thinking_row(cx));
+            }
+            if let Some(error) = &error {
+                rows.push(user_bubble(error.question.clone(), cx));
+                rows.push(error_row(error, cx));
+            }
 
-        let clear_disabled = busy || (!thread.has_messages() && store_error.is_none());
-        let header = div()
-            .h_flex()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .w_full()
-            .px_3()
-            .py_2()
-            .child(
-                div()
-                    .h_flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        Icon::new(IconName::Sparkles)
-                            .size(px(14.))
-                            .text_color(cx.theme().primary),
-                    )
-                    .child(
-                        Label::new(tr!("Meeting chat"))
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD),
-                    ),
-            )
-            .child(
-                div()
-                    .h_flex()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        Button::new("chat-clear")
-                            .accessibility_id("chat-clear")
-                            .ghost()
-                            .compact()
-                            .label(tr!("Clear chat"))
-                            .disabled(clear_disabled)
-                            .on_click(cx.listener(|this, _, _, cx| this.request_clear_chat(cx))),
-                    )
-                    .child(
-                        Button::new("chat-history-close")
-                            .accessibility_id("chat-history-close")
-                            .ghost()
-                            .compact()
-                            .icon(IconName::X)
-                            .accessibility_label(tr!("Close chat history"))
-                            .tooltip(tr!("Close"))
-                            .on_click(cx.listener(|this, _, _, cx| this.close_chat_history(cx))),
-                    ),
-            );
-
-        let scroll = div()
-            .relative()
-            .w_full()
-            .child(
-                div()
-                    .id(format!("chat-history-scroll-{}", path.display()))
-                    .w_full()
-                    .max_h(scroll_max)
-                    .overflow_y_scroll()
-                    .track_scroll(&self.chat_history_scroll)
-                    .child(div().v_flex().gap_3().w_full().px_3().py_3().children(rows)),
-            )
-            .vertical_scrollbar(&self.chat_history_scroll);
-
-        let panel = div()
-            .w_full()
-            .v_flex()
-            .max_h(px((scroll_max.as_f32() + 140.).min(max_height.as_f32())))
-            .overflow_hidden()
-            .rounded_lg()
-            .border_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().popover)
-            .shadow_sm()
-            .child(header)
-            .child(divider_line(cx))
-            .children(clear_confirm.then(|| confirm_row(path, "chat-panel", cx)))
-            .child(scroll)
-            .into_any_element();
-
-        root = root.child(
-            div()
-                .absolute()
-                .left(px(0.))
+            let clear_disabled = busy || (!thread.has_messages() && store_error.is_none());
+            let header = div()
+                .h_flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
                 .w_full()
-                .bottom(relative(1.0))
-                .pb(px(8.))
-                .child(panel),
-        );
+                .px_3()
+                .py_2()
+                .child(
+                    div()
+                        .h_flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Icon::new(IconName::Sparkles)
+                                .size(px(14.))
+                                .text_color(cx.theme().primary),
+                        )
+                        .child(
+                            Label::new(tr!("Meeting chat"))
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD),
+                        ),
+                )
+                .child(
+                    div()
+                        .h_flex()
+                        .items_center()
+                        .gap_1()
+                        .child(
+                            Button::new("chat-clear")
+                                .accessibility_id("chat-clear")
+                                .ghost()
+                                .compact()
+                                .label(tr!("Clear chat"))
+                                .disabled(clear_disabled)
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.request_clear_chat(cx)),
+                                ),
+                        )
+                        .child(
+                            Button::new("chat-history-close")
+                                .accessibility_id("chat-history-close")
+                                .ghost()
+                                .compact()
+                                .icon(IconName::X)
+                                .accessibility_label(tr!("Close chat history"))
+                                .tooltip(tr!("Close"))
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.close_chat_history(cx)),
+                                ),
+                        ),
+                );
+
+            let scroll = div()
+                .relative()
+                .w_full()
+                .child(
+                    div()
+                        .id(format!("chat-history-scroll-{}", path.display()))
+                        .w_full()
+                        .max_h(scroll_max)
+                        .overflow_y_scroll()
+                        .track_scroll(&self.chat_history_scroll)
+                        .child(div().v_flex().gap_3().w_full().px_3().py_3().children(rows)),
+                )
+                .vertical_scrollbar(&self.chat_history_scroll);
+
+            let panel = div()
+                .w_full()
+                .v_flex()
+                .max_h(px((scroll_max.as_f32() + 140.).min(max_height.as_f32())))
+                .overflow_hidden()
+                .rounded_lg()
+                .border_1()
+                .border_color(cx.theme().border)
+                .bg(cx.theme().popover)
+                .shadow_sm()
+                .child(header)
+                .child(divider_line(cx))
+                .children(clear_confirm.then(|| confirm_row(path, "chat-panel", cx)))
+                .child(scroll)
+                .into_any_element();
+
+            root = root.child(
+                div()
+                    .absolute()
+                    .left(px(0.))
+                    .w_full()
+                    .bottom(relative(1.0))
+                    .pb(px(8.))
+                    .child(panel),
+            );
+        }
+        root.into_any_element()
     }
-    root.into_any_element()
 }
 
 fn divider_line(cx: &mut Context<Tenca>) -> AnyElement {
