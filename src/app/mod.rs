@@ -454,6 +454,7 @@ pub(crate) struct Tenca {
     chats: HashMap<PathBuf, chat_core::ChatThread>,
     chat_open: bool,
     chat_history_open: bool,
+    chat_anim_seq: u64,
     chat_pending: Option<ChatPending>,
     chat_error: Option<ChatFailure>,
     chat_load_errors: HashMap<PathBuf, String>,

@@ -91,6 +91,7 @@ impl Tenca {
         self.chat_open = true;
         self.chat_history_open = false;
         self.chat_clear_confirm = false;
+        self.chat_anim_seq = self.chat_anim_seq.wrapping_add(1);
         let focus = self.chat_input.read(cx).focus_handle(cx);
         window.defer(cx, move |window, cx| {
             window.focus(&focus, cx);
@@ -108,6 +109,7 @@ impl Tenca {
     pub(crate) fn toggle_chat_history(&mut self, cx: &mut Context<Self>) {
         self.chat_history_open = !self.chat_history_open;
         self.chat_clear_confirm = false;
+        self.chat_anim_seq = self.chat_anim_seq.wrapping_add(1);
         if self.chat_history_open {
             self.chat_history_scroll.scroll_to_bottom();
         }

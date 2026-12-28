@@ -1,6 +1,8 @@
 use crate::app::chat::chat_error_text;
 use crate::app::prelude::*;
+use crate::app::views::ease_out_cubic;
 use crate::app::*;
+use gpui::Animation;
 use tenca::tr;
 
 impl Tenca {
@@ -296,6 +298,7 @@ impl Tenca {
         content.push(composer.into_any_element());
 
         let bar = div()
+            .relative()
             .w_full()
             .v_flex()
             .rounded_lg()
@@ -305,6 +308,17 @@ impl Tenca {
             .shadow_sm()
             .overflow_hidden()
             .children(content)
+            .with_animation(
+                format!(
+                    "meeting-chat-card-{}-{}",
+                    path.display(),
+                    self.chat_anim_seq
+                ),
+                Animation::new(Duration::from_millis(160))
+                    .with_easing(ease_out_cubic)
+                    .with_max_fps(60.0),
+                |el, delta| el.opacity(delta).top(px(6.0 * (1.0 - delta))),
+            )
             .into_any_element();
         div()
             .w_full()

@@ -248,6 +248,7 @@ impl Tenca {
             chats: HashMap::new(),
             chat_open: false,
             chat_history_open: false,
+            chat_anim_seq: 0,
             chat_pending: None,
             chat_error: None,
             chat_load_errors: HashMap::new(),
