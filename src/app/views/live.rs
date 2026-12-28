@@ -1,7 +1,7 @@
 use crate::app::prelude::*;
-use crate::app::*;
 use crate::app::util::*;
 use crate::app::views::*;
+use crate::app::*;
 use tenca::tr;
 
 const LISTENING_DOT_COUNT: usize = 3;
@@ -26,11 +26,7 @@ fn rec_dot(elapsed: f64, cx: &mut Context<Tenca>) -> impl IntoElement {
 
 pub(crate) fn listening_dots(elapsed: f64, animate: bool, cx: &mut App) -> Div {
     let color = cx.theme().primary;
-    let mut row = div()
-        .h_flex()
-        .items_center()
-        .gap(px(3.))
-        .flex_shrink_0();
+    let mut row = div().h_flex().items_center().gap(px(3.)).flex_shrink_0();
     for index in 0..LISTENING_DOT_COUNT {
         let opacity = if animate {
             let shift = index as f64 / LISTENING_DOT_COUNT as f64;
@@ -40,13 +36,7 @@ pub(crate) fn listening_dots(elapsed: f64, animate: bool, cx: &mut App) -> Div {
         } else {
             0.7
         };
-        row = row.child(
-            div()
-                .size(px(4.))
-                .rounded_full()
-                .bg(color)
-                .opacity(opacity),
-        );
+        row = row.child(div().size(px(4.)).rounded_full().bg(color).opacity(opacity));
     }
     row
 }
@@ -87,12 +77,7 @@ impl LiveNotesCache {
         }
     }
 
-    pub(crate) fn sync(
-        &mut self,
-        signature: u64,
-        stack_notes: bool,
-        notes_height_px: f32,
-    ) -> bool {
+    pub(crate) fn sync(&mut self, signature: u64, stack_notes: bool, notes_height_px: f32) -> bool {
         let notify = self.signature != Some(signature);
         self.signature = Some(signature);
         self.stack_notes = stack_notes;
@@ -116,7 +101,9 @@ impl Render for LiveNotesCache {
 impl Tenca {
     pub(crate) fn notes_motion_active(&self, reduce_motion: bool) -> bool {
         !reduce_motion
-            && (self.note_enter.is_some_and(|(_, at)| at.elapsed() < NOTE_ENTER_FADE)
+            && (self
+                .note_enter
+                .is_some_and(|(_, at)| at.elapsed() < NOTE_ENTER_FADE)
                 || (self
                     .note_collapse_at
                     .is_some_and(|at| at.elapsed() < NOTE_COLLAPSE_FADE)
@@ -127,11 +114,7 @@ impl Tenca {
                 || self.count_pulse_active("live-notes"))
     }
 
-    pub(crate) fn live_notes_signature(
-        &self,
-        stack_notes: bool,
-        notes_height_px: f32,
-    ) -> u64 {
+    pub(crate) fn live_notes_signature(&self, stack_notes: bool, notes_height_px: f32) -> u64 {
         use std::hash::{Hash, Hasher};
 
         let mut hash = std::collections::hash_map::DefaultHasher::new();
@@ -182,7 +165,7 @@ impl Tenca {
                         } else {
                             let progress = (at.elapsed().as_secs_f32()
                                 / NOTE_COLLAPSE_FADE.as_secs_f32())
-                                .min(1.0);
+                            .min(1.0);
                             1.0 - ease_out_cubic(progress)
                         }
                     })
@@ -191,11 +174,8 @@ impl Tenca {
             });
         let mut note_rows = div().v_flex().gap_1();
         if self.notes.is_empty() {
-            note_rows = note_rows.child(
-                Label::new(tr!("No notes yet"))
-                    .text_sm()
-                    .text_color(muted),
-            );
+            note_rows =
+                note_rows.child(Label::new(tr!("No notes yet")).text_sm().text_color(muted));
         }
         let entering_note = (!reduce_motion)
             .then(|| self.note_enter)
@@ -216,12 +196,10 @@ impl Tenca {
                     continue;
                 }
             }
-            let row = div().w_full().child(live_note_row(
-                format!("live-note-{index}"),
-                index,
-                note,
-                cx,
-            ));
+            let row =
+                div()
+                    .w_full()
+                    .child(live_note_row(format!("live-note-{index}"), index, note, cx));
             if let Some((_, opacity)) = collapsing_note.filter(|(at, _)| *at == index) {
                 note_rows = note_rows.child(row.opacity(opacity));
             } else if let Some((_, opacity)) = entering_note.filter(|(at, _)| *at == index) {
@@ -252,9 +230,7 @@ impl Tenca {
                     .child(note_rows),
             );
         if stack_notes {
-            notes_card = notes_card
-                .h(px(notes_height_px))
-                .flex_shrink_0();
+            notes_card = notes_card.h(px(notes_height_px)).flex_shrink_0();
         } else {
             notes_card = notes_card.flex_1();
         }
@@ -313,17 +289,17 @@ impl Tenca {
                 window.focus(&focus, cx);
             });
         }
-        let elapsed = self.started.map(|at| at.elapsed().as_secs_f64()).unwrap_or(0.0);
+        let elapsed = self
+            .started
+            .map(|at| at.elapsed().as_secs_f64())
+            .unwrap_or(0.0);
         let elapsed_text = clock(elapsed);
         let session_title = self
             .session
             .as_ref()
             .map(|session| session.display_title())
             .unwrap_or_else(|| tr!("Meeting"));
-        let subtitle = tr!(
-            "{title}, saving to Documents/Tenca",
-            title = session_title
-        );
+        let subtitle = tr!("{title}, saving to Documents/Tenca", title = session_title);
         let meters = self.meters.clone();
         let border = cx.theme().border;
         let status_surface = cx.theme().muted;
@@ -343,7 +319,10 @@ impl Tenca {
 
         let stop_shortcut = if platform::MACOS { "⌘." } else { "Ctrl ." };
         let stop_tip = if self.config.transcription_mode == TranscriptionMode::Batch {
-            tr!("Stop recording and transcribe ({shortcut})", shortcut = stop_shortcut)
+            tr!(
+                "Stop recording and transcribe ({shortcut})",
+                shortcut = stop_shortcut
+            )
         } else {
             tr!("Stop recording ({shortcut})", shortcut = stop_shortcut)
         };
@@ -360,7 +339,13 @@ impl Tenca {
             .gap_4()
             .w_full()
             .flex_shrink_0()
-            .child(page_heading(IconName::Mic, tr!("Recording"), subtitle, stop, cx))
+            .child(page_heading(
+                IconName::Mic,
+                tr!("Recording"),
+                subtitle,
+                stop,
+                cx,
+            ))
             .child(divider(cx));
 
         let status = div()
@@ -397,13 +382,7 @@ impl Tenca {
                             ),
                     ),
             )
-            .child(
-                div()
-                    .w(px(1.))
-                    .h(px(40.))
-                    .flex_shrink_0()
-                    .bg(border),
-            )
+            .child(div().w(px(1.)).h(px(40.)).flex_shrink_0().bg(border))
             .children(meters);
 
         let silence_hint = self.mic_silent.then(|| {
@@ -421,9 +400,11 @@ impl Tenca {
                 .py_2()
                 .child(Icon::new(IconName::CircleAlert).text_color(cx.theme().danger))
                 .child(
-                    Label::new(tr!("No microphone signal. Check the input device or permissions."))
-                        .text_sm()
-                        .flex_1(),
+                    Label::new(tr!(
+                        "No microphone signal. Check the input device or permissions."
+                    ))
+                    .text_sm()
+                    .flex_1(),
                 )
                 .child(if let Some(url) = preflight::MIC_SETTINGS {
                     Button::new("mic-settings")
@@ -462,15 +443,11 @@ impl Tenca {
                 cx.notify();
             });
         }
-        let mut transcript_pane = div()
-            .v_flex()
-            .min_w_0()
-            .min_h_0()
-            .child(
-                self.transcript
-                    .clone()
-                    .cached(gpui::StyleRefinement::default().size_full()),
-            );
+        let mut transcript_pane = div().v_flex().min_w_0().min_h_0().child(
+            self.transcript
+                .clone()
+                .cached(gpui::StyleRefinement::default().size_full()),
+        );
         if stack_notes {
             transcript_pane = transcript_pane
                 .w_full()
@@ -523,13 +500,16 @@ impl Tenca {
                 .child(notes_pane)
         };
 
-        let page = column(960.).id("live-page").children(self.notice_view(cx))
+        let page = column(960.)
+            .id("live-page")
+            .children(self.notice_view(cx))
             .child(top)
             .child(status)
             .children(silence_hint)
             .child(panes);
         let page = if stack_notes {
-            page.overflow_y_scroll().track_scroll(&self.live_page_scroll)
+            page.overflow_y_scroll()
+                .track_scroll(&self.live_page_scroll)
         } else {
             page
         };

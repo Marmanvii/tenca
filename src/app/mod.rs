@@ -23,10 +23,10 @@ pub(crate) mod window;
 
 use crate::app::live_transcript::LiveTranscript;
 use crate::app::meters::AudioMeters;
-use crate::app::views::live::LiveNotesCache;
-use crate::app::views::sidebar::SidebarCache;
 use crate::app::prelude::*;
 use crate::app::util::DownloadRate;
+use crate::app::views::live::LiveNotesCache;
+use crate::app::views::sidebar::SidebarCache;
 use tenca::tr;
 
 pub(crate) const COUNT_PULSE_DURATION: Duration = Duration::from_millis(320);
@@ -57,7 +57,11 @@ pub(crate) enum SpeakerFilter {
     Them(Option<usize>),
 }
 
-pub(crate) fn speaker_matches(filter: SpeakerFilter, channel: usize, speaker: Option<usize>) -> bool {
+pub(crate) fn speaker_matches(
+    filter: SpeakerFilter,
+    channel: usize,
+    speaker: Option<usize>,
+) -> bool {
     match filter {
         SpeakerFilter::All => true,
         SpeakerFilter::You => channel == 0,
@@ -118,8 +122,12 @@ impl SettingsSection {
 
     fn intro(self) -> String {
         match self {
-            Self::Transcription => tr!("Choose where audio is transcribed and when the transcript appears."),
-            Self::Summary => tr!("Send finished transcripts and notes to an OpenAI-compatible model."),
+            Self::Transcription => {
+                tr!("Choose where audio is transcribed and when the transcript appears.")
+            }
+            Self::Summary => {
+                tr!("Send finished transcripts and notes to an OpenAI-compatible model.")
+            }
             Self::Recordings => tr!("Where Tenca keeps meeting notes and audio files."),
             Self::App => tr!("Theme, language, version, updates and removing Tenca from this Mac."),
         }
@@ -514,9 +522,7 @@ impl Tenca {
                 self.pulse_seen.insert(key, (count, Some(now)));
                 true
             }
-            Some((_, Some(started))) => {
-                now.duration_since(started) < COUNT_PULSE_DURATION
-            }
+            Some((_, Some(started))) => now.duration_since(started) < COUNT_PULSE_DURATION,
             _ => {
                 self.pulse_seen.insert(key, (count, None));
                 false

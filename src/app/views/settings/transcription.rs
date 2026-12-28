@@ -1,6 +1,6 @@
 use crate::app::prelude::*;
-use crate::app::*;
 use crate::app::views::*;
+use crate::app::*;
 use tenca::tr;
 
 impl Tenca {
@@ -38,9 +38,7 @@ impl Tenca {
                                 local_mode,
                                 mode_busy,
                                 cx,
-                                |this, _, cx| {
-                                    this.set_engine_mode(EngineMode::Local, cx)
-                                },
+                                |this, _, cx| this.set_engine_mode(EngineMode::Local, cx),
                             ))
                             .child(settings_option(
                                 "engine-mode-external",
@@ -50,9 +48,7 @@ impl Tenca {
                                 !local_mode,
                                 mode_busy,
                                 cx,
-                                |this, _, cx| {
-                                    this.set_engine_mode(EngineMode::External, cx)
-                                },
+                                |this, _, cx| this.set_engine_mode(EngineMode::External, cx),
                             )),
                     ),
             )
@@ -81,10 +77,7 @@ impl Tenca {
                                 mode_busy,
                                 cx,
                                 |this, _, cx| {
-                                    this.set_transcription_mode(
-                                        TranscriptionMode::Streaming,
-                                        cx,
-                                    )
+                                    this.set_transcription_mode(TranscriptionMode::Streaming, cx)
                                 },
                             ))
                             .child(settings_option(
@@ -96,10 +89,7 @@ impl Tenca {
                                 mode_busy,
                                 cx,
                                 |this, _, cx| {
-                                    this.set_transcription_mode(
-                                        TranscriptionMode::Batch,
-                                        cx,
-                                    )
+                                    this.set_transcription_mode(TranscriptionMode::Batch, cx)
                                 },
                             )),
                     ),

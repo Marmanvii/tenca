@@ -136,9 +136,6 @@ echo "Menu entry: $desktop"
 if ! command -v parec >/dev/null 2>&1; then
 	printf '%s\n' "Note: parec was not found; install PipeWire or PulseAudio tools for system audio capture." >&2
 fi
-if ! command -v uv >/dev/null 2>&1 && ! command -v python3 >/dev/null 2>&1; then
-	printf '%s\n' "Note: install uv or python3 so the local STT engine can set up its virtualenv." >&2
-fi
 if [ "$LAUNCH" -eq 1 ]; then
 	(nohup "$bindir/tenca" >/dev/null 2>&1 </dev/null &)
 fi

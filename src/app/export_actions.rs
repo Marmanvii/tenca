@@ -32,7 +32,10 @@ impl Tenca {
 
     pub(crate) fn copy_markdown(&mut self, path: &Path, cx: &mut Context<Self>) {
         let Ok(text) = std::fs::read_to_string(path) else {
-            self.notice = Some(Notice::error_key("Couldn't read the meeting file to copy it.", None));
+            self.notice = Some(Notice::error_key(
+                "Couldn't read the meeting file to copy it.",
+                None,
+            ));
             cx.notify();
             return;
         };

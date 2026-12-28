@@ -176,12 +176,8 @@ pub fn notify(title: &str, body: &str) {
     }
     #[cfg(target_os = "windows")]
     {
-        let title = title
-            .replace('\'', "''")
-            .replace(['\r', '\n'], " ");
-        let body = body
-            .replace('\'', "''")
-            .replace(['\r', '\n'], " ");
+        let title = title.replace('\'', "''").replace(['\r', '\n'], " ");
+        let body = body.replace('\'', "''").replace(['\r', '\n'], " ");
         let script = format!(
             "Add-Type -AssemblyName System.Windows.Forms;              Add-Type -AssemblyName System.Drawing;              $notify = New-Object System.Windows.Forms.NotifyIcon;              $notify.Icon = [System.Drawing.SystemIcons]::Information;              $notify.BalloonTipTitle = '{title}';              $notify.BalloonTipText = '{body}';              $notify.Visible = $true;              $notify.ShowBalloonTip(10000);              Start-Sleep -Seconds 11;              $notify.Dispose();"
         );
@@ -294,16 +290,12 @@ pub fn install_desktop_entry() {
     let mut icons_changed = false;
     let icons = data.join("icons/hicolor");
     for (size, bytes) in DESKTOP_ICONS {
-        let path = icons
-            .join(format!("{size}x{size}"))
-            .join("apps/tenca.png");
+        let path = icons.join(format!("{size}x{size}")).join("apps/tenca.png");
         icons_changed |= write_if_changed(&path, bytes);
     }
 
     let exec = desktop_exec_target();
-    let icon = icons
-        .join("512x512")
-        .join("apps/tenca.png");
+    let icon = icons.join("512x512").join("apps/tenca.png");
     let applications = data.join("applications");
     let desktop_changed = write_if_changed(
         &applications.join("tenca.desktop"),
@@ -351,7 +343,10 @@ mod desktop_tests {
 
     #[test]
     fn desktop_exec_quotes_reserved_characters() {
-        assert_eq!(desktop_exec(Path::new("/opt/Tenca/tenca")), "\"/opt/Tenca/tenca\"");
+        assert_eq!(
+            desktop_exec(Path::new("/opt/Tenca/tenca")),
+            "\"/opt/Tenca/tenca\""
+        );
         assert_eq!(
             desktop_exec(Path::new("/opt/100% \"x\"/tenca")),
             "\"/opt/100%% \\\"x\\\"/tenca\""

@@ -1,5 +1,5 @@
-use crate::tr;
 use super::*;
+use crate::tr;
 
 #[derive(Clone, Debug)]
 pub struct Line {

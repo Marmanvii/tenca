@@ -58,14 +58,13 @@ impl Engine {
     }
 
     pub(super) fn is_managed_with(&self, config: &EngineConfig, base: &str) -> bool {
-        self.local_managed.load(Ordering::Relaxed)
-            && local_endpoint_port(base) == Some(config.port)
+        self.local_managed.load(Ordering::Relaxed) && local_endpoint_port(base) == Some(config.port)
     }
 
     pub(super) fn owns_engine(&self) -> bool {
         self.inner
             .lock()
-            .map(|shared| shared.supervisor.is_some() || shared.llama.is_some())
+            .map(|shared| shared.supervisor.is_some())
             .unwrap_or(false)
     }
 
@@ -75,10 +74,7 @@ impl Engine {
             Ok(shared) => shared,
             Err(_) => return EngineStatus::default(),
         };
-        let config = shared
-            .config
-            .clone()
-            .unwrap_or_else(EngineConfig::default);
+        let config = shared.config.clone().unwrap_or_else(EngineConfig::default);
         let endpoint_port = local_endpoint_port(base);
         let local_endpoint = endpoint_port.is_some();
         let managed =
@@ -105,30 +101,6 @@ impl Engine {
                 tr!("STT Bridge uses port {port}", port = config.port)
             } else {
                 tr!("Remote endpoint")
-            };
-            return out;
-        }
-
-        if let Some(llama) = &shared.llama {
-            let health = shared.last_health.clone();
-            out.owned = true;
-            out.running = health.is_some();
-            out.loaded = out.running;
-            out.model = llama.model.clone();
-            out.phase = if out.running {
-                tr!("Running: model in memory")
-            } else {
-                shared
-                    .custom_phase
-                    .map(CustomPhase::label)
-                    .unwrap_or_else(|| tr!("Starting llama.cpp…"))
-            };
-            out.state = if out.error.is_some() {
-                EngineState::Error
-            } else if out.running {
-                EngineState::Running
-            } else {
-                EngineState::Starting
             };
             return out;
         }
@@ -206,12 +178,8 @@ impl Engine {
             if shared.supervisor.is_some() {
                 None
             } else {
-                let config = shared
-                    .config
-                    .clone()
-                    .unwrap_or_else(EngineConfig::default);
-                self.is_managed_with(&config, base)
-                    .then_some(config.port)
+                let config = shared.config.clone().unwrap_or_else(EngineConfig::default);
+                self.is_managed_with(&config, base).then_some(config.port)
             }
         };
         if let Some(port) = probe_port {
@@ -317,17 +285,15 @@ impl Engine {
                 message = message
             ));
         }
-        config
-            .save()
-            .map_err(|err| {
-                anyhow!(
-                    "{}",
-                    tr!(
-                        "Couldn't save the STT Bridge settings: {error}.",
-                        error = err
-                    )
+        config.save().map_err(|err| {
+            anyhow!(
+                "{}",
+                tr!(
+                    "Couldn't save the STT Bridge settings: {error}.",
+                    error = err
                 )
-            })?;
+            )
+        })?;
         let port = config.port;
         if let Ok(mut shared) = self.inner.lock() {
             shared.config = Some(config.clone());
@@ -402,7 +368,8 @@ impl Engine {
                         reason = errors::io_problem(&err)
                     )
                 )
-            })?;        if file.try_lock().is_err() {
+            })?;
+        if file.try_lock().is_err() {
             // Another process is starting or owning the engine. Give it a
             // moment to answer, then use it if it comes up.
             let deadline = Instant::now() + Duration::from_secs(15);

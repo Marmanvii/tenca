@@ -1,6 +1,6 @@
 use crate::app::prelude::*;
-use crate::app::*;
 use crate::app::views::*;
+use crate::app::*;
 use tenca::tr;
 
 pub(crate) struct SidebarCache {
@@ -65,11 +65,7 @@ impl Tenca {
             .rounded_lg()
             .bg(cx.theme().popover)
             .border_color(cx.theme().input)
-            .prefix(
-                Icon::new(IconName::Search)
-                    .size(px(14.))
-                    .text_color(muted),
-            );
+            .prefix(Icon::new(IconName::Search).size(px(14.)).text_color(muted));
 
         let header = if collapsed {
             let toggle = Button::new("sidebar-toggle")
@@ -82,7 +78,10 @@ impl Tenca {
                 .ghost()
                 .compact()
                 .icon(IconName::Search)
-                .tooltip(tr!("Search meetings ({shortcut})", shortcut = shortcut_search))
+                .tooltip(tr!(
+                    "Search meetings ({shortcut})",
+                    shortcut = shortcut_search
+                ))
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.config.ui.sidebar_collapsed = false;
                     this.config.save();
@@ -253,31 +252,22 @@ impl Tenca {
                 tr!("Recent")
             };
             let count_text = searching.then(|| tr!("{count} found", count = entries.len()));
-            let mut library = div()
-                .v_flex()
-                .gap_1()
-                .w_full()
-                .pt(px(10.))
-                .child(
-                    div()
-                        .h_flex()
-                        .items_center()
-                        .justify_between()
-                        .w_full()
-                        .px_2()
-                        .pb(px(2.))
-                        .child(
-                            Label::new(heading)
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(muted),
-                        )
-                        .children(count_text.map(|text| {
-                            Label::new(text)
-                                .text_xs()
-                                .text_color(muted)
-                        })),
-                );
+            let mut library = div().v_flex().gap_1().w_full().pt(px(10.)).child(
+                div()
+                    .h_flex()
+                    .items_center()
+                    .justify_between()
+                    .w_full()
+                    .px_2()
+                    .pb(px(2.))
+                    .child(
+                        Label::new(heading)
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(muted),
+                    )
+                    .children(count_text.map(|text| Label::new(text).text_xs().text_color(muted))),
+            );
 
             if searching && entries.is_empty() {
                 library = library.child(
@@ -412,7 +402,10 @@ impl Tenca {
                 settings_click,
             ));
 
-        root.child(header).child(body).child(footer).into_any_element()
+        root.child(header)
+            .child(body)
+            .child(footer)
+            .into_any_element()
     }
 }
 
@@ -443,11 +436,13 @@ pub(crate) fn sidebar_nav_row(
         button = button.bg(primary.opacity(0.09));
     }
     if collapsed {
-        button.tooltip(label).child(
-            Icon::new(icon)
-                .size(px(18.))
-                .text_color(if active { primary } else { muted }),
-        )
+        button
+            .tooltip(label)
+            .child(
+                Icon::new(icon)
+                    .size(px(18.))
+                    .text_color(if active { primary } else { muted }),
+            )
     } else {
         button.child(
             div()
@@ -456,11 +451,11 @@ pub(crate) fn sidebar_nav_row(
                 .gap_2()
                 .w_full()
                 .min_w_0()
-                .child(
-                    Icon::new(icon)
-                        .size(px(18.))
-                        .text_color(if active { primary } else { muted }),
-                )
+                .child(Icon::new(icon).size(px(18.)).text_color(if active {
+                    primary
+                } else {
+                    muted
+                }))
                 .child(
                     Label::new(label)
                         .text_sm()

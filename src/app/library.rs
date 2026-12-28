@@ -1,7 +1,7 @@
 use crate::app::prelude::*;
-use tenca::tr;
-use crate::app::*;
 use crate::app::util::*;
+use crate::app::*;
+use tenca::tr;
 
 impl Tenca {
     pub(crate) fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
@@ -41,8 +41,10 @@ impl Tenca {
     ) {
         let input = cx.new(|cx| InputState::new(window, cx).default_value(title));
         let path = path.to_path_buf();
-        let subscription =
-            cx.subscribe_in(&input, window, move |this, _, event: &InputEvent, _window, cx| {
+        let subscription = cx.subscribe_in(
+            &input,
+            window,
+            move |this, _, event: &InputEvent, _window, cx| {
                 if let InputEvent::Change = event {
                     let title = this
                         .title_input
@@ -56,7 +58,8 @@ impl Tenca {
                     this.refresh_sessions(cx);
                     cx.notify();
                 }
-            });
+            },
+        );
         self.subscriptions.push(subscription);
         self.title_input = Some(input);
     }
@@ -89,7 +92,12 @@ impl Tenca {
         cx.notify();
     }
 
-    pub(crate) fn open(&mut self, entry: session::Entry, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open(
+        &mut self,
+        entry: session::Entry,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.finishing.is_some() {
             self.live = true;
             cx.notify();

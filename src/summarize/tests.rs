@@ -1,10 +1,10 @@
-use super::*;
 use super::request::*;
+use super::*;
 
 use crate::meeting::Line;
 use std::io::{Read, Write};
-use whatlang::Lang;
 use std::net::TcpListener;
+use whatlang::Lang;
 
 fn sample() -> Meeting {
     Meeting {
@@ -17,13 +17,13 @@ fn sample() -> Meeting {
             Line {
                 at: 2.0,
                 channel: 1,
-            speaker: None,
+                speaker: None,
                 text: "We should freeze hiring.".to_string(),
             },
             Line {
                 at: 65.0,
                 channel: 0,
-            speaker: None,
+                speaker: None,
                 text: "I will update the sheet.".to_string(),
             },
         ],
@@ -56,7 +56,10 @@ fn prompt_labels_diarized_remote_speakers() {
         text: "Second remote speaker.".to_string(),
     });
     let prompt = user_prompt(&meeting);
-    assert!(prompt.contains("[02:00] Them 2: Second remote speaker."), "{prompt}");
+    assert!(
+        prompt.contains("[02:00] Them 2: Second remote speaker."),
+        "{prompt}"
+    );
 }
 
 #[test]
@@ -106,8 +109,14 @@ fn posts_to_chat_completions_and_returns_content() {
             buf.extend_from_slice(&chunk[..n]);
         }
         let request = String::from_utf8_lossy(&buf).to_string();
-        assert!(headers.starts_with("post /v1/chat/completions "), "{headers}");
-        assert!(headers.contains("authorization: bearer test-key"), "{headers}");
+        assert!(
+            headers.starts_with("post /v1/chat/completions "),
+            "{headers}"
+        );
+        assert!(
+            headers.contains("authorization: bearer test-key"),
+            "{headers}"
+        );
         assert!(request.contains("\"model\":\"test/model\""), "{request}");
         assert!(request.contains("Summary preset: Standard"), "{request}");
 
@@ -267,7 +276,10 @@ fn model_labels_are_friendly_and_keep_brands() {
     assert_eq!(model_label("openai/gpt-4-turbo"), "GPT-4 Turbo");
     assert_eq!(model_label("openai/gpt-4o-mini-tts"), "GPT-4o mini TTS");
     assert_eq!(model_label("openai/o3-mini"), "o3-mini");
-    assert_eq!(model_label("anthropic/claude-3.5-sonnet"), "Claude 3.5 Sonnet");
+    assert_eq!(
+        model_label("anthropic/claude-3.5-sonnet"),
+        "Claude 3.5 Sonnet"
+    );
     assert_eq!(model_label("google/gemini-2.0-flash"), "Gemini 2.0 Flash");
     assert_eq!(model_label("deepseek/deepseek-chat"), "DeepSeek Chat");
     assert_eq!(

@@ -13,7 +13,6 @@ esac
 VERSION="${VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)}"
 OUT="${OUT:-out}"
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/tenca-linux-tools"
-UV_VERSION="${UV_VERSION:-0.13.5}"
 APPIMAGETOOL="${APPIMAGETOOL:-}"
 
 mkdir -p "$OUT" "$CACHE"
@@ -53,17 +52,6 @@ for size in $icon_sizes; do
 	mkdir -p "$dir"
 	cp "assets/icons/tenca-$size.png" "$dir/tenca.png"
 done
-
-# Bundle uv so the local engine can set up Python 3.11 without host uv.
-uv_dir="$CACHE/uv-$UV_VERSION-$ARCH"
-if [ ! -x "$uv_dir/uv" ]; then
-	rm -rf "$uv_dir"
-	mkdir -p "$uv_dir"
-	uv_url="https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-$ARCH-unknown-linux-gnu.tar.gz"
-	curl -fsSL "$uv_url" | tar -xz -C "$uv_dir" --strip-components=1
-fi
-cp "$uv_dir/uv" "$appdir/usr/bin/uv"
-chmod 755 "$appdir/usr/bin/uv"
 
 cat >"$appdir/AppRun" <<'APPRUN'
 #!/bin/sh

@@ -106,7 +106,7 @@ mod backend;
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 compile_error!("Tenca supports macOS, Linux and Windows only");
 
-pub use backend::{permission, probe, record, start, microphone_permission, Stream};
+pub use backend::{microphone_permission, permission, probe, record, start, Stream};
 
 #[cfg(test)]
 mod tests {

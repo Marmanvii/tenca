@@ -29,7 +29,10 @@ fn read_request(stream: &mut std::net::TcpStream) -> (String, Vec<u8>) {
     (headers, buf[header_end..header_end + length].to_vec())
 }
 
-fn mock_server(status: u16, body: &'static str) -> (String, std::thread::JoinHandle<(String, Vec<u8>)>) {
+fn mock_server(
+    status: u16,
+    body: &'static str,
+) -> (String, std::thread::JoinHandle<(String, Vec<u8>)>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     let handle = std::thread::spawn(move || {
@@ -55,7 +58,10 @@ fn missing_credentials_are_rejected_before_any_request() {
         ..RemoteConfig::default()
     };
     assert!(validate("https://api.openai.com/v1", &remote).is_err());
-    let remote = RemoteConfig { provider: RemoteProvider::Deepgram, ..remote };
+    let remote = RemoteConfig {
+        provider: RemoteProvider::Deepgram,
+        ..remote
+    };
     assert!(validate("https://api.deepgram.com/v1", &remote).is_err());
     assert!(validate("", &RemoteConfig::default()).is_err());
     assert!(validate("http://127.0.0.1:8477/v1", &RemoteConfig::default()).is_ok());
@@ -74,12 +80,24 @@ fn openai_posts_multipart_with_bearer_token() {
     assert_eq!(text, "hola mundo");
     let (headers, body) = handle.join().unwrap();
     let headers_lower = headers.to_lowercase();
-    assert!(headers_lower.starts_with("post /v1/audio/transcriptions "), "{headers}");
-    assert!(headers_lower.contains("authorization: bearer sk-test"), "{headers}");
+    assert!(
+        headers_lower.starts_with("post /v1/audio/transcriptions "),
+        "{headers}"
+    );
+    assert!(
+        headers_lower.contains("authorization: bearer sk-test"),
+        "{headers}"
+    );
     let body = String::from_utf8_lossy(&body);
-    assert!(body.contains("name=\"model\"\r\n\r\ngpt-4o-mini-transcribe"), "{body}");
+    assert!(
+        body.contains("name=\"model\"\r\n\r\ngpt-4o-mini-transcribe"),
+        "{body}"
+    );
     assert!(body.contains("name=\"language\"\r\n\r\nes"), "{body}");
-    assert!(body.contains("name=\"file\"; filename=\"clip.wav\""), "{body}");
+    assert!(
+        body.contains("name=\"file\"; filename=\"clip.wav\""),
+        "{body}"
+    );
 }
 
 #[test]
@@ -98,9 +116,18 @@ fn deepgram_posts_raw_wav_with_token_and_query() {
     assert_eq!(text, "buenos dias");
     let (headers, body) = handle.join().unwrap();
     let headers_lower = headers.to_lowercase();
-    assert!(headers_lower.starts_with("post /v1/listen?model=nova-3&language=es "), "{headers}");
-    assert!(headers_lower.contains("authorization: token dg-key"), "{headers}");
-    assert!(headers_lower.contains("content-type: audio/wav"), "{headers}");
+    assert!(
+        headers_lower.starts_with("post /v1/listen?model=nova-3&language=es "),
+        "{headers}"
+    );
+    assert!(
+        headers_lower.contains("authorization: token dg-key"),
+        "{headers}"
+    );
+    assert!(
+        headers_lower.contains("content-type: audio/wav"),
+        "{headers}"
+    );
     assert_eq!(body, b"RIFFwav");
 }
 
@@ -112,7 +139,10 @@ fn compatible_skips_auth_and_language_when_empty() {
     assert_eq!(text, "ok");
     let (headers, body) = handle.join().unwrap();
     let headers_lower = headers.to_lowercase();
-    assert!(headers_lower.starts_with("post /v1/audio/transcriptions "), "{headers}");
+    assert!(
+        headers_lower.starts_with("post /v1/audio/transcriptions "),
+        "{headers}"
+    );
     assert!(!headers_lower.contains("authorization:"), "{headers}");
     let body = String::from_utf8_lossy(&body);
     assert!(body.contains("name=\"model\"\r\n\r\ntenca"), "{body}");
@@ -158,7 +188,10 @@ fn check_authorizes_models_request() {
     let (headers, _) = handle.join().unwrap();
     let headers_lower = headers.to_lowercase();
     assert!(headers_lower.starts_with("get /v1/models "), "{headers}");
-    assert!(headers_lower.contains("authorization: token dg-key"), "{headers}");
+    assert!(
+        headers_lower.contains("authorization: token dg-key"),
+        "{headers}"
+    );
 }
 
 #[test]
@@ -186,7 +219,9 @@ fn deepgram_diarization_round_trips_speaker_turns() {
     assert_eq!(transcript.pieces[1].start, 1.2);
     let (headers, _) = handle.join().unwrap();
     assert!(
-        headers.to_lowercase().starts_with("post /v1/listen?model=nova-3&language=en&diarize=true "),
+        headers
+            .to_lowercase()
+            .starts_with("post /v1/listen?model=nova-3&language=en&diarize=true "),
         "{headers}"
     );
 }
@@ -209,7 +244,10 @@ fn endpoints_strip_a_supplied_full_path() {
         "https://api.deepgram.com/v1/listen"
     );
     assert_eq!(
-        models_url("https://api.deepgram.com/v1/listen", RemoteProvider::Deepgram),
+        models_url(
+            "https://api.deepgram.com/v1/listen",
+            RemoteProvider::Deepgram
+        ),
         "https://api.deepgram.com/v1/models"
     );
 }

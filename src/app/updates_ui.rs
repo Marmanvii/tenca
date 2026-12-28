@@ -1,6 +1,6 @@
 use crate::app::prelude::*;
-use tenca::tr;
 use crate::app::*;
+use tenca::tr;
 
 impl Tenca {
     pub(crate) fn check_for_updates(&mut self, cx: &mut Context<Self>) {
@@ -21,9 +21,7 @@ impl Tenca {
         cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let mut cx = cx.clone();
             async move {
-                cx.background_executor()
-                    .timer(Duration::from_secs(3))
-                    .await;
+                cx.background_executor().timer(Duration::from_secs(3)).await;
                 // Check on every launch so a release published since the last
                 // run is found even when it is within the daily interval.
                 let alive = this
@@ -65,7 +63,8 @@ impl Tenca {
         ) {
             return;
         }
-        if !force && !updates::auto_check_due(self.config.updates.last_checked, updates::now_unix()) {
+        if !force && !updates::auto_check_due(self.config.updates.last_checked, updates::now_unix())
+        {
             return;
         }
         self.update_in_flight = true;
@@ -245,7 +244,12 @@ impl Tenca {
         .detach();
     }
 
-    pub(crate) fn apply_update(&mut self, archive: PathBuf, version: String, cx: &mut Context<Self>) {
+    pub(crate) fn apply_update(
+        &mut self,
+        archive: PathBuf,
+        version: String,
+        cx: &mut Context<Self>,
+    ) {
         match updates::apply(&archive) {
             Ok(()) => cx.quit(),
             Err(err) => {

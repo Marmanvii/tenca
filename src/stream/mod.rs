@@ -16,9 +16,9 @@ pub use session::{start, start_with_audio};
 
 use crate::config::RemoteConfig;
 use crate::errors;
-use std::collections::HashMap;
 use crate::{audio, bridge, remote, system};
 use anyhow::{anyhow, Result};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};

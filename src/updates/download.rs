@@ -1,5 +1,5 @@
-use super::*;
 use super::check::{checked_asset_name, expected_checksum, sha256_file};
+use super::*;
 use crate::tr;
 
 /// Download the archive and check it against the release checksum list.
@@ -58,7 +58,9 @@ pub(super) fn curl(url: &str) -> Result<Vec<u8>> {
         .arg(url)
         .stderr(Stdio::null())
         .output()
-        .context(tr!("curl is required to check for updates. Install curl and try again."))?;
+        .context(tr!(
+            "curl is required to check for updates. Install curl and try again."
+        ))?;
     anyhow::ensure!(
         out.status.success(),
         "{}",

@@ -1,40 +1,31 @@
 //! Local transcription engine, shared with the standalone STT Bridge app.
 //!
 //! Tenca reads and writes STT Bridge's own config and uses its supervisor, so
-//! the config, Python venv, bridge.py and model cache are the same in both
-//! apps. If a bridge is already answering on the configured port, Tenca uses
-//! it without taking ownership; otherwise it starts one and stops it on exit.
+//! the config and model cache are the same in both apps. If a bridge is already
+//! answering on the configured port, Tenca uses it without taking ownership;
+//! otherwise it starts one and stops it on exit.
 
 mod cache;
 mod core;
 mod downloads;
-mod llama;
-mod python;
 mod runtime;
 
 use crate::tr;
 pub use cache::{cached_model_ids, model_is_cached};
-pub use llama::is_llama_model;
 pub use runtime::local_endpoint_port;
 
 use crate::errors;
 use anyhow::{anyhow, Context, Result};
-use std::collections::hash_map::DefaultHasher;
-use std::collections::{HashMap, HashSet};
+use cache::*;
+use runtime::*;
+use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
-use std::hash::{Hash, Hasher};
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use stt_bridge::config::{self, Config as EngineConfig};
 use stt_bridge::supervisor::{Cmd, Supervisor};
-use cache::*;
-use llama::*;
-use python::*;
-use runtime::*;
 
 pub use stt_bridge::config::ModelEntry as ModelInfo;
 
@@ -44,14 +35,11 @@ pub fn normalize_model(input: &str) -> String {
 
 const HEALTH_CONNECT: Duration = Duration::from_millis(400);
 const HEALTH_GLOBAL: Duration = Duration::from_millis(900);
-/// Generous enough for a first launch that installs Python packages and
-/// downloads a multi-gigabyte checkpoint.
+/// Generous enough for a first launch that downloads a multi-gigabyte
+/// checkpoint.
 const START_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 /// The first request may download the selected checkpoint and load it.
 const PRIME_TIMEOUT: Duration = Duration::from_secs(45 * 60);
-
-/// Serializes first-time downloader environment setup between model threads.
-static ENV_SETUP: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum EngineState {
@@ -160,15 +148,6 @@ struct Health {
     loaded: bool,
 }
 
-/// llama.cpp release used for GGUF models. It must include the Cohere
-/// Transcribe 2.0 support merged in pull request 34034.
-const LLAMA_BUILD: &str = "b13358";
-
-struct LlamaProcess {
-    child: Child,
-    model: String,
-}
-
 #[derive(Clone, Copy)]
 enum CustomPhase {
     LoadingSpeechModel,
@@ -185,7 +164,6 @@ impl CustomPhase {
 #[derive(Default)]
 struct Shared {
     supervisor: Option<Supervisor>,
-    llama: Option<LlamaProcess>,
     lock: Option<File>,
     config: Option<EngineConfig>,
     owned_model: Option<String>,
@@ -215,13 +193,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn llama_models_only_exist_on_windows() {
-        let cohere = "ggml-org/cohere-transcribe-2.0-GGUF";
-        if cfg!(target_os = "windows") {
-            assert!(is_llama_model(cohere));
-            assert_eq!(llama_files(cohere).unwrap().len(), 2);
-        } else {
-            assert!(!is_llama_model(cohere));
+    fn registry_models_use_native_backends_on_all_platforms() {
+        let models = Engine::registry();
+        assert!(!models.is_empty());
+        for model in models {
+            assert!(
+                matches!(model.backend.as_str(), "rust" | "tinyasr"),
+                "{} uses backend {}",
+                model.id,
+                model.backend
+            );
+            assert_ne!(model.id, "ggml-org/cohere-transcribe-2.0-GGUF");
         }
     }
 
@@ -250,11 +232,12 @@ mod tests {
     }
 
     #[test]
-    fn priming_a_llama_model_does_not_deadlock() {
+    fn priming_a_loaded_model_does_not_deadlock() {
+        let model = EngineConfig::default().model;
         let engine = Engine::new();
         if let Ok(mut shared) = engine.inner.lock() {
             shared.config = Some(EngineConfig {
-                model: "ggml-org/cohere-transcribe-2.0-GGUF".to_string(),
+                model: model.clone(),
                 ..EngineConfig::default()
             });
         }
@@ -265,7 +248,7 @@ mod tests {
                 "http://127.0.0.1:8477/v1",
                 8477,
                 Health {
-                    model: "ggml-org/cohere-transcribe-2.0-GGUF".to_string(),
+                    model,
                     loaded: true,
                 },
             );
@@ -275,11 +258,6 @@ mod tests {
             .recv_timeout(Duration::from_secs(5))
             .expect("prime_if_needed deadlocked");
         assert!(ok);
-    }
-
-    #[test]
-    fn a_missing_interpreter_is_not_usable() {
-        assert!(!interpreter_works(Path::new("/no/such/python")));
     }
 
     #[test]

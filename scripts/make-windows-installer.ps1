@@ -26,8 +26,7 @@ $IconFile = [IO.Path]::GetFullPath($IconFile)
 $SourceDir = [IO.Path]::GetFullPath($SourceDir)
 $OutDir = [IO.Path]::GetFullPath($OutDir)
 $exe = Join-Path $SourceDir "tenca.exe"
-$uv = Join-Path $SourceDir "uv.exe"
-foreach ($path in @($IssFile, $IconFile, $exe, $uv)) {
+foreach ($path in @($IssFile, $IconFile, $exe)) {
     if (!(Test-Path -LiteralPath $path)) { throw "missing Windows installer input: $path" }
 }
 if ($Version -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') {

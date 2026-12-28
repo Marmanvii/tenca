@@ -1,14 +1,13 @@
 //! Remote transcription adapters: OpenAI compatible, OpenAI and Deepgram.
 
 use crate::bridge::{Piece, Transcript};
+use crate::config::{RemoteConfig, RemoteProvider};
 use crate::errors;
 use crate::tr;
-use crate::config::{RemoteConfig, RemoteProvider};
 use anyhow::{anyhow, Result};
 use std::time::Duration;
 
 const MULTIPART_BOUNDARY: &str = "----tenca-boundary";
-
 
 mod parser;
 #[cfg(test)]
@@ -136,8 +135,7 @@ fn response_text(response: &mut ureq::http::Response<ureq::Body>) -> (u16, Strin
 pub fn check(base: &str, remote: &RemoteConfig) -> Result<()> {
     validate(base, remote)?;
     let provider = remote.provider;
-    let mut request = agent(Duration::from_secs(6))
-        .get(&models_url(base, provider));
+    let mut request = agent(Duration::from_secs(6)).get(&models_url(base, provider));
     if let Some(auth) = auth_header(provider, &remote.api_key) {
         request = request.header("Authorization", &auth);
     }
@@ -187,12 +185,10 @@ pub fn transcribe_rich(
                 fields.push(("language", language));
             }
             let body = multipart_wav(wav, &fields);
-            let mut request = agent(Duration::from_secs(90))
-                .post(&url)
-                .header(
-                    "Content-Type",
-                    &format!("multipart/form-data; boundary={MULTIPART_BOUNDARY}"),
-                );
+            let mut request = agent(Duration::from_secs(90)).post(&url).header(
+                "Content-Type",
+                &format!("multipart/form-data; boundary={MULTIPART_BOUNDARY}"),
+            );
             if let Some(auth) = auth_header(provider, &remote.api_key) {
                 request = request.header("Authorization", &auth);
             }

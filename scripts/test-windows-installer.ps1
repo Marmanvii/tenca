@@ -49,9 +49,8 @@ try {
     if ($install.ExitCode -ne 0) { throw "installer exited with code $($install.ExitCode)" }
 
     $exe = Join-Path $installDir "tenca.exe"
-    $uv = Join-Path $installDir "uv.exe"
     $uninstaller = Join-Path $installDir "unins000.exe"
-    foreach ($path in @($exe, $uv, $uninstaller)) {
+    foreach ($path in @($exe, $uninstaller)) {
         if (!(Test-Path -LiteralPath $path)) { throw "installer did not create $path" }
     }
 
@@ -94,7 +93,6 @@ try {
     if ($uninstall.ExitCode -ne 0) { throw "uninstaller exited with code $($uninstall.ExitCode)" }
 
     Wait-Until { !(Test-Path -LiteralPath $exe) } "tenca.exe removal"
-    Wait-Until { !(Test-Path -LiteralPath $uv) } "uv.exe removal"
     Wait-Until { !(Test-Path -LiteralPath $startMenu) } "Start Menu shortcut removal"
     Wait-Until { !(Test-Path -LiteralPath $desktop) } "desktop shortcut removal"
     Wait-Until { !(Find-TencaUninstallKey) } "Installed apps entry removal"

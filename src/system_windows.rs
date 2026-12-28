@@ -106,8 +106,12 @@ fn output_signature(enumerator: &DeviceEnumerator) -> Result<(String, u32)> {
         .get_id()
         .or_else(|_| device.get_friendlyname())
         .context("output device identifier unavailable")?;
-    let client = device.get_iaudioclient().context("output device unavailable")?;
-    let format = client.get_mixformat().context("output format unavailable")?;
+    let client = device
+        .get_iaudioclient()
+        .context("output device unavailable")?;
+    let format = client
+        .get_mixformat()
+        .context("output format unavailable")?;
     Ok((id, format.get_samplespersec()))
 }
 
@@ -126,8 +130,12 @@ fn open(
         .get_id()
         .or_else(|_| device.get_friendlyname())
         .context("output device identifier unavailable")?;
-    let mut client = device.get_iaudioclient().context("output device unavailable")?;
-    let format = client.get_mixformat().context("output format unavailable")?;
+    let mut client = device
+        .get_iaudioclient()
+        .context("output device unavailable")?;
+    let format = client
+        .get_mixformat()
+        .context("output format unavailable")?;
     let rate = format.get_samplespersec();
     let shape = shape_of(&format)?;
     let (default_period, _min_period) = client.get_device_period().context("device period")?;
@@ -140,7 +148,9 @@ fn open(
         .context("loopback capture rejected the output format")?;
     let event = client.set_get_eventhandle().context("event handle")?;
     let capture = client.get_audiocaptureclient().context("capture client")?;
-    client.start_stream().context("could not start loopback capture")?;
+    client
+        .start_stream()
+        .context("could not start loopback capture")?;
     let _ = ready.send(Ok(rate));
 
     let mut queue: VecDeque<u8> = VecDeque::with_capacity(1 << 15);

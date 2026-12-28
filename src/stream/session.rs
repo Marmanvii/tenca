@@ -1,6 +1,6 @@
-use super::*;
 use super::capture::{run_capture_loop, run_system_capture, send_line, CaptureLoop, SystemEvent};
 use super::recorder::Recorder;
+use super::*;
 
 pub fn start(base: String) -> Result<(Handle, Receiver<Line>)> {
     start_with_audio(base, None, None, String::new(), true)
@@ -98,11 +98,7 @@ pub fn start_with_audio(
                 match work_rx.recv_timeout(Duration::from_millis(100)) {
                     Ok(segment) => {
                         let seconds = segment.samples.len() as f32 / segment.rate as f32;
-                        let rms = (segment
-                            .samples
-                            .iter()
-                            .map(|s| s * s)
-                            .sum::<f32>()
+                        let rms = (segment.samples.iter().map(|s| s * s).sum::<f32>()
                             / segment.samples.len().max(1) as f32)
                             .sqrt();
                         if seconds < 0.3 || rms < 0.005 {
@@ -127,7 +123,11 @@ pub fn start_with_audio(
                                     true,
                                 )
                                 .map(|transcript| {
-                                    if transcript.pieces.iter().any(|piece| piece.speaker.is_some()) {
+                                    if transcript
+                                        .pieces
+                                        .iter()
+                                        .any(|piece| piece.speaker.is_some())
+                                    {
                                         transcript
                                             .pieces
                                             .into_iter()

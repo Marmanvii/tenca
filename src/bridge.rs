@@ -1,7 +1,7 @@
 //! Talks to stt-bridge over its OpenAI-compatible route.
 
-use anyhow::{anyhow, Result};
 use crate::tr;
+use anyhow::{anyhow, Result};
 use std::time::Duration;
 
 pub const DEFAULT_BASE: &str = "http://127.0.0.1:8477/v1";
@@ -94,7 +94,14 @@ fn request(
     body.extend_from_slice(wav);
     for (name, value) in [
         ("model", "tenca".to_string()),
-        ("diarize", if diarize { "1".to_string() } else { "0".to_string() }),
+        (
+            "diarize",
+            if diarize {
+                "1".to_string()
+            } else {
+                "0".to_string()
+            },
+        ),
         (
             "session",
             session
@@ -141,11 +148,12 @@ fn request(
             )
         ));
     }
-    let json: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|_| anyhow!(
+    let json: serde_json::Value = serde_json::from_str(&text).map_err(|_| {
+        anyhow!(
             "{}",
             tr!("The local engine returned a response Tenca couldn't read.")
-        ))?;
+        )
+    })?;
     Ok(parse_transcript_json(&json))
 }
 
@@ -210,17 +218,18 @@ pub fn listen_channels(wav: &[u8], base: &str) -> Result<Vec<String>> {
             )
         ));
     }
-    let json: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|_| anyhow!(
+    let json: serde_json::Value = serde_json::from_str(&text).map_err(|_| {
+        anyhow!(
             "{}",
             tr!("The local engine returned a response Tenca couldn't read.")
-        ))?;
-    let channels = json["results"]["channels"]
-        .as_array()
-        .ok_or_else(|| anyhow!(
+        )
+    })?;
+    let channels = json["results"]["channels"].as_array().ok_or_else(|| {
+        anyhow!(
             "{}",
             tr!("The local engine returned a response without channels.")
-        ))?;
+        )
+    })?;
     Ok(channels
         .iter()
         .map(|channel| {
@@ -237,13 +246,12 @@ pub fn health(base: &str) -> Result<serde_json::Value> {
         .get(&format!("{}/health", base.trim_end_matches("/v1")))
         .call()
         .map_err(|_| anyhow!("{}", tr!("The local transcription engine didn't answer.")))?;
-    response
-        .into_body()
-        .read_json()
-        .map_err(|_| anyhow!(
+    response.into_body().read_json().map_err(|_| {
+        anyhow!(
             "{}",
             tr!("The local engine returned a health response Tenca couldn't read.")
-        ))
+        )
+    })
 }
 
 #[cfg(test)]

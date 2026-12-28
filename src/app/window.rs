@@ -1,6 +1,6 @@
+use crate::app::control::{control_window_kind, RecordingControl};
 use crate::app::prelude::*;
 use crate::app::*;
-use crate::app::control::{RecordingControl, control_window_kind};
 use tenca::tr;
 
 impl Tenca {
@@ -89,7 +89,11 @@ impl Tenca {
         tray.set_status(status);
     }
 
-    pub(crate) fn watch_tray(&mut self, actions: Receiver<tray::TrayAction>, cx: &mut Context<Self>) {
+    pub(crate) fn watch_tray(
+        &mut self,
+        actions: Receiver<tray::TrayAction>,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let mut cx = cx.clone();
             async move {
@@ -128,8 +132,7 @@ impl Tenca {
                                 if let Some(window) = window {
                                     let weak = this.clone();
                                     let _ = window.update(&mut cx, |_, window, cx| {
-                                        let _ = weak
-                                            .update(cx, |this, cx| this.stop(window, cx));
+                                        let _ = weak.update(cx, |this, cx| this.stop(window, cx));
                                     });
                                 }
                             }
@@ -149,7 +152,11 @@ impl Tenca {
         self.show_control_window_kind(cx, true);
     }
 
-    pub(crate) fn show_control_window_kind(&mut self, cx: &mut Context<Self>, allow_layer_shell: bool) {
+    pub(crate) fn show_control_window_kind(
+        &mut self,
+        cx: &mut Context<Self>,
+        allow_layer_shell: bool,
+    ) {
         if self.control_window.is_some() || self.control_opening {
             return;
         }
@@ -190,10 +197,7 @@ impl Tenca {
         let window_size = if use_layer_shell {
             screen_size
         } else {
-            size(
-                px(440. + frame_inset * 2.),
-                px(76. + frame_inset * 2.),
-            )
+            size(px(440. + frame_inset * 2.), px(76. + frame_inset * 2.))
         };
         let bounds = if use_layer_shell {
             Bounds::new(point(px(0.), px(0.)), screen_size)
@@ -204,10 +208,7 @@ impl Tenca {
                 .map(|display| {
                     let area = display.visible_bounds();
                     Bounds::new(
-                        point(
-                            area.right() - window_size.width - edge,
-                            area.top() + edge,
-                        ),
+                        point(area.right() - window_size.width - edge, area.top() + edge),
                         window_size,
                     )
                 })
@@ -255,12 +256,14 @@ impl Tenca {
                 window.set_input_region(Some(&[bar_rect]));
                 entity
             });
-            cx.spawn(move |_this: WeakEntity<Self>, _cx: &mut AsyncApp| async move {
-                match open.await {
-                    Ok(handle) => Some(handle.into()),
-                    Err(_) => None,
-                }
-            })
+            cx.spawn(
+                move |_this: WeakEntity<Self>, _cx: &mut AsyncApp| async move {
+                    match open.await {
+                        Ok(handle) => Some(handle.into()),
+                        Err(_) => None,
+                    }
+                },
+            )
         } else {
             let open = gpui_kit::open_window(options, cx, move |window, cx| {
                 #[cfg(target_os = "macos")]
@@ -278,12 +281,14 @@ impl Tenca {
                     )
                 })
             });
-            cx.spawn(move |_this: WeakEntity<Self>, _cx: &mut AsyncApp| async move {
-                match open.await {
-                    Ok((handle, _)) => Some(handle),
-                    Err(_) => None,
-                }
-            })
+            cx.spawn(
+                move |_this: WeakEntity<Self>, _cx: &mut AsyncApp| async move {
+                    match open.await {
+                        Ok((handle, _)) => Some(handle),
+                        Err(_) => None,
+                    }
+                },
+            )
         };
         cx.spawn(move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let mut cx = cx.clone();

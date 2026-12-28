@@ -104,11 +104,7 @@ pub fn path(meeting: &Path, kind: ExportKind) -> PathBuf {
         .file_stem()
         .map(|stem| stem.to_string_lossy().to_string())
         .unwrap_or_else(|| "meeting".to_string());
-    meeting.with_file_name(format!(
-        "{stem}.{}.{}",
-        kind.suffix(),
-        kind.extension()
-    ))
+    meeting.with_file_name(format!("{stem}.{}.{}", kind.suffix(), kind.extension()))
 }
 
 fn clock(seconds: f64) -> String {
@@ -126,19 +122,19 @@ mod tests {
             title: "Budget review".to_string(),
             started: "2026-12-15 14:37".to_string(),
             duration: None,
-        language: None,
-        summary_language: None,
+            language: None,
+            summary_language: None,
             lines: vec![
                 Line {
                     at: 2.0,
                     channel: 0,
-                speaker: None,
+                    speaker: None,
                     text: "Hola a todos.".to_string(),
                 },
                 Line {
                     at: 65.0,
                     channel: 1,
-                speaker: None,
+                    speaker: None,
                     text: "We should freeze hiring.".to_string(),
                 },
             ],
@@ -170,7 +166,10 @@ mod tests {
         });
         let text = transcript_text(&meeting);
         assert!(text.contains("Them 2 [01:10] Segundo."), "{text}");
-        assert!(text.contains("Them [01:05] We should freeze hiring."), "{text}");
+        assert!(
+            text.contains("Them [01:05] We should freeze hiring."),
+            "{text}"
+        );
     }
 
     #[test]

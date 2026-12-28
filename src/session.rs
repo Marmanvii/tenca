@@ -1,7 +1,7 @@
 //! One markdown file per listening session, flushed as lines arrive.
 
-use crate::tr;
 use crate::errors;
+use crate::tr;
 use anyhow::{anyhow, Result};
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -37,11 +37,7 @@ pub fn list_in(dir: &Path) -> Vec<Entry> {
                 continue;
             }
             let title = title_of(&path);
-            entries.push(Entry {
-                name,
-                path,
-                title,
-            });
+            entries.push(Entry { name, path, title });
         }
     }
     entries.sort_by(|a, b| b.name.cmp(&a.name));
@@ -63,14 +59,15 @@ pub fn title_of(path: &Path) -> String {
 }
 
 pub fn set_title(path: &Path, title: &str) -> Result<()> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|err| anyhow!(
+    let text = std::fs::read_to_string(path).map_err(|err| {
+        anyhow!(
             "{}",
             tr!(
                 "Couldn't read the meeting file: {reason}.",
                 reason = errors::io_problem(&err)
             )
-        ))?;
+        )
+    })?;
     let mut out = String::with_capacity(text.len());
     let mut replaced = false;
     for line in text.lines() {
@@ -83,14 +80,15 @@ pub fn set_title(path: &Path, title: &str) -> Result<()> {
         }
         out.push('\n');
     }
-    std::fs::write(path, out)
-        .map_err(|err| anyhow!(
+    std::fs::write(path, out).map_err(|err| {
+        anyhow!(
             "{}",
             tr!(
                 "Couldn't save the title: {reason}.",
                 reason = errors::io_problem(&err)
             )
-        ))?;
+        )
+    })?;
     Ok(())
 }
 
@@ -266,13 +264,13 @@ impl Session {
         )
         .map_err(|err| {
             anyhow!(
-                    "{}",
-                    tr!(
-                        "Couldn't write the transcript to {path}: {reason}.",
-                        path = self.path.display(),
-                        reason = errors::io_problem(&err)
-                    )
+                "{}",
+                tr!(
+                    "Couldn't write the transcript to {path}: {reason}.",
+                    path = self.path.display(),
+                    reason = errors::io_problem(&err)
                 )
+            )
         })?;
         file.flush().map_err(|err| {
             anyhow!(
@@ -303,10 +301,7 @@ mod tests {
     #[test]
     fn audio_sits_next_to_the_markdown() {
         let meeting = Path::new("/tmp/2026-12-15-1437.md");
-        assert_eq!(
-            audio_path(meeting),
-            Path::new("/tmp/2026-12-15-1437.wav")
-        );
+        assert_eq!(audio_path(meeting), Path::new("/tmp/2026-12-15-1437.wav"));
     }
 
     #[test]

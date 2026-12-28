@@ -15,16 +15,12 @@ pub(crate) fn concentric(inner: f32, padding: f32) -> Pixels {
 pub(crate) fn count_label(text: impl Into<SharedString>, cx: &mut App) -> Div {
     let muted = cx.theme().muted_foreground;
     let mono = cx.theme().mono_font_family.clone();
-    div()
-        .rounded_md()
-        .px(px(4.))
-        .mx(px(-4.))
-        .child(
-            Label::new(text)
-                .text_xs()
-                .font_family(mono)
-                .text_color(muted),
-        )
+    div().rounded_md().px(px(4.)).mx(px(-4.)).child(
+        Label::new(text)
+            .text_xs()
+            .font_family(mono)
+            .text_color(muted),
+    )
 }
 
 pub(crate) fn count_pulse(
@@ -43,9 +39,7 @@ pub(crate) fn count_pulse(
 }
 
 pub(crate) fn brand_mark() -> Img {
-    img(TENCA_ICON_ASSET)
-        .size(px(40.))
-        .flex_shrink_0()
+    img(TENCA_ICON_ASSET).size(px(40.)).flex_shrink_0()
 }
 
 pub(crate) fn card(cx: &mut Context<Tenca>) -> Div {
@@ -102,10 +96,7 @@ pub(crate) fn outline_button(id: impl Into<ElementId>) -> Button {
     Button::new(id).outline().compact()
 }
 
-pub(crate) fn primary_outline_button(
-    id: impl Into<ElementId>,
-    cx: &mut Context<Tenca>,
-) -> Button {
+pub(crate) fn primary_outline_button(id: impl Into<ElementId>, cx: &mut Context<Tenca>) -> Button {
     let primary = cx.theme().primary;
     let normal_text = cx.theme().primary_hover;
     let active_text = cx.theme().primary_active;
@@ -232,11 +223,7 @@ pub(crate) fn field_block(
         .v_flex()
         .gap(px(6.))
         .w_full()
-        .child(
-            Label::new(label)
-                .text_sm()
-                .font_weight(FontWeight::MEDIUM),
-        )
+        .child(Label::new(label).text_sm().font_weight(FontWeight::MEDIUM))
         .child(input)
         .children(help.map(|text| {
             Label::new(text.to_string())
@@ -246,9 +233,7 @@ pub(crate) fn field_block(
 }
 
 pub(crate) fn section_label(text: impl Into<SharedString>) -> Label {
-    Label::new(text)
-        .text_sm()
-        .font_weight(FontWeight::SEMIBOLD)
+    Label::new(text).text_sm().font_weight(FontWeight::SEMIBOLD)
 }
 
 pub(crate) fn progress_bar(

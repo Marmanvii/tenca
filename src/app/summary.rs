@@ -1,6 +1,6 @@
 use crate::app::prelude::*;
-use crate::app::*;
 use crate::app::views::ghost_button;
+use crate::app::*;
 use tenca::tr;
 
 impl Tenca {
@@ -73,7 +73,9 @@ impl Tenca {
         let instructions_input = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .default_value(instructions)
-                .placeholder(tr!("Describe the sections, tone and length for the summary"))
+                .placeholder(tr!(
+                    "Describe the sections, tone and length for the summary"
+                ))
                 .auto_grow(3, 8)
         });
         let focus = name_input.read(cx).focus_handle(cx);
@@ -135,11 +137,9 @@ impl Tenca {
                 preset.instructions = instructions;
             }
             _ => {
-                let Some(preset) = summarize::custom_preset(
-                    &name,
-                    &instructions,
-                    &self.config.summary.presets,
-                ) else {
+                let Some(preset) =
+                    summarize::custom_preset(&name, &instructions, &self.config.summary.presets)
+                else {
                     return;
                 };
                 self.config.summary.preset = preset.id.clone();
@@ -237,10 +237,7 @@ impl Tenca {
             None => (None, None),
         };
         let auto_label = match detected {
-            Some(language) => tr!(
-                "Meeting language ({language})",
-                language = language.name()
-            ),
+            Some(language) => tr!("Meeting language ({language})", language = language.name()),
             None => tr!("Meeting language"),
         };
         let label = match selected {

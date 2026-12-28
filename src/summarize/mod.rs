@@ -4,16 +4,14 @@ use crate::config::{Language, SummaryConfig, SummaryPreset, DEFAULT_SUMMARY_PRES
 use crate::errors;
 use crate::meeting::{Meeting, Note};
 use anyhow::{anyhow, Result};
-use whatlang::Lang;
 use std::time::Duration;
-
+use whatlang::Lang;
 
 mod request;
 #[cfg(test)]
 mod tests;
 
 pub use request::*;
-
 
 const SYSTEM: &str = "You summarize meeting transcripts and notes. Reply with markdown only. \
 Always include the user's notes in the summary, even when they add details the transcript does not mention. \
@@ -149,7 +147,10 @@ pub fn builtin_presets() -> Vec<SummaryPreset> {
 
 pub fn active_preset(settings: &SummaryConfig) -> SummaryPreset {
     let selected = settings.preset.trim();
-    if let Some(preset) = builtin_presets().into_iter().find(|preset| preset.id == selected) {
+    if let Some(preset) = builtin_presets()
+        .into_iter()
+        .find(|preset| preset.id == selected)
+    {
         return preset;
     }
     if let Some(preset) = settings.presets.iter().find(|preset| preset.id == selected) {

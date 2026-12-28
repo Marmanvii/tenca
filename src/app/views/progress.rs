@@ -1,6 +1,6 @@
 use crate::app::prelude::*;
-use crate::app::*;
 use crate::app::views::*;
+use crate::app::*;
 use tenca::tr;
 
 impl Tenca {
@@ -103,7 +103,17 @@ impl Tenca {
 
         centered(
             column(760.)
-                .child(page_heading(if checking { IconName::Mic } else { IconName::CircleAlert }, title, subtitle, action, cx))
+                .child(page_heading(
+                    if checking {
+                        IconName::Mic
+                    } else {
+                        IconName::CircleAlert
+                    },
+                    title,
+                    subtitle,
+                    action,
+                    cx,
+                ))
                 .child(divider(cx))
                 .children(self.notice_view(cx))
                 .children(tip),
@@ -219,27 +229,22 @@ impl Tenca {
                         .w_full()
                         .child(section_label(tr!("Transcript")))
                         .child(
-                            card(cx)
-                                .flex_1()
-                                .min_h_0()
-                                .w_full()
-                                .p_4()
-                                .child(
-                                    div()
-                                        .relative()
-                                        .flex_1()
-                                        .min_h_0()
-                                        .w_full()
-                                        .child(
-                                            div()
-                                                .id("finishing-transcript")
-                                                .size_full()
-                                                .overflow_y_scroll()
-                                                .track_scroll(&self.live_scroll)
-                                                .child(transcript_rows),
-                                        )
-                                        .vertical_scrollbar(&self.live_scroll),
-                                ),
+                            card(cx).flex_1().min_h_0().w_full().p_4().child(
+                                div()
+                                    .relative()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .w_full()
+                                    .child(
+                                        div()
+                                            .id("finishing-transcript")
+                                            .size_full()
+                                            .overflow_y_scroll()
+                                            .track_scroll(&self.live_scroll)
+                                            .child(transcript_rows),
+                                    )
+                                    .vertical_scrollbar(&self.live_scroll),
+                            ),
                         ),
                 ),
         )
