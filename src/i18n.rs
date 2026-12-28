@@ -9,7 +9,7 @@ static CURRENT: AtomicU8 = AtomicU8::new(0);
 static ENGLISH: OnceLock<HashMap<String, String>> = OnceLock::new();
 static SPANISH: OnceLock<HashMap<String, String>> = OnceLock::new();
 
-const NAMESPACES: [(&str, &str, &str); 12] = [
+const NAMESPACES: [(&str, &str, &str); 13] = [
     (
         "common",
         include_str!("../assets/locales/en/common.json"),
@@ -44,6 +44,11 @@ const NAMESPACES: [(&str, &str, &str); 12] = [
         "summary",
         include_str!("../assets/locales/en/summary.json"),
         include_str!("../assets/locales/es/summary.json"),
+    ),
+    (
+        "chat",
+        include_str!("../assets/locales/en/chat.json"),
+        include_str!("../assets/locales/es/chat.json"),
     ),
     (
         "settings",

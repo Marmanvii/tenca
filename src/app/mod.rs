@@ -1,6 +1,7 @@
 //! Application state, logic and view modules for the Tenca binary.
 
 pub(crate) mod assets;
+pub(crate) mod chat;
 pub(crate) mod control;
 pub(crate) mod engine_ctl;
 pub(crate) mod export_actions;
@@ -105,7 +106,7 @@ impl SettingsSection {
     fn label(self) -> String {
         match self {
             Self::Transcription => tr!("Transcription"),
-            Self::Summary => tr!("Summary"),
+            Self::Summary => tr!("Summary and chat"),
             Self::Recordings => tr!("Recordings"),
             Self::App => tr!("App"),
         }
@@ -114,7 +115,7 @@ impl SettingsSection {
     fn description(self) -> String {
         match self {
             Self::Transcription => tr!("Engine, models and timing"),
-            Self::Summary => tr!("Model, presets and auto summary"),
+            Self::Summary => tr!("Model, chat and auto summary"),
             Self::Recordings => tr!("Meeting folder and files"),
             Self::App => tr!("Appearance, language, updates and uninstall"),
         }
@@ -126,7 +127,7 @@ impl SettingsSection {
                 tr!("Choose where audio is transcribed and when the transcript appears.")
             }
             Self::Summary => {
-                tr!("Send finished transcripts and notes to an OpenAI-compatible model.")
+                tr!("Send finished transcripts and notes to an OpenAI-compatible model for summaries and meeting chat.")
             }
             Self::Recordings => tr!("Where Tenca keeps meeting notes and audio files."),
             Self::App => tr!("Theme, language, version, updates and removing Tenca from this Mac."),
@@ -318,6 +319,25 @@ pub(crate) struct UndoSummary {
     summary_language: Option<String>,
 }
 
+#[derive(Clone)]
+pub(crate) struct ChatPending {
+    pub(crate) path: PathBuf,
+    pub(crate) question: String,
+}
+
+#[derive(Clone)]
+pub(crate) enum ChatFailureKind {
+    Llm(llm::LlmError),
+    Message(String),
+}
+
+#[derive(Clone)]
+pub(crate) struct ChatFailure {
+    pub(crate) path: PathBuf,
+    pub(crate) question: String,
+    pub(crate) kind: ChatFailureKind,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Copied {
     Markdown,
@@ -429,6 +449,15 @@ pub(crate) struct Tenca {
     summary_target: Option<PathBuf>,
     summary_error: Option<(PathBuf, String)>,
     summary_preset_draft: Option<PresetDraft>,
+    chat_input: Entity<TextareaState>,
+    chat_history_scroll: ScrollHandle,
+    chats: HashMap<PathBuf, chat_core::ChatThread>,
+    chat_open: bool,
+    chat_history_open: bool,
+    chat_pending: Option<ChatPending>,
+    chat_error: Option<ChatFailure>,
+    chat_load_errors: HashMap<PathBuf, String>,
+    chat_clear_confirm: bool,
     focus_handle: FocusHandle,
     speaker: SpeakerFilter,
     confirm_delete: bool,

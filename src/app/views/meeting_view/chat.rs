@@ -1,0 +1,714 @@
+use crate::app::chat::chat_error_text;
+use crate::app::prelude::*;
+use crate::app::views::*;
+use crate::app::*;
+use tenca::tr;
+
+pub(crate) fn meeting_chat(
+    &mut self,
+    path: &Path,
+    window: &mut Window,
+    cx: &mut Context<Self>,
+) -> AnyElement {
+    let thread = self.chats.get(path).cloned().unwrap_or_default();
+    let store_error = self.chat_load_errors.get(path).cloned();
+    let pending = self
+        .chat_pending
+        .as_ref()
+        .filter(|pending| pending.path == path)
+        .cloned();
+    let error = self
+        .chat_error
+        .as_ref()
+        .filter(|failure| failure.path == path)
+        .cloned();
+    let configured = summarize::configured(&self.config.summary);
+    let has_context = self
+        .viewing
+        .as_ref()
+        .is_some_and(|open| chat_core::has_context(&open.meeting));
+    let busy = self.chat_pending.is_some();
+    let history_open = self.chat_history_open;
+    let clear_confirm = self.chat_clear_confirm;
+
+    if !self.chat_open {
+        let focus = window
+            .use_keyed_state("chat-pill-focus", cx, |_, cx| cx.focus_handle())
+            .read(cx)
+            .clone();
+        let primary = cx.theme().primary;
+        let muted = cx.theme().muted_foreground;
+        let hover_bg = cx.theme().muted.opacity(0.6);
+        let focus_bg = hover_bg;
+        let pill = div()
+            .id("chat-pill")
+            .h_flex()
+            .items_center()
+            .gap_2()
+            .h(px(36.))
+            .px(px(12.))
+            .rounded_full()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().popover)
+            .shadow_sm()
+            .cursor_pointer()
+            .track_focus(&focus)
+            .tab_index(0)
+            .role(gpui::Role::Button)
+            .aria_label(tr!("Ask about this meeting"))
+            .aria_expanded(false)
+            .hover(move |style| style.bg(hover_bg))
+            .focus_visible(move |style| style.bg(focus_bg))
+            .on_click(cx.listener(|this, _, window, cx| this.open_chat(window, cx)))
+            .child(
+                Icon::new(IconName::Sparkles)
+                    .size(px(15.))
+                    .text_color(primary),
+            )
+            .child(
+                Label::new(tr!("Ask about this meeting"))
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM),
+            )
+            .child(
+                Icon::new(IconName::ChevronUp)
+                    .size(px(13.))
+                    .text_color(muted),
+            );
+        return div()
+            .w_full()
+            .h_flex()
+            .justify_end()
+            .flex_shrink_0()
+            .child(pill)
+            .into_any_element();
+    }
+
+    let input_text = self.chat_input.read(cx).value().trim().to_string();
+    let can_send =
+        configured && has_context && store_error.is_none() && !busy && !input_text.is_empty();
+    let input_disabled = !has_context || store_error.is_some();
+    let last_preview = thread
+        .last_assistant_text()
+        .map(|text| chat_core::preview(text, chat_core::PREVIEW_LIMIT));
+
+    let mut preview_area: Option<AnyElement> = None;
+    if history_open {
+        if let Some(preview) = last_preview.clone() {
+            preview_area = Some(last_answer_area(preview, true, cx));
+        }
+    } else if let Some(pending) = &pending {
+        preview_area = Some(pending_area(pending, cx));
+    } else if let Some(error) = &error {
+        preview_area = Some(error_area(error, cx));
+    } else if let Some(preview) = last_preview.clone() {
+        preview_area = Some(last_answer_area(preview, false, cx));
+    }
+
+    let mut bar_children: Vec<AnyElement> = Vec::new();
+    if let Some(message) = &store_error {
+        bar_children.push(store_error_block(message, path, clear_confirm, cx));
+        bar_children.push(divider_line(cx));
+    } else if !configured {
+        bar_children.push(setup_block(cx));
+        bar_children.push(divider_line(cx));
+    } else if !has_context {
+        bar_children.push(
+            div()
+                .w_full()
+                .px_3()
+                .py_2()
+                .child(
+                    Label::new(tr!(
+                        "Nothing to ask about yet. This meeting has no transcript, notes or summary."
+                    ))
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .line_height(rems(1.4)),
+                )
+                .into_any_element(),
+        );
+        bar_children.push(divider_line(cx));
+    }
+    if let Some(preview) = preview_area {
+        bar_children.push(preview);
+        bar_children.push(divider_line(cx));
+    }
+
+    let send = Button::new("chat-send")
+        .accessibility_id("chat-send")
+        .primary()
+        .compact()
+        .icon(IconName::Send)
+        .label(tr!("Send"))
+        .disabled(!can_send)
+        .on_click(cx.listener(|this, _, window, cx| this.send_chat(window, cx)));
+    let composer = div()
+        .h_flex()
+        .items_center()
+        .gap_2()
+        .w_full()
+        .px_2()
+        .py_2()
+        .child(
+            div().flex_1().min_w_0().child(
+                Textarea::new(&self.chat_input)
+                    .accessibility_id("chat-input")
+                    .aria_label(tr!("Ask about this meeting"))
+                    .appearance(false)
+                    .bordered(false)
+                    .disabled(input_disabled)
+                    .w_full(),
+            ),
+        )
+        .child(send)
+        .child(
+            Button::new("chat-minimize")
+                .accessibility_id("chat-minimize")
+                .ghost()
+                .compact()
+                .icon(IconName::ChevronDown)
+                .accessibility_label(tr!("Minimize chat"))
+                .tooltip(tr!("Minimize chat"))
+                .on_click(cx.listener(|this, _, _, cx| this.minimize_chat(cx))),
+        );
+    bar_children.push(composer.into_any_element());
+
+    let bar = div()
+        .w_full()
+        .v_flex()
+        .rounded_lg()
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().popover)
+        .shadow_sm()
+        .overflow_hidden()
+        .children(bar_children)
+        .into_any_element();
+
+    let mut root = div()
+        .relative()
+        .w_full()
+        .v_flex()
+        .flex_shrink_0()
+        .child(bar);
+    if history_open {
+        let max_height = px((window.viewport_size().height.as_f32() * 0.65).clamp(220.0, 480.0));
+        let scroll_max = px((max_height.as_f32() - 96.).max(120.));
+        let mut rows: Vec<AnyElement> = Vec::new();
+        if thread.messages.is_empty()
+            && pending.is_none()
+            && error.is_none()
+            && store_error.is_none()
+        {
+            rows.push(
+                Label::new(tr!(
+                    "Ask anything about this meeting. Answers use its transcript, notes and summary."
+                ))
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .line_height(rems(1.4))
+                .into_any_element(),
+            );
+        }
+        for (index, message) in thread.messages.iter().enumerate() {
+            match message.role {
+                chat_core::ChatRole::User => {
+                    rows.push(user_bubble(message.content.clone(), cx));
+                }
+                chat_core::ChatRole::Assistant => {
+                    rows.push(assistant_bubble(
+                        format!("chat-md-{}-{index}", path.display()),
+                        message.content.clone(),
+                        cx,
+                    ));
+                }
+            }
+        }
+        if let Some(pending) = &pending {
+            rows.push(user_bubble(pending.question.clone(), cx));
+            rows.push(thinking_row(cx));
+        }
+        if let Some(error) = &error {
+            rows.push(user_bubble(error.question.clone(), cx));
+            rows.push(error_row(error, cx));
+        }
+
+        let clear_disabled = busy || (!thread.has_messages() && store_error.is_none());
+        let header = div()
+            .h_flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .w_full()
+            .px_3()
+            .py_2()
+            .child(
+                div()
+                    .h_flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        Icon::new(IconName::Sparkles)
+                            .size(px(14.))
+                            .text_color(cx.theme().primary),
+                    )
+                    .child(
+                        Label::new(tr!("Meeting chat"))
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD),
+                    ),
+            )
+            .child(
+                div()
+                    .h_flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        Button::new("chat-clear")
+                            .accessibility_id("chat-clear")
+                            .ghost()
+                            .compact()
+                            .label(tr!("Clear chat"))
+                            .disabled(clear_disabled)
+                            .on_click(cx.listener(|this, _, _, cx| this.request_clear_chat(cx))),
+                    )
+                    .child(
+                        Button::new("chat-history-close")
+                            .accessibility_id("chat-history-close")
+                            .ghost()
+                            .compact()
+                            .icon(IconName::X)
+                            .accessibility_label(tr!("Close chat history"))
+                            .tooltip(tr!("Close"))
+                            .on_click(cx.listener(|this, _, _, cx| this.close_chat_history(cx))),
+                    ),
+            );
+
+        let scroll = div()
+            .relative()
+            .w_full()
+            .child(
+                div()
+                    .id(format!("chat-history-scroll-{}", path.display()))
+                    .w_full()
+                    .max_h(scroll_max)
+                    .overflow_y_scroll()
+                    .track_scroll(&self.chat_history_scroll)
+                    .child(div().v_flex().gap_3().w_full().px_3().py_3().children(rows)),
+            )
+            .vertical_scrollbar(&self.chat_history_scroll);
+
+        let panel = div()
+            .w_full()
+            .v_flex()
+            .max_h(px((scroll_max.as_f32() + 140.).min(max_height.as_f32())))
+            .overflow_hidden()
+            .rounded_lg()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().popover)
+            .shadow_sm()
+            .child(header)
+            .child(divider_line(cx))
+            .children(clear_confirm.then(|| confirm_row(path, "chat-panel", cx)))
+            .child(scroll)
+            .into_any_element();
+
+        root = root.child(
+            div()
+                .absolute()
+                .left(px(0.))
+                .w_full()
+                .bottom(relative(1.0))
+                .pb(px(8.))
+                .child(panel),
+        );
+    }
+    root.into_any_element()
+}
+
+fn divider_line(cx: &mut Context<Tenca>) -> AnyElement {
+    div()
+        .w_full()
+        .h(px(1.))
+        .bg(cx.theme().border)
+        .into_any_element()
+}
+
+fn last_answer_area(preview: String, expanded: bool, cx: &mut Context<Tenca>) -> AnyElement {
+    let primary = cx.theme().primary;
+    let muted = cx.theme().muted_foreground;
+    div()
+        .w_full()
+        .h_flex()
+        .items_start()
+        .gap_2()
+        .px_3()
+        .py_2()
+        .child(
+            div()
+                .flex_shrink_0()
+                .size(px(20.))
+                .rounded_md()
+                .bg(primary.opacity(0.10))
+                .h_flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    Icon::new(IconName::Sparkles)
+                        .size(px(12.))
+                        .text_color(primary),
+                ),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .v_flex()
+                .gap_1()
+                .child(
+                    Label::new(tr!("Last answer"))
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(muted),
+                )
+                .child(
+                    Label::new(preview)
+                        .text_sm()
+                        .line_height(rems(1.4))
+                        .w_full(),
+                ),
+        )
+        .child(
+            Button::new("chat-history-toggle")
+                .accessibility_id("chat-history-toggle")
+                .ghost()
+                .compact()
+                .flex_shrink_0()
+                .icon(if expanded {
+                    IconName::ChevronDown
+                } else {
+                    IconName::ChevronUp
+                })
+                .label(if expanded {
+                    tr!("Collapse")
+                } else {
+                    tr!("Expand")
+                })
+                .aria_expanded(expanded)
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_chat_history(cx))),
+        )
+        .into_any_element()
+}
+
+fn pending_area(pending: &ChatPending, cx: &mut Context<Tenca>) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    div()
+        .v_flex()
+        .gap_2()
+        .w_full()
+        .px_3()
+        .py_2()
+        .child(
+            Label::new(pending.question.clone())
+                .text_sm()
+                .line_height(rems(1.4))
+                .w_full(),
+        )
+        .child(
+            div()
+                .h_flex()
+                .items_center()
+                .gap_2()
+                .child(Spinner::new().icon(IconName::LoaderCircle).color(muted))
+                .child(Label::new(tr!("Thinking…")).text_sm().text_color(muted)),
+        )
+        .into_any_element()
+}
+
+fn error_area(error: &ChatFailure, cx: &mut Context<Tenca>) -> AnyElement {
+    let danger = cx.theme().danger;
+    div()
+        .v_flex()
+        .gap_2()
+        .w_full()
+        .px_3()
+        .py_2()
+        .child(
+            Label::new(error.question.clone())
+                .text_sm()
+                .line_height(rems(1.4))
+                .w_full(),
+        )
+        .child(
+            div()
+                .h_flex()
+                .items_start()
+                .gap_2()
+                .w_full()
+                .child(
+                    Icon::new(IconName::CircleAlert)
+                        .flex_shrink_0()
+                        .size(px(14.))
+                        .text_color(danger),
+                )
+                .child(
+                    div().flex_1().min_w_0().child(
+                        Label::new(chat_error_text(&error.kind))
+                            .text_sm()
+                            .text_color(danger)
+                            .line_height(rems(1.4)),
+                    ),
+                )
+                .child(
+                    Button::new("chat-retry")
+                        .accessibility_id("chat-retry")
+                        .ghost()
+                        .compact()
+                        .flex_shrink_0()
+                        .icon(IconName::RotateCcw)
+                        .label(tr!("Retry"))
+                        .on_click(cx.listener(|this, _, _, cx| this.retry_chat(cx))),
+                ),
+        )
+        .into_any_element()
+}
+
+fn user_bubble(text: String, cx: &mut Context<Tenca>) -> AnyElement {
+    div()
+        .w_full()
+        .h_flex()
+        .justify_end()
+        .child(
+            div()
+                .max_w(px(500.))
+                .rounded_lg()
+                .border_1()
+                .border_color(cx.theme().border)
+                .bg(cx.theme().muted)
+                .px_3()
+                .py_2()
+                .child(
+                    Label::new(text)
+                        .text_sm()
+                        .line_height(rems(1.4))
+                        .selectable(true),
+                ),
+        )
+        .into_any_element()
+}
+
+fn assistant_bubble(id: String, text: String, cx: &mut Context<Tenca>) -> AnyElement {
+    let primary = cx.theme().primary;
+    div()
+        .w_full()
+        .h_flex()
+        .items_start()
+        .gap_3()
+        .child(
+            div()
+                .flex_shrink_0()
+                .size(px(24.))
+                .rounded_md()
+                .bg(primary.opacity(0.10))
+                .h_flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    Icon::new(IconName::Sparkles)
+                        .size(px(14.))
+                        .text_color(primary),
+                ),
+        )
+        .child(
+            div().flex_1().min_w_0().child(
+                TextView::markdown(id, text)
+                    .selectable(true)
+                    .scrollable(false)
+                    .text_sm()
+                    .line_height(rems(1.45))
+                    .w_full()
+                    .min_w_0(),
+            ),
+        )
+        .into_any_element()
+}
+
+fn thinking_row(cx: &mut Context<Tenca>) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    div()
+        .w_full()
+        .h_flex()
+        .items_center()
+        .gap_3()
+        .child(
+            div()
+                .flex_shrink_0()
+                .size(px(24.))
+                .rounded_md()
+                .bg(cx.theme().primary.opacity(0.10))
+                .h_flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    Icon::new(IconName::Sparkles)
+                        .size(px(14.))
+                        .text_color(cx.theme().primary),
+                ),
+        )
+        .child(
+            div()
+                .h_flex()
+                .items_center()
+                .gap_2()
+                .child(Spinner::new().icon(IconName::LoaderCircle).color(muted))
+                .child(Label::new(tr!("Thinking…")).text_sm().text_color(muted)),
+        )
+        .into_any_element()
+}
+
+fn error_row(error: &ChatFailure, cx: &mut Context<Tenca>) -> AnyElement {
+    let danger = cx.theme().danger;
+    div()
+        .w_full()
+        .h_flex()
+        .items_start()
+        .gap_3()
+        .child(
+            Icon::new(IconName::CircleAlert)
+                .flex_shrink_0()
+                .size(px(16.))
+                .text_color(danger),
+        )
+        .child(
+            div().flex_1().min_w_0().child(
+                Label::new(chat_error_text(&error.kind))
+                    .text_sm()
+                    .text_color(danger)
+                    .line_height(rems(1.4)),
+            ),
+        )
+        .child(
+            Button::new("chat-retry")
+                .accessibility_id("chat-retry")
+                .ghost()
+                .compact()
+                .flex_shrink_0()
+                .icon(IconName::RotateCcw)
+                .label(tr!("Retry"))
+                .on_click(cx.listener(|this, _, _, cx| this.retry_chat(cx))),
+        )
+        .into_any_element()
+}
+
+fn confirm_row(path: &Path, id_prefix: &str, cx: &mut Context<Tenca>) -> AnyElement {
+    let path = path.to_path_buf();
+    let danger = cx.theme().danger;
+    div()
+        .w_full()
+        .h_flex()
+        .items_center()
+        .gap_2()
+        .px_3()
+        .py_2()
+        .bg(danger.opacity(0.08))
+        .child(Label::new(tr!("Clear this chat?")).text_sm().flex_1())
+        .child(
+            Button::new(format!("{id_prefix}-confirm"))
+                .accessibility_id(format!("{id_prefix}-confirm"))
+                .danger()
+                .compact()
+                .label(tr!("Clear chat"))
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.clear_chat(&path, window, cx)),
+                ),
+        )
+        .child(
+            Button::new(format!("{id_prefix}-cancel"))
+                .accessibility_id(format!("{id_prefix}-cancel"))
+                .ghost()
+                .compact()
+                .label(tr!("Cancel"))
+                .on_click(cx.listener(|this, _, _, cx| this.cancel_clear_chat(cx))),
+        )
+        .into_any_element()
+}
+
+fn store_error_block(
+    message: &str,
+    path: &Path,
+    confirm: bool,
+    cx: &mut Context<Tenca>,
+) -> AnyElement {
+    let danger = cx.theme().danger;
+    let mut block = div().v_flex().gap_2().w_full().px_3().py_2().child(
+        div()
+            .h_flex()
+            .items_start()
+            .gap_2()
+            .w_full()
+            .child(
+                Icon::new(IconName::CircleAlert)
+                    .flex_shrink_0()
+                    .size(px(14.))
+                    .text_color(danger),
+            )
+            .child(
+                div().flex_1().min_w_0().child(
+                    Label::new(message.to_string())
+                        .text_sm()
+                        .text_color(danger)
+                        .line_height(rems(1.4)),
+                ),
+            )
+            .child(
+                Button::new("chat-store-clear")
+                    .accessibility_id("chat-store-clear")
+                    .ghost()
+                    .compact()
+                    .flex_shrink_0()
+                    .label(tr!("Clear chat"))
+                    .on_click(cx.listener(|this, _, _, cx| this.request_clear_chat(cx))),
+            ),
+    );
+    if confirm {
+        block = block.child(confirm_row(path, "chat-store", cx));
+    }
+    block.into_any_element()
+}
+
+fn setup_block(cx: &mut Context<Tenca>) -> AnyElement {
+    div()
+        .h_flex()
+        .items_center()
+        .gap_3()
+        .w_full()
+        .px_3()
+        .py_2()
+        .child(
+            div().flex_1().min_w_0().child(
+                Label::new(tr!(
+                    "Set a summary endpoint and model in Settings to use chat."
+                ))
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .line_height(rems(1.4)),
+            ),
+        )
+        .child(
+            Button::new("chat-open-settings")
+                .accessibility_id("chat-open-settings")
+                .outline()
+                .compact()
+                .flex_shrink_0()
+                .label(tr!("Open Settings"))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.route = Route::Settings;
+                    this.settings_section = SettingsSection::Summary;
+                    cx.notify();
+                })),
+        )
+        .into_any_element()
+}

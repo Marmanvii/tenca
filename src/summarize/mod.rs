@@ -4,7 +4,6 @@ use crate::config::{Language, SummaryConfig, SummaryPreset, DEFAULT_SUMMARY_PRES
 use crate::errors;
 use crate::meeting::{Meeting, Note};
 use anyhow::{anyhow, Result};
-use std::time::Duration;
 use whatlang::Lang;
 
 mod request;

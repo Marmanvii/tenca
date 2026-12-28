@@ -1,5 +1,6 @@
 pub mod audio;
 pub mod bridge;
+pub mod chat;
 pub mod config;
 pub mod engine;
 pub mod errors;
@@ -7,6 +8,7 @@ pub mod export;
 pub mod i18n;
 pub mod language;
 pub mod legacy;
+pub mod llm;
 pub mod meeting;
 pub mod platform;
 pub mod playback;
