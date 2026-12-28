@@ -89,6 +89,8 @@ impl Tenca {
         let can_send =
             configured && has_context && store_error.is_none() && !busy && !input_text.is_empty();
         let input_disabled = !has_context || store_error.is_some();
+        let scroll_max =
+            px(((window.viewport_size().height.as_f32() - 540.).clamp(180., 420.) - 110.).max(70.));
         let last_answer = thread.last_assistant_text().map(chat_core::plain_text);
 
         let mut preview_area: Option<AnyElement> = None;
@@ -99,7 +101,7 @@ impl Tenca {
         } else if let Some(error) = &error {
             preview_area = Some(error_area(error, cx));
         } else if let Some(answer) = last_answer {
-            preview_area = Some(last_answer_area(answer, cx));
+            preview_area = Some(last_answer_area(answer, scroll_max, cx));
         }
 
         let mut bar_children: Vec<AnyElement> = Vec::new();
@@ -273,8 +275,6 @@ impl Tenca {
                 rows.push(user_bubble(error.question.clone(), cx));
                 rows.push(error_row(error, cx));
             }
-            let scroll_max =
-                px((window.viewport_size().height.as_f32() * 0.55).clamp(140.0, 420.0));
             let scroll = div()
                 .relative()
                 .w_full()
@@ -323,7 +323,7 @@ fn divider_line(cx: &mut Context<Tenca>) -> AnyElement {
         .into_any_element()
 }
 
-fn last_answer_area(answer: String, cx: &mut Context<Tenca>) -> AnyElement {
+fn last_answer_area(answer: String, max_height: Pixels, cx: &mut Context<Tenca>) -> AnyElement {
     let primary = cx.theme().primary;
     let muted = cx.theme().muted_foreground;
     div()
@@ -360,7 +360,14 @@ fn last_answer_area(answer: String, cx: &mut Context<Tenca>) -> AnyElement {
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(muted),
                 )
-                .child(Label::new(answer).text_sm().line_height(rems(1.4)).w_full()),
+                .child(
+                    div()
+                        .id("chat-last-answer-scroll")
+                        .w_full()
+                        .max_h(max_height)
+                        .overflow_y_scrollbar()
+                        .child(Label::new(answer).text_sm().line_height(rems(1.4)).w_full()),
+                ),
         )
         .child(
             Button::new("chat-history-toggle")
