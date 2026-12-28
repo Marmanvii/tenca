@@ -89,21 +89,17 @@ impl Tenca {
         let can_send =
             configured && has_context && store_error.is_none() && !busy && !input_text.is_empty();
         let input_disabled = !has_context || store_error.is_some();
-        let last_preview = thread
-            .last_assistant_text()
-            .map(|text| chat_core::preview(text, chat_core::PREVIEW_LIMIT));
+        let last_answer = thread.last_assistant_text().map(chat_core::plain_text);
 
         let mut preview_area: Option<AnyElement> = None;
         if history_open {
-            if let Some(preview) = last_preview.clone() {
-                preview_area = Some(last_answer_area(preview, true, cx));
-            }
+            preview_area = None;
         } else if let Some(pending) = &pending {
             preview_area = Some(pending_area(pending, cx));
         } else if let Some(error) = &error {
             preview_area = Some(error_area(error, cx));
-        } else if let Some(preview) = last_preview.clone() {
-            preview_area = Some(last_answer_area(preview, false, cx));
+        } else if let Some(answer) = last_answer {
+            preview_area = Some(last_answer_area(answer, cx));
         }
 
         let mut bar_children: Vec<AnyElement> = Vec::new();
@@ -173,69 +169,8 @@ impl Tenca {
                     .tooltip(tr!("Minimize chat"))
                     .on_click(cx.listener(|this, _, _, cx| this.minimize_chat(cx))),
             );
-        bar_children.push(composer.into_any_element());
-
-        let bar = div()
-            .w_full()
-            .v_flex()
-            .rounded_lg()
-            .border_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().popover)
-            .shadow_sm()
-            .overflow_hidden()
-            .children(bar_children)
-            .into_any_element();
-
-        let mut root = div()
-            .relative()
-            .w_full()
-            .v_flex()
-            .flex_shrink_0()
-            .child(bar);
+        let mut content: Vec<AnyElement> = Vec::new();
         if history_open {
-            let max_height =
-                px((window.viewport_size().height.as_f32() * 0.65).clamp(220.0, 480.0));
-            let scroll_max = px((max_height.as_f32() - 96.).max(120.));
-            let mut rows: Vec<AnyElement> = Vec::new();
-            if thread.messages.is_empty()
-                && pending.is_none()
-                && error.is_none()
-                && store_error.is_none()
-            {
-                rows.push(
-                Label::new(tr!(
-                    "Ask anything about this meeting. Answers use its transcript, notes and summary."
-                ))
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .line_height(rems(1.4))
-                .into_any_element(),
-            );
-            }
-            for (index, message) in thread.messages.iter().enumerate() {
-                match message.role {
-                    chat_core::ChatRole::User => {
-                        rows.push(user_bubble(message.content.clone(), cx));
-                    }
-                    chat_core::ChatRole::Assistant => {
-                        rows.push(assistant_bubble(
-                            format!("chat-md-{}-{index}", path.display()),
-                            message.content.clone(),
-                            cx,
-                        ));
-                    }
-                }
-            }
-            if let Some(pending) = &pending {
-                rows.push(user_bubble(pending.question.clone(), cx));
-                rows.push(thinking_row(cx));
-            }
-            if let Some(error) = &error {
-                rows.push(user_bubble(error.question.clone(), cx));
-                rows.push(error_row(error, cx));
-            }
-
             let clear_disabled = busy || (!thread.has_messages() && store_error.is_none());
             let header = div()
                 .h_flex()
@@ -278,19 +213,68 @@ impl Tenca {
                                 ),
                         )
                         .child(
-                            Button::new("chat-history-close")
-                                .accessibility_id("chat-history-close")
+                            Button::new("chat-history-toggle")
+                                .accessibility_id("chat-history-toggle")
                                 .ghost()
                                 .compact()
-                                .icon(IconName::X)
-                                .accessibility_label(tr!("Close chat history"))
-                                .tooltip(tr!("Close"))
+                                .icon(IconName::ChevronDown)
+                                .label(tr!("Collapse"))
+                                .aria_expanded(true)
                                 .on_click(
-                                    cx.listener(|this, _, _, cx| this.close_chat_history(cx)),
+                                    cx.listener(|this, _, _, cx| this.toggle_chat_history(cx)),
                                 ),
                         ),
                 );
-
+            content.push(header.into_any_element());
+            content.push(divider_line(cx));
+            if clear_confirm {
+                content.push(confirm_row(path, "chat-panel", cx));
+            }
+        }
+        content.extend(bar_children);
+        if history_open {
+            let mut rows: Vec<AnyElement> = Vec::new();
+            let show_empty_prompt = thread.messages.is_empty()
+                && pending.is_none()
+                && error.is_none()
+                && store_error.is_none()
+                && configured
+                && has_context;
+            if show_empty_prompt {
+                rows.push(
+                    Label::new(tr!(
+                        "Ask anything about this meeting. Answers use its transcript, notes and summary."
+                    ))
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .line_height(rems(1.4))
+                    .into_any_element(),
+                );
+            }
+            for (index, message) in thread.messages.iter().enumerate() {
+                match message.role {
+                    chat_core::ChatRole::User => {
+                        rows.push(user_bubble(message.content.clone(), cx));
+                    }
+                    chat_core::ChatRole::Assistant => {
+                        rows.push(assistant_bubble(
+                            format!("chat-md-{}-{index}", path.display()),
+                            message.content.clone(),
+                            cx,
+                        ));
+                    }
+                }
+            }
+            if let Some(pending) = &pending {
+                rows.push(user_bubble(pending.question.clone(), cx));
+                rows.push(thinking_row(cx));
+            }
+            if let Some(error) = &error {
+                rows.push(user_bubble(error.question.clone(), cx));
+                rows.push(error_row(error, cx));
+            }
+            let scroll_max =
+                px((window.viewport_size().height.as_f32() * 0.55).clamp(140.0, 420.0));
             let scroll = div()
                 .relative()
                 .w_full()
@@ -304,34 +288,30 @@ impl Tenca {
                         .child(div().v_flex().gap_3().w_full().px_3().py_3().children(rows)),
                 )
                 .vertical_scrollbar(&self.chat_history_scroll);
-
-            let panel = div()
-                .w_full()
-                .v_flex()
-                .max_h(px((scroll_max.as_f32() + 140.).min(max_height.as_f32())))
-                .overflow_hidden()
-                .rounded_lg()
-                .border_1()
-                .border_color(cx.theme().border)
-                .bg(cx.theme().popover)
-                .shadow_sm()
-                .child(header)
-                .child(divider_line(cx))
-                .children(clear_confirm.then(|| confirm_row(path, "chat-panel", cx)))
-                .child(scroll)
-                .into_any_element();
-
-            root = root.child(
-                div()
-                    .absolute()
-                    .left(px(0.))
-                    .w_full()
-                    .bottom(relative(1.0))
-                    .pb(px(8.))
-                    .child(panel),
-            );
+            content.push(scroll.into_any_element());
+            content.push(divider_line(cx));
+        } else if clear_confirm {
+            content.push(confirm_row(path, "chat-panel", cx));
         }
-        root.into_any_element()
+        content.push(composer.into_any_element());
+
+        let bar = div()
+            .w_full()
+            .v_flex()
+            .rounded_lg()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().popover)
+            .shadow_sm()
+            .overflow_hidden()
+            .children(content)
+            .into_any_element();
+        div()
+            .w_full()
+            .v_flex()
+            .flex_shrink_0()
+            .child(bar)
+            .into_any_element()
     }
 }
 
@@ -343,7 +323,7 @@ fn divider_line(cx: &mut Context<Tenca>) -> AnyElement {
         .into_any_element()
 }
 
-fn last_answer_area(preview: String, expanded: bool, cx: &mut Context<Tenca>) -> AnyElement {
+fn last_answer_area(answer: String, cx: &mut Context<Tenca>) -> AnyElement {
     let primary = cx.theme().primary;
     let muted = cx.theme().muted_foreground;
     div()
@@ -380,12 +360,7 @@ fn last_answer_area(preview: String, expanded: bool, cx: &mut Context<Tenca>) ->
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(muted),
                 )
-                .child(
-                    Label::new(preview)
-                        .text_sm()
-                        .line_height(rems(1.4))
-                        .w_full(),
-                ),
+                .child(Label::new(answer).text_sm().line_height(rems(1.4)).w_full()),
         )
         .child(
             Button::new("chat-history-toggle")
@@ -393,17 +368,9 @@ fn last_answer_area(preview: String, expanded: bool, cx: &mut Context<Tenca>) ->
                 .ghost()
                 .compact()
                 .flex_shrink_0()
-                .icon(if expanded {
-                    IconName::ChevronDown
-                } else {
-                    IconName::ChevronUp
-                })
-                .label(if expanded {
-                    tr!("Collapse")
-                } else {
-                    tr!("Expand")
-                })
-                .aria_expanded(expanded)
+                .icon(IconName::ChevronUp)
+                .label(tr!("Expand"))
+                .aria_expanded(false)
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_chat_history(cx))),
         )
         .into_any_element()

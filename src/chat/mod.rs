@@ -238,7 +238,7 @@ fn strip_inline_markdown(text: &str) -> String {
     out
 }
 
-fn plain_text(text: &str) -> String {
+pub fn plain_text(text: &str) -> String {
     let mut lines: Vec<String> = Vec::new();
     for line in text.lines() {
         let mut current = line.trim();
