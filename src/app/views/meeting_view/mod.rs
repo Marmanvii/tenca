@@ -55,7 +55,11 @@ impl Tenca {
         };
         let tabs = self.meeting_tabs(&lines, &notes, &summary, window, cx);
         let top = self.meeting_heading(path, subtitle, cx);
-        let filter_bar = self.meeting_filter_bar(path, &lines, active_line, cx);
+        let filter_bar = match self.tab {
+            Tab::Transcript => self.meeting_filter_bar(path, &lines, active_line, cx),
+            Tab::Summary => self.meeting_summary_header(path, &summary, cx),
+            Tab::Notes => None,
+        };
         let audio_strip = if has_audio {
             self.meeting_audio_card(path, &audio_path, window, cx)
         } else {
@@ -112,6 +116,8 @@ impl Tenca {
                             .min_h_0()
                             .w_full()
                             .px(px(14.))
+                            .pt(px(14.))
+                            .pb(px(14.))
                             .overflow_y_scroll()
                             .track_scroll(&self.transcript_scroll)
                             .on_scroll(cx.listener(|this, _: &ScrollEvent, _, cx| {

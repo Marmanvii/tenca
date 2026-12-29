@@ -180,15 +180,28 @@ impl Tenca {
     pub(crate) fn summary_preset_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let active = summarize::active_preset(&self.config.summary);
         let active_id = active.id.clone();
+        let active_name = summarize::preset_choice_name(&active);
+        let active_label = tr!("Preset: {name}", name = active_name.clone());
         let presets = summarize::presets(&self.config.summary);
+        let muted = cx.theme().muted_foreground;
         let weak = cx.weak_entity();
         ghost_button("summary-preset-menu")
             .flex_shrink_0()
             .dropdown_caret(true)
-            .label(tr!(
-                "Preset: {name}",
-                name = summarize::preset_choice_name(&active)
-            ))
+            .child(
+                div()
+                    .h_flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        Label::new(tr!("Preset").to_uppercase())
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(muted),
+                    )
+                    .child(Label::new(active_name).text_sm().font_weight(FontWeight::MEDIUM)),
+            )
+            .accessibility_label(active_label)
             .tooltip(tr!("Choose how the summary is written"))
             .dropdown_menu(move |mut menu, _, _| {
                 for preset in &presets {
@@ -240,17 +253,40 @@ impl Tenca {
             Some(language) => tr!("Meeting language ({language})", language = language.name()),
             None => tr!("Meeting language"),
         };
+        let auto_value = match detected {
+            Some(language) => language.name().to_string(),
+            None => tr!("Meeting language"),
+        };
         let label = match selected {
             Some(language) => language.native_name().to_string(),
             None => auto_label.clone(),
         };
+        let value = match selected {
+            Some(language) => language.native_name().to_string(),
+            None => auto_value,
+        };
+        let language_label = tr!("Language: {language}", language = label);
         let generating = self.summary_target.as_deref() == Some(path);
+        let muted = cx.theme().muted_foreground;
         let weak = cx.weak_entity();
         let path = path.to_path_buf();
         ghost_button("summary-language-menu")
             .flex_shrink_0()
             .dropdown_caret(true)
-            .label(tr!("Language: {language}", language = label))
+            .child(
+                div()
+                    .h_flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        Label::new(tr!("Language").to_uppercase())
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(muted),
+                    )
+                    .child(Label::new(value).text_sm().font_weight(FontWeight::MEDIUM)),
+            )
+            .accessibility_label(language_label)
             .tooltip(tr!("Choose the summary language"))
             .disabled(generating)
             .dropdown_menu(move |mut menu, _, _| {
