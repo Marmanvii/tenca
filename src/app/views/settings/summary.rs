@@ -136,9 +136,9 @@ impl Tenca {
                     .border_1()
                     .border_color(if selected { primary } else { border_color })
                     .bg(if selected {
-                        primary.opacity(0.10)
+                        cx.theme().accent
                     } else {
-                        cx.theme().popover
+                        cx.theme().muted
                     })
                     .p_2()
                     .child(
