@@ -9,7 +9,7 @@ impl Tenca {
         let summary_surface = settings_surface(cx)
             .child(settings_group_heading(
                 tr!("Connection"),
-                tr!("Used for summaries and meeting chat. Pick a preset or enter any OpenAI-compatible chat endpoint."),
+                "",
                 cx,
             ))
             .child(
@@ -29,13 +29,6 @@ impl Tenca {
                                 Label::new(tr!("Quick setup"))
                                     .text_sm()
                                     .font_weight(FontWeight::MEDIUM),
-                            )
-                            .child(
-                                Label::new(tr!(
-                                    "Fill the endpoint and model for a known provider."
-                                ))
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground),
                             ),
                     )
                     .child(
@@ -97,7 +90,9 @@ impl Tenca {
             .child(field_block(
                 tr!("Model"),
                 None,
-                Input::new(&self.summary_model).aria_label(tr!("Summary model")),
+                Input::new(&self.summary_model)
+                    .list(&self.summary_model_list)
+                    .aria_label(tr!("Summary model")),
                 cx,
             ))
             .child(field_block(
@@ -140,11 +135,7 @@ impl Tenca {
                     .rounded(px(12.))
                     .border_1()
                     .border_color(if selected { primary } else { border_color })
-                    .bg(if selected {
-                        primary.opacity(0.10)
-                    } else {
-                        cx.theme().popover
-                    })
+                    .bg(cx.theme().muted)
                     .p_2()
                     .child(
                         Button::new(format!("summary-preset-{}", preset.id))
@@ -155,7 +146,7 @@ impl Tenca {
                             .min_h(px(52.))
                             .px_2()
                             .py_1()
-                            .selected(selected)
+                            .aria_selected(selected)
                             .toggled(selected)
                             .accessibility_label(tr!(
                                 "Use {name}",
@@ -312,7 +303,7 @@ impl Tenca {
         let mut presets_surface = settings_surface(cx)
             .child(settings_group_heading(
                 tr!("Summary preset"),
-                tr!("Choose how summaries are written, or create a custom style."),
+                "",
                 cx,
             ))
             .child(div().v_flex().gap_2().w_full().children(preset_rows))
@@ -344,11 +335,6 @@ impl Tenca {
                             Label::new(tr!("Summarize when a recording stops"))
                                 .text_sm()
                                 .font_weight(FontWeight::MEDIUM),
-                        )
-                        .child(
-                            Label::new(tr!("Creates a summary automatically after each meeting."))
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground),
                         ),
                 )
                 .child(

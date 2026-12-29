@@ -15,6 +15,7 @@ pub(crate) mod playback_ctl;
 pub(crate) mod prelude;
 pub(crate) mod recording;
 pub(crate) mod summary;
+pub(crate) mod summary_model_list;
 pub(crate) mod theme;
 pub(crate) mod uninstall_action;
 pub(crate) mod updates_ui;
@@ -25,6 +26,7 @@ pub(crate) mod window;
 use crate::app::live_transcript::LiveTranscript;
 use crate::app::meters::AudioMeters;
 use crate::app::prelude::*;
+use crate::app::summary_model_list::SummaryModelList;
 use crate::app::util::DownloadRate;
 use crate::app::views::live::LiveNotesCache;
 use crate::app::views::sidebar::SidebarCache;
@@ -423,6 +425,11 @@ pub(crate) struct Tenca {
     note_edit_subscription: Option<Subscription>,
     summary_endpoint: Entity<InputState>,
     summary_model: Entity<InputState>,
+    summary_model_list: Entity<ListState<SummaryModelList>>,
+    summary_models_generation: u64,
+    summary_models_key: Option<(String, String)>,
+    summary_models_loading: bool,
+    summary_models_loaded: bool,
     summary_key: Entity<InputState>,
     summary_target: Option<PathBuf>,
     summary_error: Option<(PathBuf, String)>,

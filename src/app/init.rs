@@ -1,4 +1,5 @@
 use crate::app::prelude::*;
+use crate::app::summary_model_list::SummaryModelList;
 use crate::app::util::*;
 use crate::app::*;
 
@@ -89,6 +90,10 @@ impl Tenca {
                 .default_value(config.summary.model.clone())
                 .placeholder("openai/gpt-4o-mini")
         });
+        let summary_model_list = {
+            let input = summary_model.clone();
+            cx.new(|cx| ListState::new(SummaryModelList::new(input), window, cx))
+        };
         let summary_key = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(config.summary.api_key.clone())
@@ -98,32 +103,38 @@ impl Tenca {
         let subscriptions = vec![
             cx.subscribe_in(&summary_endpoint, window, {
                 let summary_endpoint = summary_endpoint.clone();
-                move |this, _, event: &InputEvent, _window, cx| {
-                    if let InputEvent::Change = event {
+                move |this, _, event: &InputEvent, _window, cx| match event {
+                    InputEvent::Change => {
                         this.config.summary.base_url =
                             summary_endpoint.read(cx).value().trim().to_string();
                         this.config.save();
                     }
+                    InputEvent::Blur => this.refresh_summary_models(cx),
+                    _ => {}
                 }
             }),
             cx.subscribe_in(&summary_model, window, {
                 let summary_model = summary_model.clone();
-                move |this, _, event: &InputEvent, _window, cx| {
-                    if let InputEvent::Change = event {
+                move |this, _, event: &InputEvent, _window, cx| match event {
+                    InputEvent::Change => {
                         this.config.summary.model =
                             summary_model.read(cx).value().trim().to_string();
                         this.config.save();
                     }
+                    InputEvent::Focus => this.refresh_summary_models(cx),
+                    _ => {}
                 }
             }),
             cx.subscribe_in(&summary_key, window, {
                 let summary_key = summary_key.clone();
-                move |this, _, event: &InputEvent, _window, cx| {
-                    if let InputEvent::Change = event {
+                move |this, _, event: &InputEvent, _window, cx| match event {
+                    InputEvent::Change => {
                         this.config.summary.api_key =
                             summary_key.read(cx).value().trim().to_string();
                         this.config.save();
                     }
+                    InputEvent::Blur => this.refresh_summary_models(cx),
+                    _ => {}
                 }
             }),
             cx.subscribe_in(&note_input, window, {
@@ -239,6 +250,11 @@ impl Tenca {
             note_edit_subscription: None,
             summary_endpoint,
             summary_model,
+            summary_model_list,
+            summary_models_generation: 0,
+            summary_models_key: None,
+            summary_models_loading: false,
+            summary_models_loaded: false,
             summary_key,
             summary_target: None,
             summary_error: None,

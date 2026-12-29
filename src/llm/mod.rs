@@ -41,6 +41,59 @@ pub fn endpoint(base: &str) -> String {
     }
 }
 
+pub fn models_endpoint(base: &str) -> String {
+    let base = base.trim().trim_end_matches('/');
+    if base.ends_with("/models") {
+        return base.to_string();
+    }
+    let base = base
+        .strip_suffix("/chat/completions")
+        .unwrap_or(base);
+    format!("{base}/models")
+}
+
+pub fn list_models(base_url: &str, api_key: &str) -> Result<Vec<String>, LlmError> {
+    let base = base_url.trim();
+    if base.is_empty() {
+        return Ok(Vec::new());
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(15)))
+        .timeout_connect(Some(Duration::from_secs(8)))
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let key = api_key.trim();
+    let mut request = agent
+        .get(&models_endpoint(base))
+        .header("X-Title", "Tenca");
+    if !key.is_empty() {
+        request = request.header("Authorization", &format!("Bearer {key}"));
+    }
+    let mut response = request.call().map_err(|_| LlmError::Transport)?;
+    let status = response.status().as_u16();
+    let text = response.body_mut().read_to_string().unwrap_or_default();
+    if !(200..300).contains(&status) {
+        return Err(LlmError::Http {
+            status,
+            detail: error_detail(&text),
+        });
+    }
+    let json: serde_json::Value = serde_json::from_str(&text).map_err(|_| LlmError::InvalidJson)?;
+    let mut models: Vec<String> = json["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|model| model["id"].as_str())
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_string)
+        .collect();
+    models.sort_by_key(|id| id.to_lowercase());
+    models.dedup();
+    Ok(models)
+}
+
 pub fn chat_completion(
     settings: &SummaryConfig,
     messages: &[serde_json::Value],
