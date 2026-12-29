@@ -1,5 +1,4 @@
 use crate::app::prelude::*;
-use crate::app::views::widgets::concentric;
 use crate::app::*;
 
 pub(crate) fn settings_section_header(
@@ -53,7 +52,7 @@ pub(crate) fn settings_surface(cx: &mut Context<Tenca>) -> Div {
         .v_flex()
         .gap_4()
         .w_full()
-        .rounded(concentric(12., 12.))
+        .rounded_lg()
         .bg(cx.theme().muted)
         .p_3()
 }
