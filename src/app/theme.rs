@@ -1,8 +1,20 @@
 use crate::app::prelude::*;
 use crate::app::Tenca;
+use std::borrow::Cow;
 
 const TENCA_THEME: &str = include_str!("../../assets/tenca-theme.json");
 const TENCA_DARK_THEME: &str = include_str!("../../assets/tenca-theme-dark.json");
+
+pub(crate) fn init_fonts(cx: &mut App) {
+    cx.text_system()
+        .add_fonts(vec![
+            Cow::Borrowed(&include_bytes!("../../assets/fonts/Geist-Regular.ttf")[..]),
+            Cow::Borrowed(&include_bytes!("../../assets/fonts/Geist-Medium.ttf")[..]),
+            Cow::Borrowed(&include_bytes!("../../assets/fonts/Geist-SemiBold.ttf")[..]),
+            Cow::Borrowed(&include_bytes!("../../assets/fonts/GeistMono-Regular.ttf")[..]),
+        ])
+        .expect("bundled Tenca fonts must load");
+}
 
 pub(crate) fn init(cx: &mut App) {
     let light: ThemeConfig =

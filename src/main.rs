@@ -36,6 +36,8 @@ fn main() {
         .with_assets(TencaAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            app::theme::init_fonts(cx);
+            app::assets::init_icons(cx);
             app::theme::init(cx);
             #[cfg(target_os = "macos")]
             cx.bind_keys([

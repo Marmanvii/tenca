@@ -3,6 +3,8 @@
   "mode": "light",
   "radius": 8,
   "radius.lg": 12,
+  "font.family": "Geist",
+  "mono_font.family": "Geist Mono",
   "colors": {
     "background": "#FBFDFC",
     "foreground": "#1A211E",
