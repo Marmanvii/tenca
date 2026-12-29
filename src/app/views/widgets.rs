@@ -138,7 +138,7 @@ pub(crate) fn centered(inner: impl IntoElement) -> Div {
         .size_full()
         .min_h_0()
         .min_w_0()
-        .py(px(30.))
+        .pt(px(30.))
         .child(inner)
 }
 
