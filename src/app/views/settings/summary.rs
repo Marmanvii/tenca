@@ -135,11 +135,7 @@ impl Tenca {
                     .rounded(px(12.))
                     .border_1()
                     .border_color(if selected { primary } else { border_color })
-                    .bg(if selected {
-                        cx.theme().accent
-                    } else {
-                        cx.theme().muted
-                    })
+                    .bg(cx.theme().muted)
                     .p_2()
                     .child(
                         Button::new(format!("summary-preset-{}", preset.id))
@@ -150,7 +146,7 @@ impl Tenca {
                             .min_h(px(52.))
                             .px_2()
                             .py_1()
-                            .selected(selected)
+                            .aria_selected(selected)
                             .toggled(selected)
                             .accessibility_label(tr!(
                                 "Use {name}",
