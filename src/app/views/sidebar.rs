@@ -378,8 +378,7 @@ impl Tenca {
             cx,
             settings_click,
         );
-        let appearance_button =
-            sidebar_appearance_button(self.config.ui.appearance, collapsed, cx);
+        let appearance_button = sidebar_appearance_button(self.config.ui.appearance, cx);
         let footer = if collapsed {
             div()
                 .v_flex()
@@ -486,7 +485,6 @@ pub(crate) fn sidebar_nav_row(
 
 fn sidebar_appearance_button(
     appearance: AppearanceMode,
-    collapsed: bool,
     cx: &mut Context<Tenca>,
 ) -> Button {
     let (icon, label) = match appearance {
@@ -494,36 +492,20 @@ fn sidebar_appearance_button(
         AppearanceMode::Dark => (IconName::Moon, tr!("Dark")),
         AppearanceMode::Light => (IconName::Sun, tr!("Light")),
     };
-    let tooltip = tr!("Appearance: {mode}", mode = label.clone());
+    let tooltip = tr!("Appearance: {mode}", mode = label);
     let muted = cx.theme().muted_foreground;
-    let foreground = cx.theme().foreground;
-    let button = Button::new("appearance-toggle")
+    Button::new("appearance-toggle")
         .accessibility_id("appearance-toggle")
         .ghost()
         .h(px(34.))
+        .w(px(34.))
         .rounded_md()
         .accessibility_label(tooltip.clone())
         .tooltip(tooltip)
-        .on_click(cx.listener(|this, _, window, cx| this.cycle_appearance(window, cx)));
-    if collapsed {
-        button.w(px(34.)).child(
+        .on_click(cx.listener(|this, _, window, cx| this.cycle_appearance(window, cx)))
+        .child(
             Icon::new(icon)
                 .size(px(18.))
                 .text_color(muted),
         )
-    } else {
-        button.px(px(9.)).flex_shrink_0().child(
-            div()
-                .h_flex()
-                .items_center()
-                .gap_2()
-                .child(Icon::new(icon).size(px(18.)).text_color(muted))
-                .child(
-                    Label::new(label)
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(foreground.opacity(0.9)),
-                ),
-        )
-    }
 }
