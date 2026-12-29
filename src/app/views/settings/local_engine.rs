@@ -396,6 +396,7 @@ impl Tenca {
                                 .child(
                                     Button::new("engine-apply")
                                         .primary()
+                                        .rounded_lg()
                                         .compact()
                                         .loading(self.engine_applying)
                                         .disabled(apply_disabled)
