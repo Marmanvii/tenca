@@ -6,6 +6,7 @@ use tenca::tr;
 
 pub(crate) mod audio;
 pub(crate) mod banners;
+pub(crate) mod chat;
 pub(crate) mod content;
 pub(crate) mod header;
 
@@ -133,7 +134,8 @@ impl Tenca {
                                 .children(rows),
                         )
                         .vertical_scrollbar(&self.transcript_scroll),
-                ),
+                )
+                .child(self.meeting_chat(path, window, cx)),
         )
     }
 }

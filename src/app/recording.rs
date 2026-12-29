@@ -376,6 +376,7 @@ impl Tenca {
                 .unwrap_or(true);
         self.route = Route::Meeting(path.clone());
         self.viewing = Some(Open { meeting });
+        self.reset_chat_panel(&path);
         self.tab = Tab::Summary;
         self.renaming = false;
         self.clear_note_edit();

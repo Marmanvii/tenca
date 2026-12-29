@@ -146,6 +146,10 @@ pub fn audio_path(meeting: &Path) -> PathBuf {
     meeting.with_extension("wav")
 }
 
+pub fn chat_path(meeting: &Path) -> PathBuf {
+    meeting.with_extension("chat.json")
+}
+
 impl Session {
     pub fn create() -> Result<Self> {
         Self::create_in(directory())
@@ -302,6 +306,15 @@ mod tests {
     fn audio_sits_next_to_the_markdown() {
         let meeting = Path::new("/tmp/2026-12-15-1437.md");
         assert_eq!(audio_path(meeting), Path::new("/tmp/2026-12-15-1437.wav"));
+    }
+
+    #[test]
+    fn chat_sidecar_sits_next_to_the_markdown() {
+        let meeting = Path::new("/tmp/2026-12-15-1437.md");
+        assert_eq!(
+            chat_path(meeting),
+            Path::new("/tmp/2026-12-15-1437.chat.json")
+        );
     }
 
     #[test]

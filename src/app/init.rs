@@ -67,6 +67,12 @@ impl Tenca {
                 .submit_on_enter(true)
                 .autocorrect(true)
         });
+        let chat_input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .placeholder(tr!("Ask about this meeting…"))
+                .auto_grow(1, 3)
+                .submit_on_enter(true)
+        });
         let transcript = cx.new(|_| LiveTranscript::new());
         let notes_weak = cx.weak_entity();
         let notes_view = cx.new(move |_| crate::app::views::live::LiveNotesCache::new(notes_weak));
@@ -125,6 +131,13 @@ impl Tenca {
                     if let InputEvent::PressEnter { shift: false, .. } = event {
                         this.add_note(window, cx);
                     }
+                }
+            }),
+            cx.subscribe_in(&chat_input, window, {
+                move |this, _, event: &InputEvent, window, cx| match event {
+                    InputEvent::Change => cx.notify(),
+                    InputEvent::PressEnter { shift: false, .. } => this.send_chat(window, cx),
+                    _ => {}
                 }
             }),
             cx.subscribe_in(&engine_model, window, {
@@ -230,6 +243,16 @@ impl Tenca {
             summary_target: None,
             summary_error: None,
             summary_preset_draft: None,
+            chat_input,
+            chat_history_scroll: ScrollHandle::new(),
+            chats: HashMap::new(),
+            chat_open: false,
+            chat_history_open: false,
+            chat_anim_seq: 0,
+            chat_pending: None,
+            chat_error: None,
+            chat_load_errors: HashMap::new(),
+            chat_clear_confirm: false,
             focus_handle: cx.focus_handle(),
             speaker: SpeakerFilter::All,
             confirm_delete: false,
@@ -325,16 +348,18 @@ impl Tenca {
             Ok("settings") => this.route = Route::Settings,
             Ok(view @ ("meeting" | "transcript" | "notes" | "summary")) => {
                 if let Some(entry) = this.sessions.first().cloned() {
-                    this.attach_title(&entry.path, title_of(&entry), window, cx);
+                    let path = entry.path.clone();
+                    this.attach_title(&path, title_of(&entry), window, cx);
                     this.viewing = Some(Open {
-                        meeting: meeting::read(&entry.path).unwrap_or_default(),
+                        meeting: meeting::read(&path).unwrap_or_default(),
                     });
                     this.tab = match view {
                         "notes" => Tab::Notes,
                         "summary" => Tab::Summary,
                         _ => Tab::Transcript,
                     };
-                    this.route = Route::Meeting(entry.path);
+                    this.route = Route::Meeting(path.clone());
+                    this.load_chat_for(&path);
                 }
             }
             _ => {}

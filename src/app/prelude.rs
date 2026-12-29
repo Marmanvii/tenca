@@ -29,9 +29,11 @@ pub use tenca::config::{
     AppearanceMode, Config, EngineMode, Language, RemoteProvider, TranscriptionMode,
     DEFAULT_SUMMARY_PRESET,
 };
+pub use tenca::chat as chat_core;
 pub use tenca::engine::{DownloadState, Engine, EngineState, EngineStatus, ModelInfo};
 pub use tenca::errors;
 pub use tenca::export::{self, ExportKind};
+pub use tenca::llm;
 pub use tenca::meeting::{self, Meeting, Note};
 pub use tenca::platform;
 pub use tenca::playback::{self, Playback};

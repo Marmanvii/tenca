@@ -267,7 +267,17 @@ impl Tenca {
                 .children(self.recording_banner(cx))
                 .children(self.notice_view(cx))
                 .child(top)
-                .child(body),
+                .child(
+                    div()
+                        .id("meetings-scroll")
+                        .accessibility_id("meetings-scroll")
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .overflow_y_scrollbar()
+                        .pb(px(24.))
+                        .child(body),
+                ),
         )
     }
 }

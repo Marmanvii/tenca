@@ -8,7 +8,7 @@ impl Tenca {
         let summary_surface = settings_surface(cx)
             .child(settings_group_heading(
                 tr!("Connection"),
-                tr!("Pick a preset or enter any OpenAI-compatible chat endpoint."),
+                tr!("Used for summaries and meeting chat. Pick a preset or enter any OpenAI-compatible chat endpoint."),
                 cx,
             ))
             .child(

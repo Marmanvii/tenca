@@ -1,0 +1,313 @@
+//! Grounded questions about one meeting, over the shared chat-completions client.
+
+pub mod store;
+
+use crate::config::SummaryConfig;
+use crate::llm::{chat_completion, LlmError};
+use crate::meeting::Meeting;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+/// Number of previous messages sent to the model (six exchanges).
+pub const HISTORY_LIMIT: usize = 12;
+
+/// Character budget for the compact answer preview in the bar.
+pub const PREVIEW_LIMIT: usize = 220;
+
+const RULES: &str = "You answer questions about one meeting. Use only facts from the meeting record below. \
+Cite transcript moments with [MM:SS] when you use them. Do not invent decisions, names, dates or action items. \
+If the record does not answer the question, say so plainly. Answer in the language of the user's question. \
+Reply in Markdown only, and do not use em dashes.";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChatRole {
+    User,
+    Assistant,
+}
+
+impl ChatRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Assistant => "assistant",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatMessage {
+    pub role: ChatRole,
+    pub content: String,
+}
+
+impl ChatMessage {
+    pub fn new(role: ChatRole, content: impl Into<String>) -> Self {
+        Self {
+            role,
+            content: content.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatThread {
+    pub messages: Vec<ChatMessage>,
+}
+
+impl ChatThread {
+    pub fn push(&mut self, role: ChatRole, content: impl Into<String>) {
+        self.messages.push(ChatMessage::new(role, content));
+    }
+
+    pub fn push_user(&mut self, content: impl Into<String>) {
+        self.push(ChatRole::User, content);
+    }
+
+    pub fn push_assistant(&mut self, content: impl Into<String>) {
+        self.push(ChatRole::Assistant, content);
+    }
+
+    /// Save one completed exchange; pending and failed questions stay in memory.
+    pub fn push_pair(&mut self, question: &str, answer: &str) {
+        self.push_user(question);
+        self.push_assistant(answer);
+    }
+
+    /// Most recent messages, oldest first, bounded to the request history window.
+    pub fn trimmed_history(&self) -> &[ChatMessage] {
+        let start = self.messages.len().saturating_sub(HISTORY_LIMIT);
+        &self.messages[start..]
+    }
+
+    pub fn last_assistant(&self) -> Option<&ChatMessage> {
+        self.messages
+            .iter()
+            .rev()
+            .find(|message| message.role == ChatRole::Assistant)
+    }
+
+    pub fn last_assistant_text(&self) -> Option<&str> {
+        self.last_assistant()
+            .map(|message| message.content.as_str())
+    }
+
+    pub fn has_messages(&self) -> bool {
+        !self.messages.is_empty()
+    }
+
+    pub fn clear(&mut self) {
+        self.messages.clear();
+    }
+}
+
+fn clock(seconds: f64) -> String {
+    let total = seconds.max(0.0) as u64;
+    format!("{:02}:{:02}", total / 60, total % 60)
+}
+
+/// Title, summary, notes and transcript, in that order, omitting empty sections.
+pub fn context(meeting: &Meeting) -> String {
+    let mut text = String::new();
+    if !meeting.title.trim().is_empty() {
+        text.push_str("Meeting: ");
+        text.push_str(meeting.title.trim());
+        text.push('\n');
+    }
+    if let Some(summary) = meeting
+        .summary
+        .as_ref()
+        .filter(|summary| !summary.markdown.trim().is_empty())
+    {
+        text.push_str(
+            "\nExisting summary (already written from this meeting, not a transcript quote):\n",
+        );
+        text.push_str(summary.markdown.trim());
+        text.push('\n');
+    }
+    if !meeting.notes.is_empty() {
+        text.push_str("\nUser notes:\n");
+        for note in &meeting.notes {
+            text.push_str(&format!("- [{}] {}\n", clock(note.at), note.text.trim()));
+        }
+    }
+    if !meeting.lines.is_empty() {
+        text.push_str("\nTranscript:\n");
+        for line in &meeting.lines {
+            let who = crate::meeting::speaker_name(line.channel, line.speaker);
+            text.push_str(&format!(
+                "[{}] {who}: {}\n",
+                clock(line.at),
+                line.text.trim()
+            ));
+        }
+    }
+    text.trim_end().to_string()
+}
+
+pub fn system_prompt(meeting: &Meeting) -> String {
+    format!("{RULES}\n\n{}", context(meeting))
+}
+
+pub fn build_messages(meeting: &Meeting, history: &[ChatMessage], question: &str) -> Vec<Value> {
+    let recent = history
+        .get(history.len().saturating_sub(HISTORY_LIMIT)..)
+        .unwrap_or(&[]);
+    let mut messages = Vec::with_capacity(recent.len() + 2);
+    messages.push(json!({
+        "role": "system",
+        "content": system_prompt(meeting),
+    }));
+    for message in recent {
+        messages.push(json!({
+            "role": message.role.as_str(),
+            "content": message.content,
+        }));
+    }
+    messages.push(json!({
+        "role": "user",
+        "content": question.trim(),
+    }));
+    messages
+}
+
+pub fn ask(
+    settings: &SummaryConfig,
+    meeting: &Meeting,
+    history: &[ChatMessage],
+    question: &str,
+) -> Result<String, LlmError> {
+    let messages = build_messages(meeting, history, question);
+    chat_completion(settings, &messages, 0.2)
+}
+
+pub fn has_context(meeting: &Meeting) -> bool {
+    !meeting.lines.is_empty()
+        || !meeting.notes.is_empty()
+        || meeting
+            .summary
+            .as_ref()
+            .is_some_and(|summary| !summary.markdown.trim().is_empty())
+}
+
+fn strip_ordered_list_prefix(text: &str) -> Option<&str> {
+    let digits = text
+        .char_indices()
+        .take_while(|(_, ch)| ch.is_ascii_digit())
+        .count();
+    if digits == 0 {
+        return None;
+    }
+    let rest = text.get(digits..)?;
+    let rest = rest
+        .strip_prefix(". ")
+        .or_else(|| rest.strip_prefix(") "))?;
+    Some(rest)
+}
+
+fn strip_inline_markdown(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '[' {
+            if let Some(close_offset) = chars[i + 1..].iter().position(|ch| *ch == ']') {
+                let close = i + 1 + close_offset;
+                if chars.get(close + 1) == Some(&'(') {
+                    if let Some(paren_offset) = chars[close + 2..].iter().position(|ch| *ch == ')')
+                    {
+                        for ch in &chars[i + 1..close] {
+                            out.push(*ch);
+                        }
+                        i = close + 3 + paren_offset;
+                        continue;
+                    }
+                }
+            }
+        }
+        match chars[i] {
+            '*' | '_' | '`' => {
+                i += 1;
+            }
+            ch => {
+                out.push(ch);
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+pub fn plain_text(text: &str) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let mut current = line.trim();
+        if current.is_empty() {
+            continue;
+        }
+        loop {
+            if let Some(rest) = current.strip_prefix('#') {
+                current = rest.trim_start_matches('#').trim_start();
+                continue;
+            }
+            if let Some(rest) = current.strip_prefix('>') {
+                current = rest.trim_start();
+                continue;
+            }
+            if let Some(rest) = current
+                .strip_prefix("- ")
+                .or_else(|| current.strip_prefix("* "))
+                .or_else(|| current.strip_prefix("+ "))
+            {
+                current = rest.trim_start();
+                continue;
+            }
+            if let Some(rest) = strip_ordered_list_prefix(current) {
+                current = rest.trim_start();
+                continue;
+            }
+            break;
+        }
+        let plain = strip_inline_markdown(current);
+        if !plain.trim().is_empty() {
+            lines.push(plain);
+        }
+    }
+    lines
+        .join(" ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Plain-text preview for the bar, bounded at a word boundary with an ellipsis.
+pub fn preview(text: &str, max_chars: usize) -> String {
+    let plain = plain_text(text);
+    let trimmed = plain.trim();
+    if max_chars == 0 {
+        return String::new();
+    }
+    if trimmed.chars().count() <= max_chars {
+        return trimmed.to_string();
+    }
+    let budget = max_chars.saturating_sub(1);
+    if budget == 0 {
+        return "…".to_string();
+    }
+    let chars: Vec<char> = trimmed.chars().collect();
+    let mut cut = budget.min(chars.len());
+    if cut < chars.len() && !chars[cut].is_whitespace() {
+        if let Some(space) = chars[..cut].iter().rposition(|ch| ch.is_whitespace()) {
+            if space > 0 {
+                cut = space;
+            }
+        }
+    }
+    let prefix: String = chars[..cut].iter().collect();
+    let prefix =
+        prefix.trim_end_matches(|ch: char| ch.is_whitespace() || matches!(ch, ',' | ';' | ':'));
+    format!("{prefix}…")
+}
+
+#[cfg(test)]
+mod tests;

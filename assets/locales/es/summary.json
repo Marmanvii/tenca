@@ -27,7 +27,7 @@
   "Name": "Nombre",
   "New preset": "Nuevo preajuste",
   "Nothing to summarize yet. This meeting has no transcript or notes.": "Aún no hay nada que resumir. Esta reunión no tiene transcripción ni notas.",
-  "Pick a preset or enter any OpenAI-compatible chat endpoint.": "Elige un preajuste o introduce cualquier endpoint de chat compatible con OpenAI.",
+  "Used for summaries and meeting chat. Pick a preset or enter any OpenAI-compatible chat endpoint.": "Se usa para resúmenes y el chat de la reunión. Elige un preajuste o introduce cualquier endpoint de chat compatible con OpenAI.",
   "Preset: {name}": "Preajuste: {name}",
   "Quick setup": "Configuración rápida",
   "Save changes": "Guardar cambios",

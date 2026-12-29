@@ -115,6 +115,7 @@ impl Tenca {
         self.clear_note_edit();
         self.transcript_scroll = ScrollHandle::new();
         self.summary_error = None;
+        self.prepare_chat_for_meeting(&entry.path, window, cx);
         self.speaker = SpeakerFilter::All;
         self.confirm_delete = false;
         self.confirm_audio_delete = false;
@@ -140,6 +141,10 @@ impl Tenca {
             }
         }
         let _ = std::fs::remove_file(session::audio_path(path));
+        let _ = chat_core::store::remove(&session::chat_path(path));
+        self.forget_chat(path);
+        self.chat_open = false;
+        self.chat_history_open = false;
         self.confirm_delete = false;
         self.confirm_audio_delete = false;
         self.undo_note = None;
