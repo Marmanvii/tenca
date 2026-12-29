@@ -235,13 +235,6 @@ impl Tenca {
             notes_card = notes_card.flex_1();
         }
 
-        let add_note = Button::new("add-note")
-            .accessibility_id("add-live-note")
-            .outline()
-            .compact()
-            .label(tr!("Add note"))
-            .tooltip(tr!("Enter saves, Shift+Enter adds a line"))
-            .on_click(cx.listener(|this, _, window, cx| this.add_note(window, cx)));
         let mut notes_pane = div()
             .v_flex()
             .gap_3()
@@ -258,15 +251,18 @@ impl Tenca {
                         self.notes.len().to_string(),
                         notes_glow,
                         cx,
-                    ))
-                    .child(div().flex_1())
-                    .child(add_note),
+                    )),
             )
             .child(
                 Textarea::new(&self.note_input)
                     .accessibility_id("live-note-input")
                     .aria_label(tr!("Add a note"))
                     .w_full(),
+            )
+            .child(
+                Label::new(tr!("Enter saves, Shift+Enter adds a line"))
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground),
             )
             .child(notes_card);
         if stack_notes {

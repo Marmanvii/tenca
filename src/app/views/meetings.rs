@@ -52,13 +52,9 @@ impl Tenca {
             )
         } else if !entries.is_empty() || searching {
             let button = Button::new("new-meeting")
+                .primary()
                 .icon(IconName::Mic)
                 .label(tr!("New meeting"));
-            let button = if self.config.ui.sidebar_collapsed {
-                button.primary()
-            } else {
-                button.outline()
-            };
             Some(button.on_click(cx.listener(|this, _, _, cx| this.start(cx))))
         } else {
             None

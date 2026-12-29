@@ -93,7 +93,7 @@ impl Tenca {
                 .primary()
                 .w_full()
                 .h(px(32.))
-                .icon(IconName::Plus)
+                .icon(IconName::Mic)
                 .tooltip(tr!("New meeting ({shortcut})", shortcut = shortcut_new))
                 .on_click(cx.listener(|this, _, _, cx| this.start(cx)));
             div()
@@ -136,7 +136,7 @@ impl Tenca {
                 .rounded_md()
                 .font_weight(FontWeight::MEDIUM)
                 .shadow_xs()
-                .icon(IconName::Plus)
+                .icon(IconName::Mic)
                 .label(tr!("New meeting"))
                 .tooltip(tr!("New meeting ({shortcut})", shortcut = shortcut_new))
                 .on_click(cx.listener(|this, _, _, cx| this.start(cx)));

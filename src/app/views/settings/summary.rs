@@ -141,9 +141,9 @@ impl Tenca {
                     .border_1()
                     .border_color(if selected { primary } else { border_color })
                     .bg(if selected {
-                        primary.opacity(0.07)
+                        primary.opacity(0.10)
                     } else {
-                        background
+                        cx.theme().popover
                     })
                     .p_2()
                     .child(
@@ -187,7 +187,7 @@ impl Tenca {
                                                         } else {
                                                             FontWeight::MEDIUM
                                                         })
-                                                        .truncate(),
+                                                        .whitespace_normal(),
                                                 ),
                                             )
                                             .children(custom_index.is_some().then(|| {
@@ -206,9 +206,10 @@ impl Tenca {
                                     .child(
                                         Label::new(instructions)
                                             .text_xs()
+                                            .line_height(rems(1.35))
                                             .text_color(muted)
                                             .w_full()
-                                            .truncate(),
+                                            .whitespace_normal(),
                                     ),
                             ),
                     );
@@ -319,6 +320,7 @@ impl Tenca {
         if self.summary_preset_draft.is_none() {
             presets_surface = presets_surface.child(
                 outline_button("summary-preset-new")
+                    .rounded_lg()
                     .icon(IconName::Plus)
                     .label(tr!("New preset"))
                     .on_click(cx.listener(|this, _, window, cx| {

@@ -27,9 +27,9 @@ impl Tenca {
                 cx.notify();
             }))
             .children(vec![
-                UiTab::new().label(tr!("Transcript")),
-                UiTab::new().label(notes_label),
-                UiTab::new().label(tr!("Summary")),
+                UiTab::new().label(tr!("Transcript")).rounded_md(),
+                UiTab::new().label(notes_label).rounded_md(),
+                UiTab::new().label(tr!("Summary")).rounded_md(),
             ]);
         tabs
     }
@@ -49,8 +49,8 @@ impl Tenca {
             .find(|entry| entry.path == path)
             .map(title_of)
             .unwrap_or_else(|| tr!("Meeting"));
-        let title_row = if self.renaming {
-            div()
+        let (title_row, actions_row) = if self.renaming {
+            let row = div()
                 .h_flex()
                 .items_center()
                 .gap_3()
@@ -77,7 +77,8 @@ impl Tenca {
                             this.refresh_sessions(cx);
                             cx.notify();
                         })),
-                )
+                );
+            (row, None)
         } else {
             let mut rename = Button::new("rename")
                 .accessibility_id("meeting-rename")
@@ -143,24 +144,23 @@ impl Tenca {
                 copy = copy.label(tr!("Copy Markdown"));
                 delete = delete.label(tr!("Delete"));
             }
-            div()
+            let title = div().w_full().min_w_0().child(
+                Label::new(title_text)
+                    .text_3xl()
+                    .line_height(rems(2.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .whitespace_normal(),
+            );
+            let actions = div()
                 .h_flex()
                 .items_center()
                 .gap(if compact_actions { px(4.) } else { px(12.) })
-                .w_full()
-                .child(
-                    div().flex_1().min_w_0().child(
-                        Label::new(title_text)
-                            .text_3xl()
-                            .line_height(rems(2.5))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .truncate(),
-                    ),
-                )
+                .flex_shrink_0()
                 .child(rename)
                 .child(reveal)
                 .child(copy)
-                .child(delete)
+                .child(delete);
+            (title, Some(actions))
         };
         let heading = div()
             .h_flex()
@@ -176,9 +176,21 @@ impl Tenca {
                     .min_w_0()
                     .child(title_row)
                     .child(
-                        Label::new(subtitle)
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground),
+                        div()
+                            .h_flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .w_full()
+                            .min_w_0()
+                            .child(
+                                Label::new(subtitle)
+                                    .text_sm()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .flex_1()
+                                    .min_w_0(),
+                            )
+                            .children(actions_row),
                     ),
             );
 
@@ -238,7 +250,30 @@ impl Tenca {
                     ),
                 ));
             }
-            let mut filter_group = div()
+            let filter_choices: Vec<SpeakerFilter> =
+                filters.iter().map(|(filter, _, _)| *filter).collect();
+            let selected_filter = filters
+                .iter()
+                .position(|(filter, _, _)| *filter == self.speaker)
+                .unwrap_or(0);
+            let filter_tabs = TabBar::new("speaker-filters")
+                .segmented()
+                .flex_1()
+                .min_w_0()
+                .selected_index(selected_filter)
+                .on_click(cx.listener(move |this, index: &usize, _, cx| {
+                    if let Some(filter) = filter_choices.get(*index) {
+                        this.speaker = *filter;
+                        this.transcript_scroll = ScrollHandle::new();
+                        cx.notify();
+                    }
+                }))
+                .children(
+                    filters
+                        .into_iter()
+                        .map(|(_, _, label)| UiTab::new().label(label).rounded_md()),
+                );
+            let filter_group = div()
                 .id("transcript-filters")
                 .h_flex()
                 .items_center()
@@ -251,30 +286,8 @@ impl Tenca {
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
                         .flex_shrink_0(),
-                );
-            for (filter, id, label) in filters {
-                let active = self.speaker == filter;
-                let button = if active {
-                    outline_button(id.clone())
-                        .flex_shrink_0()
-                        .accessibility_id(id)
-                        .border_color(cx.theme().primary)
-                        .bg(cx.theme().popover)
-                        .text_color(cx.theme().primary)
-                } else {
-                    ghost_button(id.clone())
-                        .flex_shrink_0()
-                        .accessibility_id(id)
-                };
-                filter_group = filter_group.child(button.label(label).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        this.speaker = filter;
-                        this.transcript_scroll = ScrollHandle::new();
-                        cx.notify();
-                    },
-                )));
-            }
-            let filter_group = filter_group.overflow_x_scrollbar();
+                )
+                .child(filter_tabs);
             let mut bar = toolbar(cx).child(filter_group);
             if active_line.is_some() && !self.follow_playback {
                 bar = bar.child(
