@@ -13,8 +13,16 @@ impl Tenca {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let transcript_meta = tr!("{count} lines", count = lines.len());
-        let notes_meta = tr!("{count} notes", count = notes.len());
+        let transcript_meta = if lines.len() == 1 {
+            tr!("{count} line", count = 1)
+        } else {
+            tr!("{count} lines", count = lines.len())
+        };
+        let notes_meta = if notes.len() == 1 {
+            tr!("{count} note", count = 1)
+        } else {
+            tr!("{count} notes", count = notes.len())
+        };
         let summary_meta = if summary
             .as_ref()
             .is_some_and(|entry| !entry.markdown.trim().is_empty())

@@ -96,6 +96,8 @@
   "{n} meetings match \"{query}\"": "{n} meetings match \"{query}\"",
   "{n} transcript lines": "{n} transcript lines",
   "{position} of {duration}": "{position} of {duration}",
+  "{count} line": "{count} line",
+  "{count} note": "{count} note",
   "{count} notes": "{count} notes",
   "{who} ({count})": "{who} ({count})"
 }

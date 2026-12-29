@@ -38,9 +38,14 @@ impl Tenca {
         let input_disabled = !has_context || store_error.is_some();
 
         if !self.chat_open {
+            let focus = window
+                .use_keyed_state("chat-dock-open-focus", cx, |_, cx| cx.focus_handle())
+                .read(cx)
+                .clone();
             let primary = cx.theme().primary;
             let muted = cx.theme().muted_foreground;
             let hover_bg = cx.theme().muted.opacity(0.35);
+            let focus_bg = cx.theme().muted.opacity(0.55);
             let mut dock = div()
                 .v_flex()
                 .w_full()
@@ -59,10 +64,13 @@ impl Tenca {
                         .pt_2()
                         .pb_1()
                         .cursor_pointer()
+                        .track_focus(&focus)
+                        .tab_index(0)
                         .role(gpui::Role::Button)
                         .aria_label(tr!("Ask about this meeting"))
                         .aria_expanded(false)
                         .hover(move |style| style.bg(hover_bg))
+                        .focus_visible(move |style| style.bg(focus_bg))
                         .on_click(cx.listener(|this, _, window, cx| this.open_chat(window, cx)))
                         .child(
                             Icon::new(IconName::Sparkles)
