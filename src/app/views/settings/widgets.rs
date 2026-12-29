@@ -51,6 +51,7 @@ pub(crate) fn settings_group_heading(
     detail: impl Into<SharedString>,
     cx: &mut Context<Tenca>,
 ) -> Div {
+    let detail = detail.into();
     div()
         .v_flex()
         .gap_1()
@@ -60,11 +61,11 @@ pub(crate) fn settings_group_heading(
                 .text_base()
                 .font_weight(FontWeight::SEMIBOLD),
         )
-        .child(
+        .children((!detail.is_empty()).then(|| {
             Label::new(detail)
                 .text_xs()
-                .text_color(cx.theme().muted_foreground),
-        )
+                .text_color(cx.theme().muted_foreground)
+        }))
 }
 
 pub(crate) fn settings_option(

@@ -371,11 +371,6 @@ impl Tenca {
                                             Label::new(tr!("Available models"))
                                                 .text_base()
                                                 .font_weight(FontWeight::MEDIUM),
-                                        )
-                                        .child(
-                                            Label::new(tr!("Downloaded models can be selected. Delete removes the cached files."))
-                                                .text_xs()
-                                                .text_color(cx.theme().muted_foreground),
                                         ),
                                 )
                                 .child(model_list),

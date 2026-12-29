@@ -21,7 +21,7 @@ impl Tenca {
                     .w_full()
                     .child(settings_group_heading(
                         tr!("Source"),
-                        tr!("Choose where Tenca sends meeting audio for transcription."),
+                        "",
                         cx,
                     ))
                     .child(
@@ -59,7 +59,7 @@ impl Tenca {
                     .w_full()
                     .child(settings_group_heading(
                         tr!("Mode"),
-                        tr!("Pick when the transcript is written."),
+                        "",
                         cx,
                     ))
                     .child(

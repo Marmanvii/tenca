@@ -21,7 +21,7 @@ impl Tenca {
         settings_surface(cx)
             .child(settings_group_heading(
                 tr!("Appearance"),
-                tr!("Choose a light or dark interface, or follow the system."),
+                "",
                 cx,
             ))
             .child(
@@ -68,7 +68,7 @@ impl Tenca {
         settings_surface(cx)
             .child(settings_group_heading(
                 tr!("Language"),
-                tr!("Choose the language Tenca uses for its interface."),
+                "",
                 cx,
             ))
             .child(div().h_flex().items_stretch().gap_3().w_full().children(
