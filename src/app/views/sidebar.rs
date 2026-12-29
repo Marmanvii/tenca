@@ -418,7 +418,8 @@ pub(crate) fn sidebar_nav_row(
     cx: &mut Context<Tenca>,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
-    let primary = cx.theme().primary;
+    let accent = cx.theme().accent;
+    let accent_foreground = cx.theme().accent_foreground;
     let foreground = cx.theme().foreground;
     let muted = cx.theme().muted_foreground;
     let label: SharedString = label.into();
@@ -432,7 +433,7 @@ pub(crate) fn sidebar_nav_row(
         .accessibility_label(label.clone())
         .on_click(on_click);
     if active {
-        button = button.bg(primary.opacity(0.09));
+        button = button.bg(accent);
     }
     if collapsed {
         button
@@ -440,7 +441,7 @@ pub(crate) fn sidebar_nav_row(
             .child(
                 Icon::new(icon)
                     .size(px(18.))
-                    .text_color(if active { primary } else { muted }),
+                    .text_color(if active { accent_foreground } else { muted }),
             )
     } else {
         button.child(
@@ -451,7 +452,7 @@ pub(crate) fn sidebar_nav_row(
                 .w_full()
                 .min_w_0()
                 .child(Icon::new(icon).size(px(18.)).text_color(if active {
-                    primary
+                    accent_foreground
                 } else {
                     muted
                 }))
@@ -464,7 +465,7 @@ pub(crate) fn sidebar_nav_row(
                             FontWeight::MEDIUM
                         })
                         .text_color(if active {
-                            foreground
+                            accent_foreground
                         } else {
                             foreground.opacity(0.9)
                         }),

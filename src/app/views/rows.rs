@@ -73,7 +73,8 @@ pub(crate) fn sidebar_library_row(
     cx: &mut Context<Tenca>,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
-    let primary = cx.theme().primary;
+    let accent = cx.theme().accent;
+    let accent_foreground = cx.theme().accent_foreground;
     let foreground = cx.theme().foreground;
     let muted = cx.theme().muted_foreground;
     let title = title_of(entry);
@@ -89,7 +90,7 @@ pub(crate) fn sidebar_library_row(
         .accessibility_label(title.clone())
         .on_click(on_click);
     if active {
-        button = button.bg(primary.opacity(0.09));
+        button = button.bg(accent);
     }
     button.child(
         div()
@@ -108,14 +109,14 @@ pub(crate) fn sidebar_library_row(
                     .flex_shrink_0()
                     .rounded_md()
                     .bg(if active {
-                        primary.opacity(0.12)
+                        cx.theme().popover
                     } else {
                         cx.theme().secondary
                     })
                     .child(
                         Icon::new(IconName::FileText)
                             .size(px(16.))
-                            .text_color(if active { primary } else { muted }),
+                            .text_color(if active { accent_foreground } else { muted }),
                     ),
             )
             .child(
@@ -132,10 +133,15 @@ pub(crate) fn sidebar_library_row(
                             } else {
                                 FontWeight::MEDIUM
                             })
-                            .text_color(foreground)
+                            .text_color(if active { accent_foreground } else { foreground })
                             .truncate(),
                     )
-                    .child(Label::new(date).text_xs().text_color(muted).truncate()),
+                    .child(
+                        Label::new(date)
+                            .text_xs()
+                            .text_color(if active { accent_foreground } else { muted })
+                            .truncate(),
+                    ),
             ),
     )
 }

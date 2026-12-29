@@ -43,9 +43,9 @@ impl Tenca {
                 .pt(px(4.))
                 .children(SettingsSection::ALL.into_iter().map(|target| {
                     let active = section == target;
-                    let active_bg = cx.theme().primary.opacity(0.08);
+                    let active_bg = cx.theme().accent;
                     let base_bg = cx.theme().background;
-                    let primary = cx.theme().primary;
+                    let active_fg = cx.theme().accent_foreground;
                     let foreground = cx.theme().foreground;
                     let muted = cx.theme().muted_foreground;
                     Button::new(format!("settings-nav-{}", target.slug()))
@@ -68,7 +68,7 @@ impl Tenca {
                                 .w_full()
                                 .min_w_0()
                                 .child(Icon::new(target.icon()).text_color(if active {
-                                    primary
+                                    active_fg
                                 } else {
                                     muted
                                 }))
@@ -86,7 +86,7 @@ impl Tenca {
                                                 } else {
                                                     FontWeight::MEDIUM
                                                 })
-                                                .text_color(foreground),
+                                                .text_color(if active { active_fg } else { foreground }),
                                         )
                                         .child(
                                             Label::new(target.description())
@@ -124,9 +124,9 @@ impl Tenca {
             let tabs = div().h_flex().items_center().gap_1().w_full().children(
                 SettingsSection::ALL.into_iter().map(|target| {
                     let active = section == target;
-                    let active_bg = cx.theme().primary.opacity(0.08);
+                    let active_bg = cx.theme().accent;
                     let base_bg = cx.theme().background;
-                    let primary = cx.theme().primary;
+                    let active_fg = cx.theme().accent_foreground;
                     let foreground = cx.theme().foreground;
                     let muted = cx.theme().muted_foreground;
                     Button::new(format!("settings-tab-{}", target.slug()))
@@ -146,7 +146,7 @@ impl Tenca {
                                 .items_center()
                                 .gap_2()
                                 .child(Icon::new(target.icon()).text_color(if active {
-                                    primary
+                                    active_fg
                                 } else {
                                     muted
                                 }))
@@ -158,7 +158,7 @@ impl Tenca {
                                         } else {
                                             FontWeight::MEDIUM
                                         })
-                                        .text_color(foreground),
+                                        .text_color(if active { active_fg } else { foreground }),
                                 ),
                         )
                 }),
