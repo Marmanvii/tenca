@@ -86,9 +86,7 @@ impl Tenca {
                 .gap_2()
                 .w_full()
                 .rounded(px(12.))
-                .border_1()
-                .border_color(cx.theme().border)
-                .bg(cx.theme().popover)
+                .bg(cx.theme().muted)
                 .p_3()
                 .child(
                     div()
@@ -187,7 +185,7 @@ impl Tenca {
                         } else {
                             cx.theme().muted_foreground
                         };
-                        let hover_bg = cx.theme().muted.opacity(0.55);
+                        let hover_bg = cx.theme().background;
                         let indicator_border = if selected {
                             cx.theme().primary
                         } else if cached {
@@ -210,18 +208,18 @@ impl Tenca {
                             .border_color(if selected {
                                 cx.theme().primary
                             } else if cached {
-                                cx.theme().border
-                            } else {
                                 cx.theme().border.opacity(0.7)
+                            } else {
+                                cx.theme().border.opacity(0.5)
                             })
                             .px_3()
                             .py_3()
                             .bg(if selected {
-                                cx.theme().primary.opacity(0.10)
+                                cx.theme().accent
                             } else if cached {
-                                cx.theme().popover
+                                cx.theme().muted
                             } else {
-                                cx.theme().popover.opacity(0.55)
+                                cx.theme().muted.opacity(0.5)
                             });
                         if cached && !selected {
                             row = row.cursor_pointer().hover(move |style| style.bg(hover_bg));
@@ -371,11 +369,6 @@ impl Tenca {
                                             Label::new(tr!("Available models"))
                                                 .text_base()
                                                 .font_weight(FontWeight::MEDIUM),
-                                        )
-                                        .child(
-                                            Label::new(tr!("Downloaded models can be selected. Delete removes the cached files."))
-                                                .text_xs()
-                                                .text_color(cx.theme().muted_foreground),
                                         ),
                                 )
                                 .child(model_list),

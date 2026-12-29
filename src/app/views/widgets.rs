@@ -112,19 +112,19 @@ pub(crate) fn column(width: f32) -> Div {
         .gap_5()
         .w_full()
         .max_w(px(width))
-        .h_full()
         .min_h_0()
         .px(px(38.))
-        .py(px(30.))
 }
 
 pub(crate) fn centered(inner: impl IntoElement) -> Div {
     div()
         .h_flex()
+        .items_stretch()
         .justify_center()
         .size_full()
         .min_h_0()
         .min_w_0()
+        .pt(px(30.))
         .child(inner)
 }
 

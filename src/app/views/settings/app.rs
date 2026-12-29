@@ -18,12 +18,11 @@ impl Tenca {
 
     pub(crate) fn appearance_card(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let appearance = self.config.ui.appearance;
-        settings_surface(cx)
-            .child(settings_group_heading(
-                tr!("Appearance"),
-                tr!("Choose a light or dark interface, or follow the system."),
-                cx,
-            ))
+        div()
+            .v_flex()
+            .gap_3()
+            .w_full()
+            .child(settings_group_heading(tr!("Appearance"), "", cx))
             .child(
                 div()
                     .h_flex()
@@ -65,12 +64,11 @@ impl Tenca {
 
     pub(crate) fn language_card(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let language = self.config.ui.language;
-        settings_surface(cx)
-            .child(settings_group_heading(
-                tr!("Language"),
-                tr!("Choose the language Tenca uses for its interface."),
-                cx,
-            ))
+        div()
+            .v_flex()
+            .gap_3()
+            .w_full()
+            .child(settings_group_heading(tr!("Language"), "", cx))
             .child(div().h_flex().items_stretch().gap_3().w_full().children(
                 Language::ALL.into_iter().map(|option| {
                     let selected = language == option;

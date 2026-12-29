@@ -6,6 +6,7 @@ pub use gpui_kit::base::ElementExt;
 pub use gpui_kit::component::button::*;
 pub use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 pub use gpui_kit::component::label::Label;
+pub use gpui_kit::component::list::{ListDelegate, ListItem, ListState};
 pub use gpui_kit::component::menu::{
     ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem,
 };

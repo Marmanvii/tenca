@@ -51,6 +51,7 @@ pub(crate) fn settings_group_heading(
     detail: impl Into<SharedString>,
     cx: &mut Context<Tenca>,
 ) -> Div {
+    let detail = detail.into();
     div()
         .v_flex()
         .gap_1()
@@ -60,11 +61,11 @@ pub(crate) fn settings_group_heading(
                 .text_base()
                 .font_weight(FontWeight::SEMIBOLD),
         )
-        .child(
+        .children((!detail.is_empty()).then(|| {
             Label::new(detail)
                 .text_xs()
-                .text_color(cx.theme().muted_foreground),
-        )
+                .text_color(cx.theme().muted_foreground)
+        }))
 }
 
 pub(crate) fn settings_option(
@@ -78,19 +79,24 @@ pub(crate) fn settings_option(
     on_click: impl Fn(&mut Tenca, &mut Window, &mut Context<Tenca>) + 'static,
 ) -> impl IntoElement {
     let background = if selected {
-        cx.theme().primary.opacity(0.09)
+        cx.theme().accent
     } else {
-        cx.theme().popover
+        cx.theme().muted
     };
     let border = if selected {
         cx.theme().primary
     } else {
-        cx.theme().border
+        cx.theme().border.opacity(0.7)
     };
     let icon_color = if selected {
-        cx.theme().primary
+        cx.theme().accent_foreground
     } else {
         cx.theme().muted_foreground
+    };
+    let title_color = if selected {
+        cx.theme().accent_foreground
+    } else {
+        cx.theme().foreground
     };
     Button::new(id)
         .ghost()
@@ -139,12 +145,12 @@ pub(crate) fn settings_option(
                                     Label::new(title)
                                         .text_base()
                                         .font_weight(FontWeight::MEDIUM)
-                                        .text_color(cx.theme().foreground),
+                                        .text_color(title_color),
                                 ),
                         )
                         .children(
                             selected
-                                .then(|| Icon::new(IconName::Check).text_color(cx.theme().primary)),
+                                .then(|| Icon::new(IconName::Check).text_color(cx.theme().accent_foreground)),
                         ),
                 )
                 .child(
