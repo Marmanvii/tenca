@@ -29,13 +29,6 @@ impl Tenca {
                                 Label::new(tr!("Quick setup"))
                                     .text_sm()
                                     .font_weight(FontWeight::MEDIUM),
-                            )
-                            .child(
-                                Label::new(tr!(
-                                    "Fill the endpoint and model for a known provider."
-                                ))
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground),
                             ),
                     )
                     .child(

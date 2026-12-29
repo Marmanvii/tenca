@@ -15,7 +15,6 @@
   "Detailed": "Detallado",
   "e.g. Client update": "p. ej., Actualización para cliente",
   "Edit preset": "Editar preajuste",
-  "Fill the endpoint and model for a known provider.": "Rellena el endpoint y el modelo de un proveedor conocido.",
   "Focus on what happens next. List decisions and action items as Markdown task list items (`- [ ]`), each with an owner and due date when the meeting states one. Add a short overview only when the outcome needs context.": "Céntrate en lo que viene después. Enumera las decisiones y las tareas pendientes como elementos de lista de tareas de Markdown (`- [ ]`), cada uno con un responsable y una fecha límite cuando la reunión lo indique. Añade un resumen breve solo cuando el resultado necesite contexto.",
   "Give the preset a name.": "Dale un nombre al preajuste.",
   "Instructions": "Instrucciones",
