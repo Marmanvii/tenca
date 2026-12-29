@@ -118,9 +118,7 @@ impl Tenca {
                 .items_center()
                 .gap_2()
                 .w_full()
-                .px(px(6.))
-                .pt(px(2.))
-                .child(brand_mark())
+                .child(div().ml(px(-4.)).child(brand_mark()))
                 .child(
                     div().flex_1().min_w_0().child(
                         Label::new("Tenca")
