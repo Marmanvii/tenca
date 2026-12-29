@@ -24,18 +24,13 @@ impl Tenca {
             SettingsSection::Recordings => self.settings_recordings(cx),
             SettingsSection::App => self.settings_app(cx),
         };
-        let top = div()
-            .v_flex()
-            .gap_4()
-            .w_full()
-            .child(page_heading(
-                IconName::Settings,
-                tr!("Settings"),
-                tr!("Configure how Tenca transcribes, summarizes and stores meetings."),
-                div(),
-                cx,
-            ))
-            .child(divider(cx));
+        let top = div().v_flex().gap_4().w_full().child(page_heading(
+            IconName::Settings,
+            tr!("Settings"),
+            "",
+            div(),
+            cx,
+        ));
         let section_heading =
             settings_section_header(section.icon(), section.label(), section.intro(), cx);
 

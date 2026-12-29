@@ -183,6 +183,8 @@ pub(crate) fn page_heading(
     actions: impl IntoElement,
     cx: &mut Context<Tenca>,
 ) -> Div {
+    let subtitle: SharedString = subtitle.into();
+    let muted = cx.theme().muted_foreground;
     div()
         .h_flex()
         .items_center()
@@ -209,11 +211,9 @@ pub(crate) fn page_heading(
                                 .line_height(rems(2.5))
                                 .font_weight(FontWeight::SEMIBOLD),
                         )
-                        .child(
-                            Label::new(subtitle)
-                                .text_sm()
-                                .text_color(cx.theme().muted_foreground),
-                        ),
+                        .children((!subtitle.is_empty()).then(|| {
+                            Label::new(subtitle).text_sm().text_color(muted)
+                        })),
                 ),
         )
         .child(div().flex_shrink_0().child(actions))

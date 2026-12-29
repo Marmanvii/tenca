@@ -21,11 +21,7 @@ impl Tenca {
                 n => tr!("{n} meetings match \"{query}\"", n = n, query = query),
             }
         } else {
-            match count {
-                0 => tr!("No meetings yet"),
-                1 => tr!("1 meeting"),
-                n => tr!("{n} meetings", n = n),
-            }
+            String::new()
         };
 
         let action = if self.handle.is_some() {
@@ -247,18 +243,13 @@ impl Tenca {
             card(cx).child(list)
         };
 
-        let top = div()
-            .v_flex()
-            .gap_4()
-            .w_full()
-            .child(page_heading(
-                IconName::Inbox,
-                tr!("Meetings"),
-                subtitle,
-                actions,
-                cx,
-            ))
-            .child(divider(cx));
+        let top = div().v_flex().gap_4().w_full().child(page_heading(
+            IconName::Inbox,
+            tr!("Meetings"),
+            subtitle,
+            actions,
+            cx,
+        ));
 
         centered(
             column(760.)
