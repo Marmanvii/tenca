@@ -88,7 +88,7 @@ impl Tenca {
                 }));
             div()
                 .h_flex()
-                .items_start()
+                .items_stretch()
                 .gap_6()
                 .w_full()
                 .flex_1()
@@ -100,15 +100,18 @@ impl Tenca {
                         .accessibility_id("settings-scroll")
                         .flex_1()
                         .min_w_0()
-                        .h_full()
                         .min_h_0()
                         .overflow_y_scrollbar()
-                        .v_flex()
-                        .gap_5()
                         .w_full()
-                        .pb(px(24.))
-                        .child(section_heading)
-                        .child(content),
+                        .child(
+                            div()
+                                .v_flex()
+                                .gap_5()
+                                .w_full()
+                                .pb(px(24.))
+                                .child(section_heading)
+                                .child(content),
+                        ),
                 )
         } else {
             let tabs = div().h_flex().items_center().gap_1().w_full().children(
@@ -169,16 +172,19 @@ impl Tenca {
                         .accessibility_id("settings-scroll")
                         .flex_1()
                         .min_w_0()
-                        .h_full()
                         .min_h_0()
                         .overflow_y_scrollbar()
-                        .v_flex()
-                        .gap_5()
                         .w_full()
-                        .pt(px(4.))
-                        .pb(px(24.))
-                        .child(section_heading)
-                        .child(content),
+                        .child(
+                            div()
+                                .v_flex()
+                                .gap_5()
+                                .w_full()
+                                .pt(px(4.))
+                                .pb(px(24.))
+                                .child(section_heading)
+                                .child(content),
+                        ),
                 )
         };
 
