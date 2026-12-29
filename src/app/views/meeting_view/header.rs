@@ -5,33 +5,60 @@ use crate::app::*;
 use tenca::tr;
 
 impl Tenca {
-    pub(crate) fn meeting_tabs(&mut self, notes: &[Note], cx: &mut Context<Self>) -> TabBar {
-        let notes_label = if notes.is_empty() {
-            tr!("Notes")
+    pub(crate) fn meeting_tabs(
+        &mut self,
+        lines: &[meeting::Line],
+        notes: &[Note],
+        summary: &Option<meeting::Summary>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let transcript_meta = tr!("{count} lines", count = lines.len());
+        let notes_meta = tr!("{count} notes", count = notes.len());
+        let summary_meta = if summary
+            .as_ref()
+            .is_some_and(|entry| !entry.markdown.trim().is_empty())
+        {
+            tr!("Ready")
         } else {
-            tr!("Notes ({count})", count = notes.len())
+            tr!("No summary yet")
         };
-        let tabs = TabBar::new("meeting-tabs")
-            .segmented()
-            .selected_index(match self.tab {
-                Tab::Transcript => 0,
-                Tab::Notes => 1,
-                Tab::Summary => 2,
-            })
-            .on_click(cx.listener(|this, index: &usize, _window, cx| {
-                this.tab = match *index {
-                    0 => Tab::Transcript,
-                    1 => Tab::Notes,
-                    _ => Tab::Summary,
-                };
-                cx.notify();
-            }))
-            .children(vec![
-                UiTab::new().label(tr!("Transcript")).rounded(cx.theme().radius),
-                UiTab::new().label(notes_label).rounded(cx.theme().radius),
-                UiTab::new().label(tr!("Summary")).rounded(cx.theme().radius),
-            ]);
-        tabs
+        div().w_full().px(px(10.)).pt(px(10.)).child(
+            div()
+                .h_flex()
+                .items_stretch()
+                .gap_1()
+                .w_full()
+                .p_1()
+                .rounded(px(12.))
+                .bg(cx.theme().muted)
+                .child(meeting_tab(
+                    "meeting-tab-transcript",
+                    IconName::FileText,
+                    tr!("Transcript"),
+                    transcript_meta,
+                    self.tab == Tab::Transcript,
+                    Tab::Transcript,
+                    cx,
+                ))
+                .child(meeting_tab(
+                    "meeting-tab-notes",
+                    IconName::NotebookPen,
+                    tr!("Notes"),
+                    notes_meta,
+                    self.tab == Tab::Notes,
+                    Tab::Notes,
+                    cx,
+                ))
+                .child(meeting_tab(
+                    "meeting-tab-summary",
+                    IconName::Sparkles,
+                    tr!("Summary"),
+                    summary_meta,
+                    self.tab == Tab::Summary,
+                    Tab::Summary,
+                    cx,
+                )),
+        )
     }
 
     pub(crate) fn meeting_heading(
@@ -253,7 +280,16 @@ impl Tenca {
                 .flex_1()
                 .min_w_0()
                 .child(filter_tabs);
-            let mut bar = toolbar(cx).child(filter_group);
+            let mut bar = div()
+                .h_flex()
+                .items_center()
+                .gap_2()
+                .w_full()
+                .px(px(12.))
+                .py(px(8.))
+                .border_b_1()
+                .border_color(cx.theme().border)
+                .child(filter_group);
             if active_line.is_some() && !self.follow_playback {
                 bar = bar.child(
                     primary_outline_button("current-line", cx)
@@ -306,4 +342,90 @@ impl Tenca {
             None
         }
     }
+}
+
+fn meeting_tab(
+    id: &'static str,
+    icon: IconName,
+    title: String,
+    meta: String,
+    selected: bool,
+    target: Tab,
+    cx: &mut Context<Tenca>,
+) -> Div {
+    let accent = cx.theme().accent;
+    let accent_foreground = cx.theme().accent_foreground;
+    let primary = cx.theme().primary;
+    let muted = cx.theme().muted;
+    let muted_foreground = cx.theme().muted_foreground;
+    let title_color = if selected {
+        accent_foreground
+    } else {
+        muted_foreground
+    };
+    let meta_color = if selected {
+        accent_foreground.opacity(0.78)
+    } else {
+        muted_foreground.opacity(0.85)
+    };
+    let hover_bg = if selected {
+        accent
+    } else {
+        muted.opacity(0.55)
+    };
+    div()
+        .id(id)
+        .h_flex()
+        .items_center()
+        .gap_2()
+        .flex_1()
+        .min_w_0()
+        .px(px(10.))
+        .py(px(8.))
+        .rounded(cx.theme().radius)
+        .border_1()
+        .border_color(if selected {
+            primary.opacity(0.35)
+        } else {
+            primary.opacity(0.0)
+        })
+        .bg(if selected {
+            accent
+        } else {
+            muted.opacity(0.0)
+        })
+        .cursor_pointer()
+        .hover(move |style| style.bg(hover_bg))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.tab = target;
+            cx.notify();
+        }))
+        .child(
+            Icon::new(icon)
+                .size(px(16.))
+                .text_color(if selected { primary } else { muted_foreground }),
+        )
+        .child(
+            div()
+                .v_flex()
+                .gap(px(1.))
+                .min_w_0()
+                .child(
+                    Label::new(title)
+                        .text_sm()
+                        .font_weight(if selected {
+                            FontWeight::SEMIBOLD
+                        } else {
+                            FontWeight::MEDIUM
+                        })
+                        .text_color(title_color)
+                        .truncate(),
+                )
+                .child(
+                    Label::new(meta)
+                        .text_xs()
+                        .text_color(meta_color)
+                        .truncate(),
+                ),
+        )
 }

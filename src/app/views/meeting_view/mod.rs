@@ -54,11 +54,10 @@ impl Tenca {
             Tab::Notes => (self.meeting_notes_rows(path, &notes, cx), None),
             Tab::Summary => (self.meeting_summary_rows(path, &summary, cx), None),
         };
-        let tabs = self.meeting_tabs(&notes, cx);
+        let tabs = self.meeting_tabs(&lines, &notes, &summary, cx);
         let top = self.meeting_heading(path, subtitle, cx);
-        let tabs_row = div().h_flex().w_full().child(tabs);
         let filter_bar = self.meeting_filter_bar(path, &lines, active_line, cx);
-        let audio_card = if has_audio {
+        let audio_strip = if has_audio {
             self.meeting_audio_card(path, &audio_path, window, cx)
         } else {
             None
@@ -86,43 +85,71 @@ impl Tenca {
             }
         }
 
-        centered(
-            column(760.)
-                .children(self.recording_banner(cx))
-                .children(self.notice_view(cx))
-                .child(top)
-                .children(audio_card)
-                .child(tabs_row)
-                .children(delete_banner)
-                .children(audio_delete_banner)
-                .children(note_undo_banner)
-                .children(summary_undo_banner)
-                .children(filter_bar)
-                .child(
-                    div()
-                        .relative()
-                        .v_flex()
-                        .flex_1()
-                        .min_h_0()
-                        .w_full()
-                        .child(
-                            div()
-                                .id("meeting-body")
-                                .v_flex()
-                                .size_full()
-                                .overflow_y_scroll()
-                                .track_scroll(&self.transcript_scroll)
-                                .on_scroll(cx.listener(|this, _: &ScrollEvent, _, cx| {
-                                    if this.follow_playback {
-                                        this.follow_playback = false;
-                                        cx.notify();
-                                    }
-                                }))
-                                .children(rows),
-                        )
-                        .vertical_scrollbar(&self.transcript_scroll),
-                )
-                .child(self.meeting_chat(path, window, cx)),
-        )
+        let workspace = div()
+            .v_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .rounded(px(12.))
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().popover)
+            .overflow_hidden()
+            .children(audio_strip)
+            .child(tabs)
+            .child(
+                div()
+                    .relative()
+                    .v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .children(filter_bar)
+                    .child(
+                        div()
+                            .id("meeting-body")
+                            .v_flex()
+                            .flex_1()
+                            .min_h_0()
+                            .w_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.transcript_scroll)
+                            .on_scroll(cx.listener(|this, _: &ScrollEvent, _, cx| {
+                                if this.follow_playback {
+                                    this.follow_playback = false;
+                                    cx.notify();
+                                }
+                            }))
+                            .children(rows),
+                    )
+                    .vertical_scrollbar(&self.transcript_scroll),
+            )
+            .child(self.meeting_chat(path, window, cx));
+
+        div()
+            .h_flex()
+            .items_stretch()
+            .justify_center()
+            .size_full()
+            .min_h_0()
+            .min_w_0()
+            .pt(px(30.))
+            .child(
+                div()
+                    .v_flex()
+                    .gap_5()
+                    .w_full()
+                    .max_w(px(840.))
+                    .min_h_0()
+                    .px(px(38.))
+                    .children(self.recording_banner(cx))
+                    .children(self.notice_view(cx))
+                    .child(top)
+                    .children(delete_banner)
+                    .children(audio_delete_banner)
+                    .children(note_undo_banner)
+                    .children(summary_undo_banner)
+                    .child(workspace),
+            )
     }
 }
