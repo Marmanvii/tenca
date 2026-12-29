@@ -184,7 +184,7 @@ impl Tenca {
                     .track_focus(&focus)
                     .tab_index(0)
                     .focus_visible(|style| style.bg(cx.theme().muted.opacity(0.6)))
-                    .hover(|style| style.bg(cx.theme().muted))
+                    .hover(|style| style.bg(cx.theme().list_hover))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if let Some(entry) = this
                             .sessions

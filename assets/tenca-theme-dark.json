@@ -73,6 +73,7 @@
     "scrollbar.thumb.background": "#4D5861",
     "scrollbar.thumb.hover.background": "#A9B2B9",
     "switch.background": "#4D5861",
-    "switch.thumb.background": "#EEF1F3"
+    "switch.thumb.background": "#EEF1F3",
+    "list.hover.background": "#22272B"
   }
 }
