@@ -1,6 +1,5 @@
 {
   "Add a note": "Añade una nota",
-  "Add note": "Añadir nota",
   "Checking permissions and input…": "Revisando permisos y entrada…",
   "Checking the endpoint, permissions and input…": "Revisando el endpoint, los permisos y la entrada…",
   "Couldn't delete the recording: {reason}.": "No se pudo eliminar la grabación: {reason}.",

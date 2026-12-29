@@ -1,3 +1,4 @@
+use crate::app::assets::{PROVIDER_OLLAMA_ASSET, PROVIDER_OPENROUTER_ASSET};
 use crate::app::prelude::*;
 use crate::app::views::*;
 use crate::app::*;
@@ -45,7 +46,16 @@ impl Tenca {
                             .flex_shrink_0()
                             .child(
                                 outline_button("preset-openrouter")
-                                    .label("OpenRouter")
+                                    .accessibility_id("preset-openrouter")
+                                    .accessibility_label("OpenRouter")
+                                    .tooltip("OpenRouter")
+                                    .child(
+                                        svg()
+                                            .path(PROVIDER_OPENROUTER_ASSET)
+                                            .size(px(18.))
+                                            .text_color(cx.theme().foreground),
+                                    )
+                                    .child(Label::new("OpenRouter").text_sm())
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.apply_summary_preset(
                                             "https://openrouter.ai/api/v1",
@@ -55,16 +65,27 @@ impl Tenca {
                                         )
                                     })),
                             )
-                            .child(outline_button("preset-ollama").label("Ollama").on_click(
-                                cx.listener(|this, _, window, cx| {
-                                    this.apply_summary_preset(
-                                        "http://127.0.0.1:11434/v1",
-                                        "llama3.2",
-                                        window,
-                                        cx,
+                            .child(
+                                outline_button("preset-ollama")
+                                    .accessibility_id("preset-ollama")
+                                    .accessibility_label("Ollama")
+                                    .tooltip("Ollama")
+                                    .child(
+                                        svg()
+                                            .path(PROVIDER_OLLAMA_ASSET)
+                                            .size(px(18.))
+                                            .text_color(cx.theme().foreground),
                                     )
-                                }),
-                            )),
+                                    .child(Label::new("Ollama").text_sm())
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.apply_summary_preset(
+                                            "http://127.0.0.1:11434/v1",
+                                            "llama3.2",
+                                            window,
+                                            cx,
+                                        )
+                                    })),
+                            ),
                     ),
             )
             .child(field_block(
@@ -116,13 +137,13 @@ impl Tenca {
                     .items_center()
                     .gap_2()
                     .w_full()
-                    .rounded_lg()
+                    .rounded(px(12.))
                     .border_1()
                     .border_color(if selected { primary } else { border_color })
                     .bg(if selected {
-                        primary.opacity(0.07)
+                        primary.opacity(0.10)
                     } else {
-                        background
+                        cx.theme().popover
                     })
                     .p_2()
                     .child(
@@ -166,7 +187,7 @@ impl Tenca {
                                                         } else {
                                                             FontWeight::MEDIUM
                                                         })
-                                                        .truncate(),
+                                                        .whitespace_normal(),
                                                 ),
                                             )
                                             .children(custom_index.is_some().then(|| {
@@ -185,9 +206,10 @@ impl Tenca {
                                     .child(
                                         Label::new(instructions)
                                             .text_xs()
+                                            .line_height(rems(1.35))
                                             .text_color(muted)
                                             .w_full()
-                                            .truncate(),
+                                            .whitespace_normal(),
                                     ),
                             ),
                     );
@@ -224,7 +246,7 @@ impl Tenca {
                 .v_flex()
                 .gap_3()
                 .w_full()
-                .rounded_lg()
+                .rounded(px(12.))
                 .border_1()
                 .border_color(border_color)
                 .bg(background)
@@ -298,6 +320,7 @@ impl Tenca {
         if self.summary_preset_draft.is_none() {
             presets_surface = presets_surface.child(
                 outline_button("summary-preset-new")
+                    .rounded(px(12.))
                     .icon(IconName::Plus)
                     .label(tr!("New preset"))
                     .on_click(cx.listener(|this, _, window, cx| {

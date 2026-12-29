@@ -2,7 +2,6 @@ use crate::app::prelude::*;
 use crate::app::util::*;
 use crate::app::views::*;
 use crate::app::*;
-use tenca::tr;
 
 pub(crate) mod audio;
 pub(crate) mod banners;
@@ -30,12 +29,7 @@ impl Tenca {
             .and_then(|stem| stem.to_str())
             .unwrap_or_default()
             .to_string();
-        let line_label = match lines.len() {
-            0 => tr!("no transcript"),
-            1 => tr!("1 transcript line"),
-            n => tr!("{n} transcript lines", n = n),
-        };
-        let subtitle = tr!("{date}, {lines}", date = when(&name), lines = line_label);
+        let subtitle = when(&name);
         let audio_path = session::audio_path(path);
         let has_audio = audio_path.is_file();
         let active_line = self
@@ -46,13 +40,6 @@ impl Tenca {
                 let position = player.progress() as f64 * player.duration();
                 meeting::active_line(&lines, position)
             });
-
-        let sidebar_width = if self.config.ui.sidebar_collapsed {
-            64.
-        } else {
-            272.
-        };
-        let compact_actions = window.viewport_size().width - px(sidebar_width) < px(700.);
 
         let (rows, active_child) = match self.tab {
             Tab::Transcript => self.meeting_transcript_rows(
@@ -68,7 +55,7 @@ impl Tenca {
             Tab::Summary => (self.meeting_summary_rows(path, &summary, cx), None),
         };
         let tabs = self.meeting_tabs(&notes, cx);
-        let top = self.meeting_heading(path, subtitle, compact_actions, cx);
+        let top = self.meeting_heading(path, subtitle, cx);
         let tabs_row = div().h_flex().w_full().child(tabs);
         let filter_bar = self.meeting_filter_bar(path, &lines, active_line, cx);
         let audio_card = if has_audio {

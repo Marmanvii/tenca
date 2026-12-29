@@ -1,7 +1,6 @@
 use crate::app::assets::TENCA_ICON_ASSET;
 use crate::app::prelude::*;
 use crate::app::*;
-use gpui::Animation;
 use tenca::tr;
 
 pub(crate) const PANE_HEADER_HEIGHT: f32 = 32.;
@@ -25,30 +24,15 @@ pub(crate) fn count_label(text: impl Into<SharedString>, cx: &mut App) -> Div {
     )
 }
 
-pub(crate) fn count_pulse(
-    id: impl Into<ElementId>,
-    text: impl Into<SharedString>,
-    cx: &mut App,
-) -> impl IntoElement {
-    let primary = cx.theme().primary;
-    count_label(text, cx).with_animation(
-        id,
-        Animation::new(COUNT_PULSE_DURATION)
-            .with_easing(ease_out_cubic)
-            .with_max_fps(24.0),
-        move |el, delta| el.bg(primary.opacity(0.16 * (1.0 - delta))),
-    )
-}
-
 pub(crate) fn brand_mark() -> Img {
-    img(TENCA_ICON_ASSET).size(px(40.)).flex_shrink_0()
+    img(TENCA_ICON_ASSET).size(px(38.)).flex_shrink_0()
 }
 
 pub(crate) fn card(cx: &mut Context<Tenca>) -> Div {
     div()
         .v_flex()
         .w_full()
-        .rounded_lg()
+        .rounded(px(12.))
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().popover)
@@ -128,7 +112,7 @@ pub(crate) fn toolbar(cx: &mut Context<Tenca>) -> Div {
         .items_center()
         .gap_2()
         .w_full()
-        .rounded_lg()
+        .rounded(px(12.))
         .border_1()
         .border_color(cx.theme().border)
         .bg(cx.theme().muted)
@@ -144,8 +128,8 @@ pub(crate) fn column(width: f32) -> Div {
         .max_w(px(width))
         .h_full()
         .min_h_0()
-        .px(px(32.))
-        .py(px(32.))
+        .px(px(38.))
+        .py(px(30.))
 }
 
 pub(crate) fn centered(inner: impl IntoElement) -> Div {
@@ -163,15 +147,13 @@ pub(crate) fn page_icon(icon: IconName, cx: &mut Context<Tenca>) -> Div {
         .h_flex()
         .items_center()
         .justify_center()
-        .size(px(42.))
+        .size(px(36.))
         .flex_shrink_0()
-        .rounded_lg()
+        .rounded(px(10.))
         .bg(cx.theme().muted)
-        .border_1()
-        .border_color(cx.theme().border)
         .child(
             Icon::new(icon)
-                .size(px(20.))
+                .size(px(18.))
                 .text_color(cx.theme().muted_foreground),
         )
 }
@@ -183,6 +165,8 @@ pub(crate) fn page_heading(
     actions: impl IntoElement,
     cx: &mut Context<Tenca>,
 ) -> Div {
+    let subtitle: SharedString = subtitle.into();
+    let muted = cx.theme().muted_foreground;
     div()
         .h_flex()
         .items_center()
@@ -206,14 +190,12 @@ pub(crate) fn page_heading(
                         .child(
                             Label::new(title)
                                 .text_3xl()
-                                .line_height(rems(2.5))
+                                .line_height(rems(2.375))
                                 .font_weight(FontWeight::SEMIBOLD),
                         )
-                        .child(
-                            Label::new(subtitle)
-                                .text_sm()
-                                .text_color(cx.theme().muted_foreground),
-                        ),
+                        .children((!subtitle.is_empty()).then(|| {
+                            Label::new(subtitle).text_sm().text_color(muted)
+                        })),
                 ),
         )
         .child(div().flex_shrink_0().child(actions))

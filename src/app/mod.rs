@@ -112,28 +112,6 @@ impl SettingsSection {
         }
     }
 
-    fn description(self) -> String {
-        match self {
-            Self::Transcription => tr!("Engine, models and timing"),
-            Self::Summary => tr!("Model, chat and auto summary"),
-            Self::Recordings => tr!("Meeting folder and files"),
-            Self::App => tr!("Appearance, language, updates and uninstall"),
-        }
-    }
-
-    fn intro(self) -> String {
-        match self {
-            Self::Transcription => {
-                tr!("Choose where audio is transcribed and when the transcript appears.")
-            }
-            Self::Summary => {
-                tr!("Send finished transcripts and notes to an OpenAI-compatible model for summaries and meeting chat.")
-            }
-            Self::Recordings => tr!("Where Tenca keeps meeting notes and audio files."),
-            Self::App => tr!("Theme, language, version, updates and removing Tenca from this Mac."),
-        }
-    }
-
     fn icon(self) -> IconName {
         match self {
             Self::Transcription => IconName::AudioLines,
@@ -543,21 +521,6 @@ impl Tenca {
         self.copied
             .as_ref()
             .is_some_and(|flash| flash.target == target && flash.path == path)
-    }
-
-    pub(crate) fn count_changed(&mut self, key: &'static str, count: usize) -> bool {
-        let now = Instant::now();
-        match self.pulse_seen.get(key).copied() {
-            Some((previous, _)) if previous != count => {
-                self.pulse_seen.insert(key, (count, Some(now)));
-                true
-            }
-            Some((_, Some(started))) => now.duration_since(started) < COUNT_PULSE_DURATION,
-            _ => {
-                self.pulse_seen.insert(key, (count, None));
-                false
-            }
-        }
     }
 
     pub(crate) fn count_pulse_active(&self, key: &'static str) -> bool {

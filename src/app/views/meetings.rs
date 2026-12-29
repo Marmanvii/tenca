@@ -21,11 +21,7 @@ impl Tenca {
                 n => tr!("{n} meetings match \"{query}\"", n = n, query = query),
             }
         } else {
-            match count {
-                0 => tr!("No meetings yet"),
-                1 => tr!("1 meeting"),
-                n => tr!("{n} meetings", n = n),
-            }
+            String::new()
         };
 
         let action = if self.handle.is_some() {
@@ -51,13 +47,11 @@ impl Tenca {
                     })),
             )
         } else if !entries.is_empty() || searching {
-            Some(
-                Button::new("new-meeting")
-                    .primary()
-                    .icon(IconName::Mic)
-                    .label(tr!("New meeting"))
-                    .on_click(cx.listener(|this, _, _, cx| this.start(cx))),
-            )
+            let button = Button::new("new-meeting")
+                .primary()
+                .icon(IconName::Mic)
+                .label(tr!("New meeting"));
+            Some(button.on_click(cx.listener(|this, _, _, cx| this.start(cx))))
         } else {
             None
         };
@@ -185,12 +179,12 @@ impl Tenca {
                     .gap_3()
                     .w_full()
                     .px_4()
-                    .py_3()
+                    .py(px(13.))
                     .cursor_pointer()
                     .track_focus(&focus)
                     .tab_index(0)
                     .focus_visible(|style| style.bg(cx.theme().muted.opacity(0.6)))
-                    .hover(|style| style.bg(cx.theme().muted))
+                    .hover(|style| style.bg(cx.theme().list_hover))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if let Some(entry) = this
                             .sessions
@@ -215,9 +209,9 @@ impl Tenca {
                             .h_flex()
                             .items_center()
                             .justify_center()
-                            .w(px(32.))
-                            .h(px(32.))
-                            .rounded_md()
+                            .w(px(34.))
+                            .h(px(34.))
+                            .rounded(px(10.))
                             .bg(cx.theme().muted)
                             .child(
                                 Icon::new(IconName::FileText)
@@ -232,7 +226,7 @@ impl Tenca {
                             .min_w_0()
                             .child(
                                 Label::new(title_of(entry))
-                                    .text_base()
+                                    .text_sm()
                                     .font_weight(FontWeight::MEDIUM),
                             )
                             .child(
@@ -249,21 +243,16 @@ impl Tenca {
             card(cx).child(list)
         };
 
-        let top = div()
-            .v_flex()
-            .gap_4()
-            .w_full()
-            .child(page_heading(
-                IconName::Inbox,
-                tr!("Meetings"),
-                subtitle,
-                actions,
-                cx,
-            ))
-            .child(divider(cx));
+        let top = div().v_flex().gap_4().w_full().child(page_heading(
+            IconName::Inbox,
+            tr!("Meetings"),
+            subtitle,
+            actions,
+            cx,
+        ));
 
         centered(
-            column(760.)
+            column(800.)
                 .children(self.recording_banner(cx))
                 .children(self.notice_view(cx))
                 .child(top)

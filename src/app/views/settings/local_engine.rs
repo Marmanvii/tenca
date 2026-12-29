@@ -65,7 +65,7 @@ impl Tenca {
                 }
                 EngineState::Stopped => (
                     tr!("Not running. Start a meeting to start it."),
-                    cx.theme().muted_foreground,
+                    cx.theme().foreground,
                 ),
                 EngineState::Remote => (String::new(), cx.theme().muted_foreground),
             };
@@ -85,6 +85,11 @@ impl Tenca {
                 .v_flex()
                 .gap_2()
                 .w_full()
+                .rounded(px(12.))
+                .border_1()
+                .border_color(cx.theme().border)
+                .bg(cx.theme().popover)
+                .p_3()
                 .child(
                     div()
                         .h_flex()
@@ -136,6 +141,7 @@ impl Tenca {
             let model_list =
                 div()
                     .v_flex()
+                    .gap_2()
                     .w_full()
                     .children(self.engine_models.iter().enumerate().map(|(index, model)| {
                         let cached = self.model_cache.get(&model.id).copied().unwrap_or(false);
@@ -199,18 +205,24 @@ impl Tenca {
                             .items_center()
                             .gap_3()
                             .w_full()
+                            .rounded(px(12.))
+                            .border_1()
+                            .border_color(if selected {
+                                cx.theme().primary
+                            } else if cached {
+                                cx.theme().border
+                            } else {
+                                cx.theme().border.opacity(0.7)
+                            })
                             .px_3()
                             .py_3()
                             .bg(if selected {
-                                cx.theme().primary.opacity(0.08)
+                                cx.theme().primary.opacity(0.10)
                             } else if cached {
-                                cx.theme().background
+                                cx.theme().popover
                             } else {
-                                cx.theme().background.opacity(0.0)
+                                cx.theme().popover.opacity(0.55)
                             });
-                        if index > 0 {
-                            row = row.border_t_1().border_color(cx.theme().border);
-                        }
                         if cached && !selected {
                             row = row.cursor_pointer().hover(move |style| style.bg(hover_bg));
                         }
@@ -384,6 +396,7 @@ impl Tenca {
                                 .child(
                                     Button::new("engine-apply")
                                         .primary()
+                                        .rounded(px(12.))
                                         .compact()
                                         .loading(self.engine_applying)
                                         .disabled(apply_disabled)
