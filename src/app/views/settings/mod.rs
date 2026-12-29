@@ -24,14 +24,6 @@ impl Tenca {
             SettingsSection::Recordings => self.settings_recordings(cx),
             SettingsSection::App => self.settings_app(cx),
         };
-        let content = div()
-            .v_flex()
-            .gap(px(10.))
-            .w_full()
-            .rounded(px(12.))
-            .bg(cx.theme().muted)
-            .p(px(10.))
-            .child(content);
         let top = div().v_flex().gap_4().w_full().child(page_heading(
             IconName::Settings,
             tr!("Settings"),
