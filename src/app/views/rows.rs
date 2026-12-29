@@ -342,7 +342,8 @@ pub(crate) fn saved_note_row(
                 .ghost()
                 .compact()
                 .icon(IconName::SquarePen)
-                .label(tr!("Edit"))
+                .tooltip(tr!("Edit"))
+                .accessibility_label(tr!("Edit"))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     let text = this
                         .viewing
@@ -359,7 +360,8 @@ pub(crate) fn saved_note_row(
                 .custom(danger_ghost(cx))
                 .compact()
                 .icon(IconName::Trash)
-                .label(tr!("Delete"))
+                .tooltip(tr!("Delete"))
+                .accessibility_label(tr!("Delete"))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.request_delete_note(&delete_path, index, cx)
                 })),

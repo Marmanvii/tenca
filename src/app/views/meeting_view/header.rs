@@ -23,7 +23,7 @@ impl Tenca {
         } else {
             tr!("No summary yet")
         };
-        div().w_full().px(px(10.)).pt(px(10.)).child(
+        div().w_full().px(px(10.)).pt(px(10.)).pb(px(10.)).child(
             div()
                 .h_flex()
                 .items_stretch()
