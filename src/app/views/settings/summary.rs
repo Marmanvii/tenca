@@ -339,11 +339,6 @@ impl Tenca {
                             Label::new(tr!("Summarize when a recording stops"))
                                 .text_sm()
                                 .font_weight(FontWeight::MEDIUM),
-                        )
-                        .child(
-                            Label::new(tr!("Creates a summary automatically after each meeting."))
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground),
                         ),
                 )
                 .child(
