@@ -32,65 +32,80 @@ impl Tenca {
         let busy = self.chat_pending.is_some();
         let history_open = self.chat_history_open;
         let clear_confirm = self.chat_clear_confirm;
-
-        if !self.chat_open {
-            let focus = window
-                .use_keyed_state("chat-pill-focus", cx, |_, cx| cx.focus_handle())
-                .read(cx)
-                .clone();
-            let primary = cx.theme().primary;
-            let muted = cx.theme().muted_foreground;
-            let hover_bg = cx.theme().muted.opacity(0.6);
-            let focus_bg = hover_bg;
-            let pill = div()
-                .id("chat-pill")
-                .h_flex()
-                .items_center()
-                .gap_2()
-                .h(px(36.))
-                .px(px(12.))
-                .rounded_full()
-                .border_1()
-                .border_color(cx.theme().border)
-                .bg(cx.theme().popover)
-                .shadow_sm()
-                .cursor_pointer()
-                .track_focus(&focus)
-                .tab_index(0)
-                .role(gpui::Role::Button)
-                .aria_label(tr!("Ask about this meeting"))
-                .aria_expanded(false)
-                .hover(move |style| style.bg(hover_bg))
-                .focus_visible(move |style| style.bg(focus_bg))
-                .on_click(cx.listener(|this, _, window, cx| this.open_chat(window, cx)))
-                .child(
-                    Icon::new(IconName::Sparkles)
-                        .size(px(15.))
-                        .text_color(primary),
-                )
-                .child(
-                    Label::new(tr!("Ask about this meeting"))
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM),
-                )
-                .child(
-                    Icon::new(IconName::ChevronUp)
-                        .size(px(13.))
-                        .text_color(muted),
-                );
-            return div()
-                .w_full()
-                .h_flex()
-                .justify_end()
-                .flex_shrink_0()
-                .child(pill)
-                .into_any_element();
-        }
-
         let input_text = self.chat_input.read(cx).value().trim().to_string();
         let can_send =
             configured && has_context && store_error.is_none() && !busy && !input_text.is_empty();
         let input_disabled = !has_context || store_error.is_some();
+
+        if !self.chat_open {
+            let focus = window
+                .use_keyed_state("chat-dock-open-focus", cx, |_, cx| cx.focus_handle())
+                .read(cx)
+                .clone();
+            let primary = cx.theme().primary;
+            let muted = cx.theme().muted_foreground;
+            let hover_bg = cx.theme().muted.opacity(0.35);
+            let focus_bg = cx.theme().muted.opacity(0.55);
+            let mut dock = div()
+                .v_flex()
+                .w_full()
+                .flex_shrink_0()
+                .border_t_1()
+                .border_color(cx.theme().border)
+                .bg(cx.theme().muted.opacity(0.28))
+                .child(
+                    div()
+                        .id("chat-dock-open")
+                        .h_flex()
+                        .items_center()
+                        .gap_2()
+                        .w_full()
+                        .px_3()
+                        .pt_2()
+                        .pb_1()
+                        .cursor_pointer()
+                        .track_focus(&focus)
+                        .tab_index(0)
+                        .role(gpui::Role::Button)
+                        .aria_label(tr!("Ask about this meeting"))
+                        .aria_expanded(false)
+                        .hover(move |style| style.bg(hover_bg))
+                        .focus_visible(move |style| style.bg(focus_bg))
+                        .on_click(cx.listener(|this, _, window, cx| this.open_chat(window, cx)))
+                        .child(
+                            Icon::new(IconName::Sparkles)
+                                .size(px(15.))
+                                .text_color(primary),
+                        )
+                        .child(
+                            Label::new(tr!("Ask about this meeting"))
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD),
+                        )
+                        .child(
+                            div().flex_1().min_w_0().child(
+                                Label::new(tr!(
+                                    "Answers use the transcript, notes and summary"
+                                ))
+                                .text_xs()
+                                .text_color(muted)
+                                .truncate(),
+                            ),
+                        )
+                        .child(
+                            Icon::new(IconName::ChevronUp)
+                                .size(px(13.))
+                                .text_color(muted),
+                        ),
+                );
+            if !configured {
+                dock = dock.child(setup_block(cx));
+            }
+            return dock
+                .child(self.chat_composer(cx, can_send, input_disabled, false))
+                .into_any_element();
+        }
+
         let scroll_max =
             px(((window.viewport_size().height.as_f32() - 540.).clamp(180., 420.) - 110.).max(70.));
         let last_answer = thread.last_assistant_text().map(chat_core::plain_text);
@@ -136,43 +151,7 @@ impl Tenca {
             bar_children.push(divider_line(cx));
         }
 
-        let send = Button::new("chat-send")
-            .accessibility_id("chat-send")
-            .primary()
-            .compact()
-            .icon(IconName::Send)
-            .label(tr!("Send"))
-            .disabled(!can_send)
-            .on_click(cx.listener(|this, _, window, cx| this.send_chat(window, cx)));
-        let composer = div()
-            .h_flex()
-            .items_center()
-            .gap_2()
-            .w_full()
-            .px_2()
-            .py_2()
-            .child(
-                div().flex_1().min_w_0().child(
-                    Textarea::new(&self.chat_input)
-                        .accessibility_id("chat-input")
-                        .aria_label(tr!("Ask about this meeting"))
-                        .appearance(false)
-                        .bordered(false)
-                        .disabled(input_disabled)
-                        .w_full(),
-                ),
-            )
-            .child(send)
-            .child(
-                Button::new("chat-minimize")
-                    .accessibility_id("chat-minimize")
-                    .ghost()
-                    .compact()
-                    .icon(IconName::ChevronDown)
-                    .accessibility_label(tr!("Minimize chat"))
-                    .tooltip(tr!("Minimize chat"))
-                    .on_click(cx.listener(|this, _, _, cx| this.minimize_chat(cx))),
-            );
+        let composer = self.chat_composer(cx, can_send, input_disabled, true);
         let mut content: Vec<AnyElement> = Vec::new();
         if history_open {
             let clear_disabled = busy || (!thread.has_messages() && store_error.is_none());
@@ -301,11 +280,9 @@ impl Tenca {
             .relative()
             .w_full()
             .v_flex()
-            .rounded_lg()
-            .border_1()
+            .border_t_1()
             .border_color(cx.theme().border)
-            .bg(cx.theme().popover)
-            .shadow_sm()
+            .bg(cx.theme().muted.opacity(0.28))
             .overflow_hidden()
             .children(content)
             .with_animation(
@@ -326,6 +303,64 @@ impl Tenca {
             .flex_shrink_0()
             .child(bar)
             .into_any_element()
+    }
+
+    fn chat_composer(
+        &mut self,
+        cx: &mut Context<Self>,
+        can_send: bool,
+        input_disabled: bool,
+        show_minimize: bool,
+    ) -> Div {
+        let send = Button::new("chat-send")
+            .accessibility_id("chat-send")
+            .primary()
+            .compact()
+            .icon(IconName::Send)
+            .label(tr!("Send"))
+            .disabled(!can_send)
+            .on_click(cx.listener(|this, _, window, cx| this.send_chat(window, cx)));
+        let mut composer = div()
+            .h_flex()
+            .items_center()
+            .gap_2()
+            .w_full()
+            .px_3()
+            .py_2()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .bg(cx.theme().background)
+                    .px_2()
+                    .py_1()
+                    .child(
+                        Textarea::new(&self.chat_input)
+                            .accessibility_id("chat-input")
+                            .aria_label(tr!("Ask about this meeting"))
+                            .appearance(false)
+                            .bordered(false)
+                            .disabled(input_disabled)
+                            .w_full(),
+                    ),
+            )
+            .child(send);
+        if show_minimize {
+            composer = composer.child(
+                Button::new("chat-minimize")
+                    .accessibility_id("chat-minimize")
+                    .ghost()
+                    .compact()
+                    .icon(IconName::ChevronDown)
+                    .accessibility_label(tr!("Minimize chat"))
+                    .tooltip(tr!("Minimize chat"))
+                    .on_click(cx.listener(|this, _, _, cx| this.minimize_chat(cx))),
+            );
+        }
+        composer
     }
 }
 

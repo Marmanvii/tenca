@@ -368,22 +368,45 @@ impl Tenca {
             this.live = false;
             cx.notify();
         });
-        let footer = div()
-            .v_flex()
-            .w_full()
-            .pt_2()
-            .border_t_1()
-            .border_color(border.opacity(0.8))
-            .child(sidebar_nav_row(
-                "settings",
-                IconName::Settings,
-                tr!("Settings"),
-                settings_active,
-                collapsed,
-                settings_trailing,
-                cx,
-                settings_click,
-            ));
+        let settings_row = sidebar_nav_row(
+            "settings",
+            IconName::Settings,
+            tr!("Settings"),
+            settings_active,
+            collapsed,
+            settings_trailing,
+            cx,
+            settings_click,
+        );
+        let appearance_button = sidebar_appearance_button(self.config.ui.appearance, cx);
+        let footer = if collapsed {
+            div()
+                .v_flex()
+                .items_center()
+                .gap_1()
+                .w_full()
+                .pt_2()
+                .border_t_1()
+                .border_color(border.opacity(0.8))
+                .child(settings_row)
+                .child(appearance_button)
+        } else {
+            div()
+                .v_flex()
+                .w_full()
+                .pt_2()
+                .border_t_1()
+                .border_color(border.opacity(0.8))
+                .child(
+                    div()
+                        .h_flex()
+                        .items_center()
+                        .gap_1()
+                        .w_full()
+                        .child(div().flex_1().min_w_0().child(settings_row))
+                        .child(appearance_button),
+                )
+        };
 
         root.child(header)
             .child(body)
@@ -458,4 +481,31 @@ pub(crate) fn sidebar_nav_row(
                 .children(trailing),
         )
     }
+}
+
+fn sidebar_appearance_button(
+    appearance: AppearanceMode,
+    cx: &mut Context<Tenca>,
+) -> Button {
+    let (icon, label) = match appearance {
+        AppearanceMode::System => (IconName::Monitor, tr!("System")),
+        AppearanceMode::Dark => (IconName::Moon, tr!("Dark")),
+        AppearanceMode::Light => (IconName::Sun, tr!("Light")),
+    };
+    let tooltip = tr!("Appearance: {mode}", mode = label);
+    let muted = cx.theme().muted_foreground;
+    Button::new("appearance-toggle")
+        .accessibility_id("appearance-toggle")
+        .ghost()
+        .h(px(34.))
+        .w(px(34.))
+        .rounded_md()
+        .accessibility_label(tooltip.clone())
+        .tooltip(tooltip)
+        .on_click(cx.listener(|this, _, window, cx| this.cycle_appearance(window, cx)))
+        .child(
+            Icon::new(icon)
+                .size(px(18.))
+                .text_color(muted),
+        )
 }

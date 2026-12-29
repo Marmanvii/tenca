@@ -74,4 +74,13 @@ impl Tenca {
         apply(appearance, Some(window), cx);
         cx.notify();
     }
+
+    pub(crate) fn cycle_appearance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let next = match self.config.ui.appearance {
+            AppearanceMode::System => AppearanceMode::Dark,
+            AppearanceMode::Dark => AppearanceMode::Light,
+            AppearanceMode::Light => AppearanceMode::System,
+        };
+        self.set_appearance(next, window, cx);
+    }
 }

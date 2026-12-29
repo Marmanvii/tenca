@@ -37,162 +37,156 @@ impl Tenca {
             None => (tr!("Play"), IconName::Play),
         };
         let play_path = path.to_path_buf();
+        let bar_bounds = self.audio_bar_bounds.clone();
+        let bar_path = path.to_path_buf();
+        let keys_path = path.to_path_buf();
+        let keys_audio = audio_path.to_path_buf();
+        let key_duration = duration.max(0.001);
+        let fraction = progress.clamp(0.0, 1.0);
+        let scrubber_focus = window
+            .use_keyed_state("audio-scrubber-focus", cx, |_, cx| cx.focus_handle())
+            .read(cx)
+            .clone();
+
         Some(
-            card(cx)
-                .p_4()
+            div()
+                .h_flex()
+                .items_center()
                 .gap_3()
+                .w_full()
+                .px_3()
+                .py_2()
+                .border_b_1()
+                .border_color(cx.theme().border)
+                .flex_shrink_0()
+                .child(
+                    Button::new("audio-toggle")
+                        .accessibility_id("audio-toggle")
+                        .primary()
+                        .compact()
+                        .flex_shrink_0()
+                        .rounded(cx.theme().radius)
+                        .icon(icon)
+                        .accessibility_label(label.clone())
+                        .tooltip(label)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.toggle_audio(&play_path, cx)
+                        })),
+                )
                 .child(
                     div()
-                        .h_flex()
-                        .items_center()
-                        .gap_3()
-                        .w_full()
-                        .child(icon_tile(IconName::AudioLines, cx))
+                        .v_flex()
+                        .gap(px(1.))
+                        .flex_shrink_0()
                         .child(
-                            div()
-                                .v_flex()
-                                .gap(px(2.))
-                                .flex_1()
-                                .min_w_0()
-                                .child(
-                                    Label::new(tr!("Meeting audio"))
-                                        .text_base()
-                                        .font_weight(FontWeight::MEDIUM),
-                                )
-                                .child(
-                                    Label::new(tr!("WAV, 16 kHz, {time}", time = clock(duration)))
-                                        .text_xs()
-                                        .text_color(cx.theme().muted_foreground),
-                                ),
+                            Label::new(tr!("Meeting audio"))
+                                .text_sm()
+                                .font_weight(FontWeight::MEDIUM),
                         )
                         .child(
-                            primary_outline_button("audio-toggle", cx)
-                                .icon(icon)
-                                .label(label)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.toggle_audio(&play_path, cx)
-                                })),
-                        )
-                        .child(
-                            Button::new("audio-delete")
-                                .custom(danger_ghost(cx))
-                                .compact()
-                                .icon(IconName::Trash)
-                                .label(tr!("Delete audio"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.stop_playback();
-                                    this.confirm_delete = false;
-                                    this.confirm_audio_delete = true;
-                                    cx.notify();
-                                })),
+                            Label::new(tr!("WAV, 16 kHz, {time}", time = clock(duration)))
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground),
                         ),
                 )
                 .child(
                     div()
-                        .h_flex()
-                        .items_center()
-                        .gap_3()
-                        .w_full()
-                        .child({
-                            let bar_bounds = self.audio_bar_bounds.clone();
-                            let bar_path = path.to_path_buf();
-                            let keys_path = path.to_path_buf();
-                            let keys_audio = audio_path.to_path_buf();
-                            let key_duration = duration.max(0.001);
-                            let fraction = progress.clamp(0.0, 1.0);
-                            let scrubber_focus = window
-                                .use_keyed_state("audio-scrubber-focus", cx, |_, cx| {
-                                    cx.focus_handle()
-                                })
-                                .read(cx)
-                                .clone();
-                            div()
-                                .id("audio-scrubber")
-                                .relative()
-                                .flex_1()
-                                .min_w_0()
-                                .py(px(5.))
-                                .rounded_full()
-                                .cursor_pointer()
-                                .track_focus(&scrubber_focus)
-                                .tab_index(0)
-                                .role(gpui::Role::Slider)
-                                .aria_label(tr!("Meeting audio position"))
-                                .aria_value(tr!(
-                                    "{position} of {duration}",
-                                    position = clock(fraction as f64 * duration),
-                                    duration = clock(duration)
-                                ))
-                                .focus_visible(|style| style.bg(cx.theme().muted.opacity(0.45)))
-                                .on_key_down(cx.listener(
-                                    move |this, event: &KeyDownEvent, _, cx| {
-                                        let key = event.keystroke.key.as_str();
-                                        let current = this
-                                            .playback
-                                            .as_ref()
-                                            .filter(|player| player.path() == keys_audio.as_path())
-                                            .map(|player| player.progress() as f64)
-                                            .unwrap_or(0.0);
-                                        let next = match key {
-                                            "left" => current - 5.0 / key_duration,
-                                            "right" => current + 5.0 / key_duration,
-                                            "home" => 0.0,
-                                            "end" => 1.0,
-                                            _ => return,
-                                        };
-                                        cx.stop_propagation();
-                                        this.seek_audio(
-                                            &keys_path,
-                                            next.clamp(0.0, 1.0) as f32,
-                                            cx,
-                                        );
-                                    },
-                                ))
-                                .hover(|style| style.bg(cx.theme().muted.opacity(0.45)))
-                                .on_prepaint(move |bounds, _, _| bar_bounds.set(bounds))
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                                        let bounds = this.audio_bar_bounds.get();
-                                        let width = bounds.size.width;
-                                        if width > px(0.) {
-                                            let offset = (event.position.x - bounds.left())
-                                                .clamp(px(0.), width);
-                                            this.seek_audio(&bar_path, offset / width, cx);
-                                        }
-                                    }),
-                                )
-                                .child(progress_bar(
-                                    "audio-progress",
-                                    tr!("Meeting audio progress"),
-                                    fraction,
-                                    false,
-                                    cx,
-                                ))
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .top(px(2.))
-                                        .left(relative(fraction))
-                                        .ml(px(-6.))
-                                        .size(px(12.))
-                                        .rounded_full()
-                                        .bg(cx.theme().background)
-                                        .border_2()
-                                        .border_color(cx.theme().primary)
-                                        .shadow_sm(),
-                                )
-                        })
+                        .id("audio-scrubber")
+                        .relative()
+                        .flex_1()
+                        .min_w_0()
+                        .py(px(5.))
+                        .rounded_full()
+                        .cursor_pointer()
+                        .track_focus(&scrubber_focus)
+                        .tab_index(0)
+                        .role(gpui::Role::Slider)
+                        .aria_label(tr!("Meeting audio position"))
+                        .aria_value(tr!(
+                            "{position} of {duration}",
+                            position = clock(fraction as f64 * duration),
+                            duration = clock(duration)
+                        ))
+                        .focus_visible(|style| style.bg(cx.theme().muted.opacity(0.45)))
+                        .on_key_down(cx.listener(
+                            move |this, event: &KeyDownEvent, _, cx| {
+                                let key = event.keystroke.key.as_str();
+                                let current = this
+                                    .playback
+                                    .as_ref()
+                                    .filter(|player| player.path() == keys_audio.as_path())
+                                    .map(|player| player.progress() as f64)
+                                    .unwrap_or(0.0);
+                                let next = match key {
+                                    "left" => current - 5.0 / key_duration,
+                                    "right" => current + 5.0 / key_duration,
+                                    "home" => 0.0,
+                                    "end" => 1.0,
+                                    _ => return,
+                                };
+                                cx.stop_propagation();
+                                this.seek_audio(&keys_path, next.clamp(0.0, 1.0) as f32, cx);
+                            },
+                        ))
+                        .hover(|style| style.bg(cx.theme().muted.opacity(0.45)))
+                        .on_prepaint(move |bounds, _, _| bar_bounds.set(bounds))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                                let bounds = this.audio_bar_bounds.get();
+                                let width = bounds.size.width;
+                                if width > px(0.) {
+                                    let offset = (event.position.x - bounds.left())
+                                        .clamp(px(0.), width);
+                                    this.seek_audio(&bar_path, offset / width, cx);
+                                }
+                            }),
+                        )
+                        .child(progress_bar(
+                            "audio-progress",
+                            tr!("Meeting audio progress"),
+                            fraction,
+                            false,
+                            cx,
+                        ))
                         .child(
-                            Label::new(format!(
-                                "{} / {}",
-                                clock(progress as f64 * duration),
-                                clock(duration)
-                            ))
-                            .text_xs()
-                            .font_family(cx.theme().mono_font_family.clone())
-                            .text_color(cx.theme().muted_foreground),
+                            div()
+                                .absolute()
+                                .top(px(2.))
+                                .left(relative(fraction))
+                                .ml(px(-6.))
+                                .size(px(12.))
+                                .rounded_full()
+                                .bg(cx.theme().background)
+                                .border_2()
+                                .border_color(cx.theme().primary)
+                                .shadow_sm(),
                         ),
+                )
+                .child(
+                    Label::new(format!(
+                        "{} / {}",
+                        clock(progress as f64 * duration),
+                        clock(duration)
+                    ))
+                    .text_xs()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .text_color(cx.theme().muted_foreground),
+                )
+                .child(
+                    Button::new("audio-delete")
+                        .custom(danger_ghost(cx))
+                        .compact()
+                        .flex_shrink_0()
+                        .icon(IconName::Trash)
+                        .accessibility_label(tr!("Delete audio"))
+                        .tooltip(tr!("Delete audio"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.stop_playback();
+                            this.confirm_delete = false;
+                            this.confirm_audio_delete = true;
+                            cx.notify();
+                        })),
                 ),
         )
     }

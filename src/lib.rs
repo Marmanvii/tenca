@@ -19,6 +19,7 @@ pub mod single;
 pub mod store;
 pub mod stream;
 pub mod summarize;
+pub mod summary_doc;
 pub mod system;
 pub mod tray;
 pub mod uninstall;

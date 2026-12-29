@@ -1,6 +1,7 @@
 {
   "Any server with POST /audio/transcriptions. API key and language are optional.": "Any server with POST /audio/transcriptions. API key and language are optional.",
   "API key": "API key",
+  "Appearance: {mode}": "Appearance: {mode}",
   "Cancel": "Cancel",
   "Deepgram listen API. Requires an API key; the default model is nova-3.": "Deepgram listen API. Requires an API key; the default model is nova-3.",
   "Delete": "Delete",
