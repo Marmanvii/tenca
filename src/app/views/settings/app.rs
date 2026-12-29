@@ -18,12 +18,11 @@ impl Tenca {
 
     pub(crate) fn appearance_card(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let appearance = self.config.ui.appearance;
-        settings_surface(cx)
-            .child(settings_group_heading(
-                tr!("Appearance"),
-                "",
-                cx,
-            ))
+        div()
+            .v_flex()
+            .gap_3()
+            .w_full()
+            .child(settings_group_heading(tr!("Appearance"), "", cx))
             .child(
                 div()
                     .h_flex()
