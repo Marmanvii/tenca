@@ -54,8 +54,9 @@ impl Tenca {
             .border_r_1()
             .border_color(cx.theme().sidebar_border)
             .bg(cx.theme().sidebar)
-            .px(if collapsed { px(2.) } else { px(4.) })
-            .py(if collapsed { px(3.) } else { px(4.) })
+            .px(if collapsed { px(2.) } else { px(12.) })
+            .pt(if collapsed { px(3.) } else { px(16.) })
+            .pb(if collapsed { px(3.) } else { px(12.) })
             .overflow_hidden();
 
         let search_input = Input::new(&self.query)
@@ -117,6 +118,8 @@ impl Tenca {
                 .items_center()
                 .gap_2()
                 .w_full()
+                .px(px(6.))
+                .pt(px(2.))
                 .child(brand_mark())
                 .child(
                     div().flex_1().min_w_0().child(
@@ -132,7 +135,7 @@ impl Tenca {
             let new_meeting = Button::new("new-meeting-sidebar")
                 .primary()
                 .w_full()
-                .h(px(36.))
+                .h(px(34.))
                 .rounded_md()
                 .font_weight(FontWeight::MEDIUM)
                 .shadow_xs()
@@ -144,9 +147,7 @@ impl Tenca {
                 .v_flex()
                 .gap_3()
                 .w_full()
-                .px(px(1.))
-                .pt(px(1.))
-                .pb(px(16.))
+                .pb(px(12.))
                 .child(brand)
                 .child(search_input)
                 .child(new_meeting)
@@ -252,14 +253,14 @@ impl Tenca {
                 tr!("Recent")
             };
             let count_text = searching.then(|| tr!("{count} found", count = entries.len()));
-            let mut library = div().v_flex().gap_1().w_full().pt(px(12.)).child(
+            let mut library = div().v_flex().gap_1().w_full().pt(px(16.)).child(
                 div()
                     .h_flex()
                     .items_center()
                     .justify_between()
                     .w_full()
-                    .px_2()
-                    .pb(px(4.))
+                    .px(px(9.))
+                    .pb(px(5.))
                     .child(
                         Label::new(heading)
                             .text_xs()
@@ -426,8 +427,8 @@ pub(crate) fn sidebar_nav_row(
     let mut button = Button::new(id)
         .ghost()
         .w_full()
-        .h(px(38.))
-        .px_2()
+        .h(px(36.))
+        .px(px(9.))
         .rounded_md()
         .selected(active)
         .accessibility_label(label.clone())
