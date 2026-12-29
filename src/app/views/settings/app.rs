@@ -64,12 +64,11 @@ impl Tenca {
 
     pub(crate) fn language_card(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let language = self.config.ui.language;
-        settings_surface(cx)
-            .child(settings_group_heading(
-                tr!("Language"),
-                "",
-                cx,
-            ))
+        div()
+            .v_flex()
+            .gap_3()
+            .w_full()
+            .child(settings_group_heading(tr!("Language"), "", cx))
             .child(div().h_flex().items_stretch().gap_3().w_full().children(
                 Language::ALL.into_iter().map(|option| {
                     let selected = language == option;
