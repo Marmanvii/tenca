@@ -94,7 +94,7 @@ impl Tenca {
                 dock = dock.child(setup_block(cx));
             }
             return dock
-                .child(self.chat_composer(window, cx, can_send, input_disabled, false))
+                .child(self.chat_composer(cx, can_send, input_disabled, false))
                 .into_any_element();
         }
 
@@ -143,7 +143,7 @@ impl Tenca {
             bar_children.push(divider_line(cx));
         }
 
-        let composer = self.chat_composer(window, cx, can_send, input_disabled, true);
+        let composer = self.chat_composer(cx, can_send, input_disabled, true);
         let mut content: Vec<AnyElement> = Vec::new();
         if history_open {
             let clear_disabled = busy || (!thread.has_messages() && store_error.is_none());
@@ -299,7 +299,6 @@ impl Tenca {
 
     fn chat_composer(
         &mut self,
-        window: &mut Window,
         cx: &mut Context<Self>,
         can_send: bool,
         input_disabled: bool,

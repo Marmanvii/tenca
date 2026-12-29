@@ -352,7 +352,7 @@ fn meeting_tab(
     selected: bool,
     target: Tab,
     cx: &mut Context<Tenca>,
-) -> Div {
+) -> impl IntoElement {
     let accent = cx.theme().accent;
     let accent_foreground = cx.theme().accent_foreground;
     let primary = cx.theme().primary;
