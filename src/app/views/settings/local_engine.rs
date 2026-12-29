@@ -384,6 +384,7 @@ impl Tenca {
                             tr!("Model or custom id"),
                             None,
                             Input::new(&self.engine_model)
+                                .list(&self.engine_model_list)
                                 .aria_label(tr!("Local engine model")),
                             cx,
                         ))

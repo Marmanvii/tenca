@@ -43,6 +43,11 @@ impl Tenca {
                 .default_value(engine.configured_model())
                 .placeholder("CohereLabs/cohere-transcribe-2.0")
         });
+        let engine_model_list = {
+            let input = engine_model.clone();
+            let models = engine_models.clone();
+            cx.new(|cx| ListState::new(EngineModelList::new(input, models), window, cx))
+        };
         let remote_model = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(config.remote.model.clone())
@@ -141,10 +146,10 @@ impl Tenca {
                 }
             }),
             cx.subscribe_in(&engine_model, window, {
-                move |this, _, event: &InputEvent, _window, cx| {
-                    if let InputEvent::PressEnter { .. } = event {
-                        this.apply_engine_model(cx);
-                    }
+                move |this, _, event: &InputEvent, _window, cx| match event {
+                    InputEvent::Change => cx.notify(),
+                    InputEvent::PressEnter { .. } => this.apply_engine_model(cx),
+                    _ => {}
                 }
             }),
             cx.subscribe_in(&query, window, {
@@ -199,6 +204,7 @@ impl Tenca {
             endpoint,
             engine,
             engine_model,
+            engine_model_list,
             remote_model,
             remote_key,
             remote_language,

@@ -4,6 +4,7 @@ pub(crate) mod assets;
 pub(crate) mod chat;
 pub(crate) mod control;
 pub(crate) mod engine_ctl;
+pub(crate) mod engine_model_list;
 pub(crate) mod export_actions;
 pub(crate) mod init;
 pub(crate) mod library;
@@ -22,6 +23,7 @@ pub(crate) mod util;
 pub(crate) mod views;
 pub(crate) mod window;
 
+use crate::app::engine_model_list::EngineModelList;
 use crate::app::live_transcript::LiveTranscript;
 use crate::app::meters::AudioMeters;
 use crate::app::prelude::*;
@@ -383,6 +385,7 @@ pub(crate) struct Tenca {
     endpoint: Entity<InputState>,
     engine: Engine,
     engine_model: Entity<InputState>,
+    engine_model_list: Entity<ListState<EngineModelList>>,
     remote_model: Entity<InputState>,
     remote_key: Entity<InputState>,
     remote_language: Entity<InputState>,
