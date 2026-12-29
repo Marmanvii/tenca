@@ -38,7 +38,6 @@ impl Tenca {
         &mut self,
         path: &Path,
         subtitle: String,
-        compact_actions: bool,
         cx: &mut Context<Self>,
     ) -> Div {
         let for_reveal = path.to_path_buf();
@@ -49,8 +48,8 @@ impl Tenca {
             .find(|entry| entry.path == path)
             .map(title_of)
             .unwrap_or_else(|| tr!("Meeting"));
-        let (title_row, actions_row) = if self.renaming {
-            let row = div()
+        let title_row = if self.renaming {
+            div()
                 .h_flex()
                 .items_center()
                 .gap_3()
@@ -77,30 +76,31 @@ impl Tenca {
                             this.refresh_sessions(cx);
                             cx.notify();
                         })),
-                );
-            (row, None)
+                )
         } else {
-            let mut rename = Button::new("rename")
+            let rename = Button::new("rename")
                 .accessibility_id("meeting-rename")
                 .ghost()
                 .compact()
                 .icon(IconName::Pencil)
                 .accessibility_label(tr!("Rename"))
+                .tooltip(tr!("Rename"))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.renaming = true;
                     cx.notify();
                 }));
-            let mut reveal = Button::new("reveal")
+            let reveal = Button::new("reveal")
                 .accessibility_id("meeting-reveal")
                 .ghost()
                 .compact()
                 .icon(IconName::FolderOpen)
                 .accessibility_label(reveal_label())
+                .tooltip(reveal_label())
                 .on_click(move |_, _, _| {
                     platform::reveal(&for_reveal);
                 });
             let copied_markdown = self.copied_active(Copied::Markdown, path);
-            let mut copy = Button::new("copy")
+            let copy = Button::new("copy")
                 .accessibility_id("meeting-copy")
                 .ghost()
                 .compact()
@@ -114,53 +114,53 @@ impl Tenca {
                 } else {
                     tr!("Copy Markdown")
                 })
+                .tooltip(if copied_markdown {
+                    tr!("Copied")
+                } else {
+                    tr!("Copy")
+                })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.copy_markdown(&for_copy, cx);
                 }));
-            let mut delete = Button::new("delete")
+            let delete = Button::new("delete")
                 .accessibility_id("meeting-delete")
                 .custom(danger_ghost(cx))
                 .compact()
                 .icon(IconName::Trash)
                 .accessibility_label(tr!("Delete"))
+                .tooltip(tr!("Delete"))
                 .disabled(self.summary_target.as_deref() == Some(path))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.confirm_delete = true;
                     this.confirm_audio_delete = false;
                     cx.notify();
                 }));
-            if compact_actions {
-                rename = rename.tooltip(tr!("Rename"));
-                reveal = reveal.tooltip(reveal_label());
-                copy = copy.tooltip(if copied_markdown {
-                    tr!("Copied")
-                } else {
-                    tr!("Copy")
-                });
-                delete = delete.tooltip(tr!("Delete"));
-            } else {
-                rename = rename.label(tr!("Rename"));
-                reveal = reveal.label(reveal_label());
-                copy = copy.label(tr!("Copy Markdown"));
-                delete = delete.label(tr!("Delete"));
-            }
-            let title = div().w_full().min_w_0().child(
-                Label::new(title_text)
-                    .text_3xl()
-                    .line_height(rems(2.5))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .whitespace_normal(),
-            );
-            let actions = div()
+            div()
                 .h_flex()
                 .items_center()
-                .gap(if compact_actions { px(4.) } else { px(12.) })
-                .flex_shrink_0()
-                .child(rename)
-                .child(reveal)
-                .child(copy)
-                .child(delete);
-            (title, Some(actions))
+                .gap_3()
+                .w_full()
+                .min_w_0()
+                .child(
+                    div().flex_1().min_w_0().child(
+                        Label::new(title_text)
+                            .text_3xl()
+                            .line_height(rems(2.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .whitespace_normal(),
+                    ),
+                )
+                .child(
+                    div()
+                        .h_flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .flex_shrink_0()
+                        .child(rename)
+                        .child(reveal)
+                        .child(copy)
+                        .child(delete),
+                )
         };
         let heading = div()
             .h_flex()
@@ -171,26 +171,14 @@ impl Tenca {
             .child(
                 div()
                     .v_flex()
-                    .gap_2()
+                    .gap_1()
                     .flex_1()
                     .min_w_0()
                     .child(title_row)
                     .child(
-                        div()
-                            .h_flex()
-                            .items_center()
-                            .justify_between()
-                            .gap_3()
-                            .w_full()
-                            .min_w_0()
-                            .child(
-                                Label::new(subtitle)
-                                    .text_sm()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .flex_1()
-                                    .min_w_0(),
-                            )
-                            .children(actions_row),
+                        Label::new(subtitle)
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground),
                     ),
             );
 
@@ -277,16 +265,8 @@ impl Tenca {
                 .id("transcript-filters")
                 .h_flex()
                 .items_center()
-                .gap_2()
                 .flex_1()
                 .min_w_0()
-                .child(Icon::new(IconName::ListFilter).text_color(cx.theme().muted_foreground))
-                .child(
-                    Label::new(tr!("Speaker"))
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .flex_shrink_0(),
-                )
                 .child(filter_tabs);
             let mut bar = toolbar(cx).child(filter_group);
             if active_line.is_some() && !self.follow_playback {

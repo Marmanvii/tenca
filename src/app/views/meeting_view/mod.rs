@@ -47,13 +47,6 @@ impl Tenca {
                 meeting::active_line(&lines, position)
             });
 
-        let sidebar_width = if self.config.ui.sidebar_collapsed {
-            64.
-        } else {
-            272.
-        };
-        let compact_actions = window.viewport_size().width - px(sidebar_width) < px(700.);
-
         let (rows, active_child) = match self.tab {
             Tab::Transcript => self.meeting_transcript_rows(
                 path,
@@ -68,7 +61,7 @@ impl Tenca {
             Tab::Summary => (self.meeting_summary_rows(path, &summary, cx), None),
         };
         let tabs = self.meeting_tabs(&notes, cx);
-        let top = self.meeting_heading(path, subtitle, compact_actions, cx);
+        let top = self.meeting_heading(path, subtitle, cx);
         let tabs_row = div().h_flex().w_full().child(tabs);
         let filter_bar = self.meeting_filter_bar(path, &lines, active_line, cx);
         let audio_card = if has_audio {
