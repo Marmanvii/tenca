@@ -213,6 +213,7 @@ impl Tenca {
                             let _ = weak.update(cx, |this, cx| {
                                 this.route = Route::Settings;
                                 this.settings_section = SettingsSection::Summary;
+                                this.refresh_summary_models(cx);
                                 cx.notify();
                             });
                         }),

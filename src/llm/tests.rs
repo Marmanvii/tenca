@@ -59,6 +59,31 @@ fn endpoint_accepts_base_urls_and_full_paths() {
 }
 
 #[test]
+fn models_endpoint_accepts_base_urls_and_full_paths() {
+    assert_eq!(
+        models_endpoint("http://127.0.0.1:11434/v1/"),
+        "http://127.0.0.1:11434/v1/models"
+    );
+    assert_eq!(
+        models_endpoint("https://openrouter.ai/api/v1/chat/completions"),
+        "https://openrouter.ai/api/v1/models"
+    );
+    assert_eq!(
+        models_endpoint("https://example.com/v1/models"),
+        "https://example.com/v1/models"
+    );
+}
+
+#[test]
+fn list_models_returns_sorted_ids() {
+    let body = r#"{"data":[{"id":"b-model"},{"id":"a-model"},{"id":"a-model"}]}"#;
+    let (settings, server) = mock_server(200, body);
+    let models = list_models(&settings.base_url, &settings.api_key).unwrap();
+    assert_eq!(models, vec!["a-model", "b-model"]);
+    server.join().unwrap();
+}
+
+#[test]
 fn chat_completion_returns_trimmed_content() {
     let body = r#"{"choices":[{"message":{"content":"  Hello there.  "}}]}"#;
     let (settings, server) = mock_server(200, body);

@@ -97,7 +97,9 @@ impl Tenca {
             .child(field_block(
                 tr!("Model"),
                 None,
-                Input::new(&self.summary_model).aria_label(tr!("Summary model")),
+                Input::new(&self.summary_model)
+                    .list(&self.summary_model_list)
+                    .aria_label(tr!("Summary model")),
                 cx,
             ))
             .child(field_block(

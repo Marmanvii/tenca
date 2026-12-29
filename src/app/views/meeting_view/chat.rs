@@ -701,6 +701,7 @@ fn setup_block(cx: &mut Context<Tenca>) -> AnyElement {
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.route = Route::Settings;
                     this.settings_section = SettingsSection::Summary;
+                    this.refresh_summary_models(cx);
                     cx.notify();
                 })),
         )

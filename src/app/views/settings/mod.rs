@@ -57,6 +57,9 @@ impl Tenca {
                         .bg(if active { active_bg } else { base_bg })
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.settings_section = target;
+                            if target == SettingsSection::Summary {
+                                this.refresh_summary_models(cx);
+                            }
                             cx.notify();
                         }))
                         .child(
@@ -125,6 +128,9 @@ impl Tenca {
                         .bg(if active { active_bg } else { base_bg })
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.settings_section = target;
+                            if target == SettingsSection::Summary {
+                                this.refresh_summary_models(cx);
+                            }
                             cx.notify();
                         }))
                         .child(
