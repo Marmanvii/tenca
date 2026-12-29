@@ -24,6 +24,14 @@ impl Tenca {
             SettingsSection::Recordings => self.settings_recordings(cx),
             SettingsSection::App => self.settings_app(cx),
         };
+        let content = div()
+            .v_flex()
+            .gap(px(10.))
+            .w_full()
+            .rounded(px(12.))
+            .bg(cx.theme().muted)
+            .p(px(10.))
+            .child(content);
         let top = div().v_flex().gap_4().w_full().child(page_heading(
             IconName::Settings,
             tr!("Settings"),
@@ -31,16 +39,15 @@ impl Tenca {
             div(),
             cx,
         ));
-        let section_heading =
-            settings_section_header(section.icon(), section.label(), section.intro(), cx);
+        let section_heading = settings_section_header(section.icon(), section.label(), cx);
 
         let body = if wide {
             let nav = div()
                 .v_flex()
-                .gap_1()
-                .w(px(216.))
+                .gap(px(2.))
+                .w(px(210.))
                 .flex_shrink_0()
-                .pt(px(4.))
+                .pt(px(2.))
                 .children(SettingsSection::ALL.into_iter().map(|target| {
                     let active = section == target;
                     let active_bg = cx.theme().accent;
@@ -51,8 +58,8 @@ impl Tenca {
                     Button::new(format!("settings-nav-{}", target.slug()))
                         .ghost()
                         .w_full()
-                        .h(px(56.))
-                        .px_2()
+                        .h(px(42.))
+                        .px(px(10.))
                         .selected(active)
                         .toggled(active)
                         .bg(if active { active_bg } else { base_bg })
@@ -64,7 +71,7 @@ impl Tenca {
                             div()
                                 .h_flex()
                                 .items_center()
-                                .gap_3()
+                                .gap(px(10.))
                                 .w_full()
                                 .min_w_0()
                                 .child(Icon::new(target.icon()).text_color(if active {
@@ -73,26 +80,14 @@ impl Tenca {
                                     muted
                                 }))
                                 .child(
-                                    div()
-                                        .v_flex()
-                                        .gap_1()
-                                        .min_w_0()
-                                        .flex_1()
-                                        .child(
-                                            Label::new(target.label())
-                                                .text_sm()
-                                                .font_weight(if active {
-                                                    FontWeight::SEMIBOLD
-                                                } else {
-                                                    FontWeight::MEDIUM
-                                                })
-                                                .text_color(if active { active_fg } else { foreground }),
-                                        )
-                                        .child(
-                                            Label::new(target.description())
-                                                .text_xs()
-                                                .text_color(muted),
-                                        ),
+                                    Label::new(target.label())
+                                        .text_sm()
+                                        .font_weight(if active {
+                                            FontWeight::SEMIBOLD
+                                        } else {
+                                            FontWeight::MEDIUM
+                                        })
+                                        .text_color(if active { active_fg } else { foreground }),
                                 ),
                         )
                 }));
@@ -190,7 +185,7 @@ impl Tenca {
         };
 
         centered(
-            column(if wide { 1000. } else { 760. })
+            column(800.)
                 .children(self.recording_banner(cx))
                 .children(self.notice_view(cx))
                 .child(top)

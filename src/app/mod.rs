@@ -112,28 +112,6 @@ impl SettingsSection {
         }
     }
 
-    fn description(self) -> String {
-        match self {
-            Self::Transcription => tr!("Engine, models and timing"),
-            Self::Summary => tr!("Model, chat and auto summary"),
-            Self::Recordings => tr!("Meeting folder and files"),
-            Self::App => tr!("Appearance, language, updates and uninstall"),
-        }
-    }
-
-    fn intro(self) -> String {
-        match self {
-            Self::Transcription => {
-                tr!("Choose where audio is transcribed and when the transcript appears.")
-            }
-            Self::Summary => {
-                tr!("Send finished transcripts and notes to an OpenAI-compatible model for summaries and meeting chat.")
-            }
-            Self::Recordings => tr!("Where Tenca keeps meeting notes and audio files."),
-            Self::App => tr!("Theme, language, version, updates and removing Tenca from this Mac."),
-        }
-    }
-
     fn icon(self) -> IconName {
         match self {
             Self::Transcription => IconName::AudioLines,

@@ -4,56 +4,45 @@ use crate::app::*;
 pub(crate) fn settings_section_header(
     icon: IconName,
     title: impl Into<SharedString>,
-    subtitle: impl Into<SharedString>,
     cx: &mut Context<Tenca>,
 ) -> Div {
     div()
         .h_flex()
         .items_center()
-        .gap_3()
+        .gap(px(10.))
         .w_full()
         .child(
             div()
                 .h_flex()
                 .items_center()
                 .justify_center()
-                .size(px(42.))
+                .size(px(36.))
                 .flex_shrink_0()
-                .rounded(px(12.))
+                .rounded(px(10.))
                 .bg(cx.theme().muted)
                 .child(
                     Icon::new(icon)
-                        .size(px(20.))
+                        .size(px(18.))
                         .text_color(cx.theme().muted_foreground),
                 ),
         )
         .child(
-            div()
-                .v_flex()
-                .gap_1()
-                .flex_1()
-                .min_w_0()
-                .child(
-                    Label::new(title)
-                        .text_xl()
-                        .line_height(rems(1.75))
-                        .font_weight(FontWeight::SEMIBOLD),
-                )
-                .child(
-                    Label::new(subtitle)
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground),
-                ),
+            Label::new(title)
+                .text_lg()
+                .line_height(rems(1.5))
+                .font_weight(FontWeight::SEMIBOLD),
         )
 }
 
 pub(crate) fn settings_surface(cx: &mut Context<Tenca>) -> Div {
     div()
         .v_flex()
-        .gap_4()
+        .gap(px(10.))
         .w_full()
         .rounded(px(12.))
-        .bg(cx.theme().muted)
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().popover)
         .p_3()
 }
 
