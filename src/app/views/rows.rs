@@ -83,7 +83,7 @@ pub(crate) fn sidebar_library_row(
         .accessibility_id(format!("recent-meeting-{}", entry.name))
         .ghost()
         .w_full()
-        .h(px(48.))
+        .h(px(52.))
         .px(px(9.))
         .rounded_md()
         .selected(active)
@@ -94,54 +94,26 @@ pub(crate) fn sidebar_library_row(
     }
     button.child(
         div()
-            .h_flex()
-            .items_center()
-            .gap_2()
+            .v_flex()
+            .gap(px(2.))
             .w_full()
             .min_w_0()
             .child(
-                div()
-                    .h_flex()
-                    .items_center()
-                    .justify_center()
-                    .w(px(30.))
-                    .h(px(30.))
-                    .flex_shrink_0()
-                    .rounded_md()
-                    .bg(if active {
-                        cx.theme().popover
+                Label::new(title)
+                    .text_sm()
+                    .font_weight(if active {
+                        FontWeight::SEMIBOLD
                     } else {
-                        cx.theme().secondary
+                        FontWeight::MEDIUM
                     })
-                    .child(
-                        Icon::new(IconName::FileText)
-                            .size(px(16.))
-                            .text_color(if active { accent_foreground } else { muted }),
-                    ),
+                    .text_color(if active { accent_foreground } else { foreground })
+                    .truncate(),
             )
             .child(
-                div()
-                    .v_flex()
-                    .gap(px(1.))
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        Label::new(title)
-                            .text_sm()
-                            .font_weight(if active {
-                                FontWeight::SEMIBOLD
-                            } else {
-                                FontWeight::MEDIUM
-                            })
-                            .text_color(if active { accent_foreground } else { foreground })
-                            .truncate(),
-                    )
-                    .child(
-                        Label::new(date)
-                            .text_xs()
-                            .text_color(if active { accent_foreground } else { muted })
-                            .truncate(),
-                    ),
+                Label::new(date)
+                    .text_xs()
+                    .text_color(if active { accent_foreground } else { muted })
+                    .truncate(),
             ),
     )
 }

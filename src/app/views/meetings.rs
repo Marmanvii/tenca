@@ -179,7 +179,7 @@ impl Tenca {
                     .gap_3()
                     .w_full()
                     .px_4()
-                    .py_3()
+                    .py(px(13.))
                     .cursor_pointer()
                     .track_focus(&focus)
                     .tab_index(0)
@@ -209,9 +209,9 @@ impl Tenca {
                             .h_flex()
                             .items_center()
                             .justify_center()
-                            .w(px(32.))
-                            .h(px(32.))
-                            .rounded_md()
+                            .w(px(34.))
+                            .h(px(34.))
+                            .rounded(px(10.))
                             .bg(cx.theme().muted)
                             .child(
                                 Icon::new(IconName::FileText)
@@ -226,7 +226,7 @@ impl Tenca {
                             .min_w_0()
                             .child(
                                 Label::new(title_of(entry))
-                                    .text_base()
+                                    .text_sm()
                                     .font_weight(FontWeight::MEDIUM),
                             )
                             .child(
@@ -252,7 +252,7 @@ impl Tenca {
         ));
 
         centered(
-            column(760.)
+            column(800.)
                 .children(self.recording_banner(cx))
                 .children(self.notice_view(cx))
                 .child(top)

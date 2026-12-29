@@ -545,21 +545,6 @@ impl Tenca {
             .is_some_and(|flash| flash.target == target && flash.path == path)
     }
 
-    pub(crate) fn count_changed(&mut self, key: &'static str, count: usize) -> bool {
-        let now = Instant::now();
-        match self.pulse_seen.get(key).copied() {
-            Some((previous, _)) if previous != count => {
-                self.pulse_seen.insert(key, (count, Some(now)));
-                true
-            }
-            Some((_, Some(started))) => now.duration_since(started) < COUNT_PULSE_DURATION,
-            _ => {
-                self.pulse_seen.insert(key, (count, None));
-                false
-            }
-        }
-    }
-
     pub(crate) fn count_pulse_active(&self, key: &'static str) -> bool {
         self.pulse_seen.get(key).is_some_and(|(_, started)| {
             started.is_some_and(|at| at.elapsed() < COUNT_PULSE_DURATION)

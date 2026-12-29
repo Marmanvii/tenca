@@ -48,7 +48,7 @@ impl Tenca {
         let root = div()
             .id("sidebar")
             .v_flex()
-            .w(if collapsed { px(64.) } else { px(272.) })
+            .w(if collapsed { px(64.) } else { px(264.) })
             .h_full()
             .flex_shrink_0()
             .border_r_1()
@@ -192,18 +192,6 @@ impl Tenca {
             );
         }
         let meetings_active = !self.live && route == Route::Meetings;
-        let meeting_count = self.sessions.len();
-        let meetings_changed = self.count_changed("meetings", meeting_count);
-        let count_badge = if !collapsed && meeting_count > 0 {
-            let text = meeting_count.to_string();
-            Some(if meetings_changed {
-                count_pulse(format!("meetings-count-{meeting_count}"), text, cx).into_any_element()
-            } else {
-                count_label(text, cx).into_any_element()
-            })
-        } else {
-            None
-        };
         let meetings_click = cx.listener(|this, _, _, cx| {
             if this.finishing.is_some() {
                 this.live = true;
@@ -222,7 +210,7 @@ impl Tenca {
                 tr!("Meetings"),
                 meetings_active,
                 collapsed,
-                count_badge,
+                None,
                 cx,
                 meetings_click,
             )
@@ -296,7 +284,7 @@ impl Tenca {
                         ),
                 );
             } else {
-                for entry in entries.iter().take(6) {
+                for entry in entries.iter().take(5) {
                     let path = entry.path.clone();
                     let active = !self.live && route == Route::Meeting(path.clone());
                     let open_entry = entry.clone();
@@ -316,18 +304,14 @@ impl Tenca {
                     ));
                     library = library.child(row);
                 }
-                if entries.len() > 6 {
-                    let label = if searching {
-                        tr!("See all {count} results", count = entries.len())
-                    } else {
-                        tr!("All meetings")
-                    };
+                if searching && entries.len() > 5 {
+                    let label = tr!("See all {count} results", count = entries.len());
                     library = library.child(
                         Button::new("sidebar-all-meetings")
                             .ghost()
                             .w_full()
                             .h(px(32.))
-                            .px_2()
+                            .px(px(9.))
                             .rounded_md()
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if this.finishing.is_some() {
@@ -426,7 +410,7 @@ pub(crate) fn sidebar_nav_row(
     let mut button = Button::new(id)
         .ghost()
         .w_full()
-        .h(px(36.))
+        .h(px(34.))
         .px(px(9.))
         .rounded_md()
         .selected(active)
