@@ -27,9 +27,9 @@ impl Tenca {
                 cx.notify();
             }))
             .children(vec![
-                UiTab::new().label(tr!("Transcript")).rounded_md(),
-                UiTab::new().label(notes_label).rounded_md(),
-                UiTab::new().label(tr!("Summary")).rounded_md(),
+                UiTab::new().label(tr!("Transcript")).rounded(cx.theme().radius),
+                UiTab::new().label(notes_label).rounded(cx.theme().radius),
+                UiTab::new().label(tr!("Summary")).rounded(cx.theme().radius),
             ]);
         tabs
     }
@@ -205,27 +205,17 @@ impl Tenca {
             let mut filters = vec![
                 (
                     SpeakerFilter::All,
-                    "speaker-all".to_string(),
                     tr!("All ({count})", count = lines.len()),
                 ),
-                (
-                    SpeakerFilter::You,
-                    "speaker-you".to_string(),
-                    tr!("You ({count})", count = you),
-                ),
+                (SpeakerFilter::You, tr!("You ({count})", count = you)),
             ];
             for speaker in remote_speakers {
                 let count = lines
                     .iter()
                     .filter(|line| line.channel != 0 && line.speaker == speaker)
                     .count();
-                let id = match speaker {
-                    Some(number) => format!("speaker-them-{number}"),
-                    None => "speaker-them".to_string(),
-                };
                 filters.push((
                     SpeakerFilter::Them(speaker),
-                    id,
                     tr!(
                         "{who} ({count})",
                         who = meeting::speaker_label(1, speaker),
@@ -234,10 +224,10 @@ impl Tenca {
                 ));
             }
             let filter_choices: Vec<SpeakerFilter> =
-                filters.iter().map(|(filter, _, _)| *filter).collect();
+                filters.iter().map(|(filter, _)| *filter).collect();
             let selected_filter = filters
                 .iter()
-                .position(|(filter, _, _)| *filter == self.speaker)
+                .position(|(filter, _)| *filter == self.speaker)
                 .unwrap_or(0);
             let filter_tabs = TabBar::new("speaker-filters")
                 .segmented()
@@ -254,7 +244,7 @@ impl Tenca {
                 .children(
                     filters
                         .into_iter()
-                        .map(|(_, _, label)| UiTab::new().label(label).rounded_md()),
+                        .map(|(_, label)| UiTab::new().label(label).rounded(cx.theme().radius)),
                 );
             let filter_group = div()
                 .id("transcript-filters")

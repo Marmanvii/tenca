@@ -85,7 +85,7 @@ impl Tenca {
                 .v_flex()
                 .gap_2()
                 .w_full()
-                .rounded_lg()
+                .rounded(px(12.))
                 .border_1()
                 .border_color(cx.theme().border)
                 .bg(cx.theme().popover)
@@ -205,7 +205,7 @@ impl Tenca {
                             .items_center()
                             .gap_3()
                             .w_full()
-                            .rounded_lg()
+                            .rounded(px(12.))
                             .border_1()
                             .border_color(if selected {
                                 cx.theme().primary
@@ -396,7 +396,7 @@ impl Tenca {
                                 .child(
                                     Button::new("engine-apply")
                                         .primary()
-                                        .rounded_lg()
+                                        .rounded(px(12.))
                                         .compact()
                                         .loading(self.engine_applying)
                                         .disabled(apply_disabled)

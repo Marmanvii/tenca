@@ -19,7 +19,7 @@ pub(crate) fn settings_section_header(
                 .justify_center()
                 .size(px(42.))
                 .flex_shrink_0()
-                .rounded_lg()
+                .rounded(px(12.))
                 .bg(cx.theme().muted)
                 .child(
                     Icon::new(icon)
@@ -52,7 +52,7 @@ pub(crate) fn settings_surface(cx: &mut Context<Tenca>) -> Div {
         .v_flex()
         .gap_4()
         .w_full()
-        .rounded_lg()
+        .rounded(px(12.))
         .bg(cx.theme().muted)
         .p_3()
 }
@@ -109,7 +109,7 @@ pub(crate) fn settings_option(
         .min_w_0()
         .h(px(100.))
         .p_3()
-        .rounded_lg()
+        .rounded(px(12.))
         .border_1()
         .border_color(border)
         .bg(background)

@@ -137,7 +137,7 @@ impl Tenca {
                     .items_center()
                     .gap_2()
                     .w_full()
-                    .rounded_lg()
+                    .rounded(px(12.))
                     .border_1()
                     .border_color(if selected { primary } else { border_color })
                     .bg(if selected {
@@ -246,7 +246,7 @@ impl Tenca {
                 .v_flex()
                 .gap_3()
                 .w_full()
-                .rounded_lg()
+                .rounded(px(12.))
                 .border_1()
                 .border_color(border_color)
                 .bg(background)
@@ -320,7 +320,7 @@ impl Tenca {
         if self.summary_preset_draft.is_none() {
             presets_surface = presets_surface.child(
                 outline_button("summary-preset-new")
-                    .rounded_lg()
+                    .rounded(px(12.))
                     .icon(IconName::Plus)
                     .label(tr!("New preset"))
                     .on_click(cx.listener(|this, _, window, cx| {

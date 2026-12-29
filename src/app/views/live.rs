@@ -213,7 +213,7 @@ impl Tenca {
             .v_flex()
             .min_h_0()
             .w_full()
-            .rounded_lg()
+            .rounded(px(12.))
             .border_1()
             .border_color(border)
             .bg(sample_surface)
