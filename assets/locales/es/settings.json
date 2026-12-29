@@ -40,7 +40,6 @@
   "Local engine": "Motor local",
   "Local engine error": "Error del motor local",
   "Local engine model": "Modelo del motor local",
-  "Meeting folder": "Carpeta de reuniones",
   "Mode": "Modo",
   "Model download progress": "Progreso de descarga del modelo",
   "Model or custom id": "Modelo o id personalizado",
@@ -48,7 +47,6 @@
   "No thanks": "No, gracias",
   "Not running. Start a meeting to start it.": "Detenido. Inicia una reunión para ponerlo en marcha.",
   "Off. Tenca only checks when you press Check for updates.": "Desactivada. Tenca solo busca cuando pulsas Buscar actualizaciones.",
-  "One markdown file per meeting, named by start time. Audio is saved beside it.": "Un archivo Markdown por reunión, con el nombre de la hora de inicio. El audio se guarda junto a él.",
   "Optional code such as es, or multi for Deepgram. Blank or auto sends no language.": "Código opcional, por ejemplo es, o multi para Deepgram. En blanco o auto no envía idioma.",
   "Optional for compatible servers. Kept in config.json.": "Opcional para servidores compatibles. Se guarda en config.json.",
   "Provider": "Proveedor",
@@ -85,5 +83,6 @@
   "Version {version}": "Versión {version}",
   "Version {version} is available.": "La versión {version} está disponible.",
   "Version {version} is ready to install.": "La versión {version} está lista para instalarse.",
-  "You are on the latest version.": "Tienes la última versión."
+  "You are on the latest version.": "Tienes la última versión.",
+  "Meetings folder": "Carpeta de reuniones"
 }

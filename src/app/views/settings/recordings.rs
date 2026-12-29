@@ -9,10 +9,8 @@ impl Tenca {
         let folder_label = folder.display().to_string();
         settings_surface(cx)
             .child(settings_group_heading(
-                tr!("Meeting folder"),
-                tr!(
-                    "One markdown file per meeting, named by start time. Audio is saved beside it."
-                ),
+                tr!("Meetings folder"),
+                "",
                 cx,
             ))
             .child(

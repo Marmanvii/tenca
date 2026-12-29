@@ -9,7 +9,7 @@ impl Tenca {
         let summary_surface = settings_surface(cx)
             .child(settings_group_heading(
                 tr!("Connection"),
-                tr!("Used for summaries and meeting chat. Pick a preset or enter any OpenAI-compatible chat endpoint."),
+                "",
                 cx,
             ))
             .child(
@@ -307,7 +307,7 @@ impl Tenca {
         let mut presets_surface = settings_surface(cx)
             .child(settings_group_heading(
                 tr!("Summary preset"),
-                tr!("Choose how summaries are written, or create a custom style."),
+                "",
                 cx,
             ))
             .child(div().v_flex().gap_2().w_full().children(preset_rows))
