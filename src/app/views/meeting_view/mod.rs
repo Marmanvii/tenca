@@ -133,6 +133,7 @@ impl Tenca {
             .min_h_0()
             .min_w_0()
             .pt(px(30.))
+            .pb(px(22.))
             .child(
                 div()
                     .v_flex()
