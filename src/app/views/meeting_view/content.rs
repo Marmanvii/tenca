@@ -192,7 +192,7 @@ impl Tenca {
             .v_flex()
             .gap_1()
             .min_w_0()
-            .flex_1()
+            .flex_shrink_0()
             .child(
                 Label::new(tr!("Meeting summary"))
                     .text_lg()

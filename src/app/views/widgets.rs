@@ -106,20 +106,6 @@ pub(crate) fn primary_outline_button(id: impl Into<ElementId>, cx: &mut Context<
         .compact()
 }
 
-pub(crate) fn toolbar(cx: &mut Context<Tenca>) -> Div {
-    div()
-        .h_flex()
-        .items_center()
-        .gap_2()
-        .w_full()
-        .rounded(px(12.))
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().muted)
-        .px_1()
-        .py_1()
-}
-
 pub(crate) fn column(width: f32) -> Div {
     div()
         .v_flex()
