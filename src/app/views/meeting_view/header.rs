@@ -10,6 +10,7 @@ impl Tenca {
         lines: &[meeting::Line],
         notes: &[Note],
         summary: &Option<meeting::Summary>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let transcript_meta = tr!("{count} lines", count = lines.len());
@@ -38,6 +39,7 @@ impl Tenca {
                     transcript_meta,
                     self.tab == Tab::Transcript,
                     Tab::Transcript,
+                    window,
                     cx,
                 ))
                 .child(meeting_tab(
@@ -47,6 +49,7 @@ impl Tenca {
                     notes_meta,
                     self.tab == Tab::Notes,
                     Tab::Notes,
+                    window,
                     cx,
                 ))
                 .child(meeting_tab(
@@ -56,6 +59,7 @@ impl Tenca {
                     summary_meta,
                     self.tab == Tab::Summary,
                     Tab::Summary,
+                    window,
                     cx,
                 )),
         )
@@ -351,8 +355,16 @@ fn meeting_tab(
     meta: String,
     selected: bool,
     target: Tab,
+    window: &mut Window,
     cx: &mut Context<Tenca>,
 ) -> impl IntoElement {
+    let focus = window
+        .use_keyed_state(format!("meeting-tab-focus-{id}"), cx, |_, cx| {
+            cx.focus_handle()
+        })
+        .read(cx)
+        .clone();
+    let aria_label = format!("{title} {meta}");
     let accent = cx.theme().accent;
     let accent_foreground = cx.theme().accent_foreground;
     let primary = cx.theme().primary;
@@ -395,6 +407,12 @@ fn meeting_tab(
             muted.opacity(0.0)
         })
         .cursor_pointer()
+        .track_focus(&focus)
+        .tab_index(0)
+        .role(gpui::Role::Tab)
+        .aria_selected(selected)
+        .aria_label(aria_label)
+        .focus_visible(move |style| style.border_color(primary))
         .hover(move |style| style.bg(hover_bg))
         .on_click(cx.listener(move |this, _, _, cx| {
             this.tab = target;

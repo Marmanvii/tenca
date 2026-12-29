@@ -53,7 +53,7 @@ impl Tenca {
             Tab::Notes => (self.meeting_notes_rows(path, &notes, cx), None),
             Tab::Summary => (self.meeting_summary_rows(path, &summary, cx), None),
         };
-        let tabs = self.meeting_tabs(&lines, &notes, &summary, cx);
+        let tabs = self.meeting_tabs(&lines, &notes, &summary, window, cx);
         let top = self.meeting_heading(path, subtitle, cx);
         let filter_bar = self.meeting_filter_bar(path, &lines, active_line, cx);
         let audio_strip = if has_audio {
