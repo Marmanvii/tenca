@@ -111,6 +111,7 @@ impl Tenca {
                             .flex_1()
                             .min_h_0()
                             .w_full()
+                            .px(px(14.))
                             .overflow_y_scroll()
                             .track_scroll(&self.transcript_scroll)
                             .on_scroll(cx.listener(|this, _: &ScrollEvent, _, cx| {
