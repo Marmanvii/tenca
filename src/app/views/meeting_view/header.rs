@@ -182,12 +182,7 @@ impl Tenca {
                     ),
             );
 
-        let top = div()
-            .v_flex()
-            .gap_4()
-            .w_full()
-            .child(heading)
-            .child(divider(cx));
+        let top = div().v_flex().gap_4().w_full().child(heading);
         top
     }
 

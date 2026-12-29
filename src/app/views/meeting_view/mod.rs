@@ -2,7 +2,6 @@ use crate::app::prelude::*;
 use crate::app::util::*;
 use crate::app::views::*;
 use crate::app::*;
-use tenca::tr;
 
 pub(crate) mod audio;
 pub(crate) mod banners;
@@ -30,12 +29,7 @@ impl Tenca {
             .and_then(|stem| stem.to_str())
             .unwrap_or_default()
             .to_string();
-        let line_label = match lines.len() {
-            0 => tr!("no transcript"),
-            1 => tr!("1 transcript line"),
-            n => tr!("{n} transcript lines", n = n),
-        };
-        let subtitle = tr!("{date}, {lines}", date = when(&name), lines = line_label);
+        let subtitle = when(&name);
         let audio_path = session::audio_path(path);
         let has_audio = audio_path.is_file();
         let active_line = self
