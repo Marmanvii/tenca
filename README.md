@@ -22,7 +22,7 @@ Tenca records your microphone and system audio, turns conversations into searcha
       <img src="assets/screenshots/summary.png" alt="Meeting summary rendered as a structured brief">
     </td>
     <td width="50%">
-      <img src="assets/screenshots/settings.png" alt="Transcription settings and local model list">
+      <img src="assets/screenshots/settings.png" alt="Appearance and language settings">
     </td>
   </tr>
 </table>
