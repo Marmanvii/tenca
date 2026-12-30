@@ -499,7 +499,6 @@ impl Tenca {
 
         let page = column(960.)
             .id("live-page")
-            .children(self.notice_view(cx))
             .child(top)
             .child(status)
             .children(silence_hint)

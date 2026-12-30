@@ -48,8 +48,8 @@ impl Tenca {
         )
     }
 
-    pub(crate) fn notice_view(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let mut banners: Vec<AnyElement> = Vec::new();
+    pub(crate) fn toast_overlay(&mut self, cx: &mut Context<Self>) -> Option<Div> {
+        let mut toasts: Vec<AnyElement> = Vec::new();
         if !matches!(self.route, Route::Welcome | Route::Settings)
             && self.handle.is_none()
             && self.finishing.is_none()
@@ -60,20 +60,52 @@ impl Tenca {
                 if self.config.updates.dismissed_version.as_deref()
                     != Some(release.version.as_str())
                 {
-                    banners.push(update_available_banner(release, cx).into_any_element());
+                    toasts.push(update_available_banner(release, cx).into_any_element());
                 }
             }
             if self.config.updates.auto_check.is_none()
                 && updates::supported()
                 && !matches!(self.update, UpdateState::Available(_))
             {
-                banners.push(update_consent_banner(cx).into_any_element());
+                toasts.push(update_consent_banner(cx).into_any_element());
             }
         }
         if let Some(notice) = &self.notice {
-            banners.push(notice_banner(notice, cx).into_any_element());
+            toasts.push(notice_banner(notice, cx).into_any_element());
         }
-        (!banners.is_empty()).then(|| div().v_flex().gap_3().w_full().children(banners))
+        if let Route::Meeting(path) = self.route.clone() {
+            if let Some(banner) = self.meeting_delete_banner(&path, cx) {
+                toasts.push(banner.into_any_element());
+            }
+            let has_audio = session::audio_path(&path).is_file();
+            if let Some(banner) = self.meeting_audio_delete_banner(&path, has_audio, cx) {
+                toasts.push(banner.into_any_element());
+            }
+            if let Some(banner) = self.meeting_note_undo_banner(&path, cx) {
+                toasts.push(banner.into_any_element());
+            }
+            if let Some(banner) = self.meeting_summary_undo_banner(&path, cx) {
+                toasts.push(banner.into_any_element());
+            }
+        }
+        (!toasts.is_empty()).then(|| {
+            div()
+                .absolute()
+                .left(px(0.))
+                .right(px(0.))
+                .bottom(px(20.))
+                .h_flex()
+                .justify_center()
+                .px(px(24.))
+                .child(
+                    div()
+                        .v_flex()
+                        .gap_2()
+                        .w_full()
+                        .max_w(px(640.))
+                        .children(toasts),
+                )
+        })
     }
 }
 
@@ -91,7 +123,8 @@ pub(crate) fn update_available_banner(release: &updates::Release, cx: &mut Conte
         .rounded_lg()
         .border_1()
         .border_color(primary.opacity(0.28))
-        .bg(primary.opacity(0.06))
+        .bg(cx.theme().popover)
+        .shadow_sm()
         .px_4()
         .py_3()
         .child(Icon::new(IconName::Download).text_color(primary))
@@ -152,7 +185,8 @@ pub(crate) fn update_consent_banner(cx: &mut Context<Tenca>) -> Div {
         .rounded_lg()
         .border_1()
         .border_color(cx.theme().border)
-        .bg(cx.theme().muted)
+        .bg(cx.theme().popover)
+        .shadow_sm()
         .px_4()
         .py_3()
         .child(Icon::new(IconName::Bell).text_color(muted))
@@ -195,7 +229,6 @@ pub(crate) fn notice_banner(notice: &Notice, cx: &mut Context<Tenca>) -> Div {
         cx.theme().info
     };
     let border = accent.opacity(0.30);
-    let fill = accent.opacity(0.06);
     let icon_color = accent;
     let icon = if error {
         IconName::CircleAlert
@@ -211,7 +244,8 @@ pub(crate) fn notice_banner(notice: &Notice, cx: &mut Context<Tenca>) -> Div {
         .rounded_lg()
         .border_1()
         .border_color(border)
-        .bg(fill)
+        .bg(cx.theme().popover)
+        .shadow_sm()
         .px_4()
         .py_3()
         .child(Icon::new(icon).text_color(icon_color).mt(px(2.)))

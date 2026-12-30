@@ -191,7 +191,6 @@ impl Tenca {
         centered(
             column(800.)
                 .children(self.recording_banner(cx))
-                .children(self.notice_view(cx))
                 .child(top)
                 .child(body),
         )

@@ -65,11 +65,6 @@ impl Tenca {
         } else {
             None
         };
-        let delete_banner = self.meeting_delete_banner(path, cx);
-        let audio_delete_banner = self.meeting_audio_delete_banner(path, has_audio, cx);
-        let note_undo_banner = self.meeting_note_undo_banner(path, cx);
-        let summary_undo_banner = self.meeting_summary_undo_banner(path, cx);
-
         let playing = self.playback.as_ref().is_some_and(|player| {
             player.path() == audio_path && !player.is_paused() && !player.finished()
         });
@@ -150,12 +145,7 @@ impl Tenca {
                     .min_h_0()
                     .px(px(38.))
                     .children(self.recording_banner(cx))
-                    .children(self.notice_view(cx))
                     .child(top)
-                    .children(delete_banner)
-                    .children(audio_delete_banner)
-                    .children(note_undo_banner)
-                    .children(summary_undo_banner)
                     .child(workspace),
             )
     }
