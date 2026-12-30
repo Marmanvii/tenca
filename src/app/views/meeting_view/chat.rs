@@ -243,6 +243,7 @@ impl Tenca {
                         rows.push(assistant_bubble(
                             format!("chat-md-{}-{index}", path.display()),
                             message.content.clone(),
+                            false,
                             cx,
                         ));
                     }
@@ -256,6 +257,7 @@ impl Tenca {
                     rows.push(assistant_bubble(
                         format!("chat-md-stream-{}", path.display()),
                         pending.answer.clone(),
+                        true,
                         cx,
                     ));
                 }
@@ -482,6 +484,7 @@ fn pending_area(pending: &ChatPending, max_height: Pixels, cx: &mut Context<Tenc
                             TextView::markdown("chat-stream-preview", pending.answer.clone())
                                 .selectable(true)
                                 .scrollable(false)
+                                .stream_fade(true)
                                 .text_sm()
                                 .line_height(rems(1.4))
                                 .w_full(),
@@ -564,7 +567,12 @@ fn user_bubble(text: String, cx: &mut Context<Tenca>) -> AnyElement {
         .into_any_element()
 }
 
-fn assistant_bubble(id: String, text: String, cx: &mut Context<Tenca>) -> AnyElement {
+fn assistant_bubble(
+    id: String,
+    text: String,
+    stream_fade: bool,
+    cx: &mut Context<Tenca>,
+) -> AnyElement {
     let primary = cx.theme().primary;
     div()
         .w_full()
@@ -591,6 +599,7 @@ fn assistant_bubble(id: String, text: String, cx: &mut Context<Tenca>) -> AnyEle
                 TextView::markdown(id, text)
                     .selectable(true)
                     .scrollable(false)
+                    .stream_fade(stream_fade)
                     .text_sm()
                     .line_height(rems(1.45))
                     .w_full()
