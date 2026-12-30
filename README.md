@@ -8,12 +8,18 @@
 
 Tenca records your microphone and system audio, turns conversations into searchable Markdown notes and keeps the audio and transcript on disk.
 
-![Tenca meeting transcript](assets/screenshots/meeting.png)
-
 <table>
   <tr>
     <td width="50%">
-      <img src="assets/screenshots/summary.png" alt="Meeting summary rendered as Markdown">
+      <img src="assets/screenshots/meeting.png" alt="Tenca meeting workspace with transcript, notes and audio">
+    </td>
+    <td width="50%">
+      <img src="assets/screenshots/chat.png" alt="Meeting chat with a streamed answer and clickable timestamp citations">
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="assets/screenshots/summary.png" alt="Meeting summary rendered as a structured brief">
     </td>
     <td width="50%">
       <img src="assets/screenshots/settings.png" alt="Transcription settings and local model list">
@@ -31,6 +37,7 @@ Tenca records your microphone and system audio, turns conversations into searcha
 - Live notes while recording, timestamped transcript, searchable meeting library and playback highlight.
 - Right-click a meeting in the sidebar or Meetings list to open it, rename it, reveal its file, copy its Markdown or delete it.
 - Markdown summaries from any OpenAI-compatible chat model, with built-in and custom summary presets, OpenRouter and Ollama endpoint presets and an optional auto-summarize toggle.
+- Chat with a meeting: ask questions about the transcript, notes and summary; answers stream in and timestamp citations seek the audio.
 - Native menu bar or tray control, floating recording bar, in-app updates with optional automatic checks and update notifications, and uninstall.
 - Each meeting is one Markdown file and its WAV recording in `~/Documents/Tenca`.
 
