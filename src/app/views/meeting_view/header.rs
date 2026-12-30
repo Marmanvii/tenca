@@ -379,12 +379,12 @@ fn meeting_tab(
     let muted = cx.theme().muted;
     let muted_foreground = cx.theme().muted_foreground;
     let title_color = if selected {
-        accent_foreground
+        cx.theme().foreground
     } else {
         muted_foreground
     };
     let meta_color = if selected {
-        accent_foreground.opacity(0.78)
+        muted_foreground
     } else {
         muted_foreground.opacity(0.85)
     };
@@ -429,7 +429,11 @@ fn meeting_tab(
         .child(
             Icon::new(icon)
                 .size(px(16.))
-                .text_color(if selected { primary } else { muted_foreground }),
+                .text_color(if selected {
+                    accent_foreground
+                } else {
+                    muted_foreground
+                }),
         )
         .child(
             div()

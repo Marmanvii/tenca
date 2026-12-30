@@ -8,9 +8,9 @@ const TENCA_DARK_THEME: &str = include_str!("../../assets/tenca-theme-dark.json"
 pub(crate) fn init_fonts(cx: &mut App) {
     cx.text_system()
         .add_fonts(vec![
-            Cow::Borrowed(&include_bytes!("../../assets/fonts/Geist-Regular.ttf")[..]),
-            Cow::Borrowed(&include_bytes!("../../assets/fonts/Geist-Medium.ttf")[..]),
-            Cow::Borrowed(&include_bytes!("../../assets/fonts/Geist-SemiBold.ttf")[..]),
+            Cow::Borrowed(&include_bytes!("../../assets/fonts/Satoshi-Regular.ttf")[..]),
+            Cow::Borrowed(&include_bytes!("../../assets/fonts/Satoshi-Medium.ttf")[..]),
+            Cow::Borrowed(&include_bytes!("../../assets/fonts/Satoshi-Bold.ttf")[..]),
             Cow::Borrowed(&include_bytes!("../../assets/fonts/GeistMono-Regular.ttf")[..]),
         ])
         .expect("bundled Tenca fonts must load");
