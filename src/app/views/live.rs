@@ -33,7 +33,7 @@ pub(crate) fn listening_dots_colored(
     elapsed: f64,
     animate: bool,
     color: gpui::Hsla,
-    cx: &mut App,
+    _cx: &mut App,
 ) -> Div {
     let mut row = div().h_flex().items_center().gap(px(3.)).flex_shrink_0();
     for index in 0..LISTENING_DOT_COUNT {

@@ -373,7 +373,18 @@ impl Tenca {
 
 impl Tenca {
     fn live_chat_meeting(&self, cx: &mut Context<Self>) -> Meeting {
-        let lines = self.transcript.read(cx).lines().to_vec();
+        let lines = self
+            .transcript
+            .read(cx)
+            .lines()
+            .iter()
+            .map(|line| meeting::Line {
+                at: line.at,
+                channel: line.channel,
+                speaker: line.speaker,
+                text: line.text.clone(),
+            })
+            .collect();
         let title = self
             .session
             .as_ref()
