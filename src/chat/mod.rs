@@ -294,6 +294,101 @@ pub fn plain_text(text: &str) -> String {
         .join(" ")
 }
 
+/// Prefix used by Markdown links that represent transcript timestamps.
+pub const TIME_LINK_PREFIX: &str = "tenca-time:";
+
+fn parse_clock_label(label: &str) -> Option<u64> {
+    let parts: Vec<&str> = label.split(':').collect();
+    if parts.len() != 2 && parts.len() != 3 {
+        return None;
+    }
+    if parts.iter().any(|part| {
+        part.is_empty()
+            || part.len() > 3
+            || !part.bytes().all(|byte| byte.is_ascii_digit())
+    }) {
+        return None;
+    }
+    let values: Vec<u64> = parts
+        .iter()
+        .map(|part| part.parse::<u64>().ok())
+        .collect::<Option<Vec<_>>>()?;
+    match values.as_slice() {
+        [minutes, seconds] if *seconds < 60 => Some(minutes * 60 + seconds),
+        [hours, minutes, seconds] if *minutes < 60 && *seconds < 60 => {
+            Some(hours * 3600 + minutes * 60 + seconds)
+        }
+        _ => None,
+    }
+}
+
+fn parse_citation_at(text: &str, start: usize) -> Option<(&str, u64, usize)> {
+    let rest = text.get(start + 1..)?;
+    let close = rest.find(']')?;
+    let label = &rest[..close];
+    if label.is_empty() || label.len() > 12 {
+        return None;
+    }
+    let seconds = parse_clock_label(label)?;
+    Some((label, seconds, start + 1 + close + 1))
+}
+
+/// Turn bracketed transcript timestamps in an answer into internal Markdown
+/// links without touching existing links or code spans.
+pub fn link_time_citations(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let bytes = text.as_bytes();
+    let mut index = 0;
+    let mut in_fence = false;
+    let mut in_code = false;
+    while index < bytes.len() {
+        if bytes[index..].starts_with(b"```") {
+            in_fence = !in_fence;
+            out.push_str("```");
+            index += 3;
+            continue;
+        }
+        if !in_fence && bytes[index] == b'`' {
+            in_code = !in_code;
+            out.push('`');
+            index += 1;
+            continue;
+        }
+        if !in_fence
+            && !in_code
+            && bytes[index] == b'['
+            && !(index > 0 && bytes[index - 1] == b'[')
+        {
+            if let Some((label, seconds, end)) = parse_citation_at(text, index) {
+                let after = text[end..].chars().next();
+                if !matches!(after, Some('(' | '[' | ']')) {
+                    out.push('[');
+                    out.push('[');
+                    out.push_str(label);
+                    out.push(']');
+                    out.push(']');
+                    out.push('(');
+                    out.push_str(TIME_LINK_PREFIX);
+                    out.push_str(&seconds.to_string());
+                    out.push(')');
+                    index = end;
+                    continue;
+                }
+            }
+        }
+        let ch = text[index..].chars().next().unwrap_or('\0');
+        out.push(ch);
+        index += ch.len_utf8();
+    }
+    out
+}
+
+pub fn parse_time_link(url: &str) -> Option<f64> {
+    let rest = url.strip_prefix(TIME_LINK_PREFIX)?;
+    let rest = rest.strip_prefix("//").unwrap_or(rest);
+    rest.parse::<u64>().ok().map(|seconds| seconds as f64)
+}
+
 /// Plain-text preview for the bar, bounded at a word boundary with an ellipsis.
 pub fn preview(text: &str, max_chars: usize) -> String {
     let plain = plain_text(text);

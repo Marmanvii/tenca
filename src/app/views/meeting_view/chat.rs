@@ -114,11 +114,11 @@ impl Tenca {
         if history_open {
             preview_area = None;
         } else if let Some(pending) = &pending {
-            preview_area = Some(pending_area(pending, scroll_max, cx));
+            preview_area = Some(pending_area(pending, path, scroll_max, cx));
         } else if let Some(error) = &error {
             preview_area = Some(error_area(error, cx));
         } else if let Some(answer) = last_answer {
-            preview_area = Some(last_answer_area(answer, scroll_max, cx));
+            preview_area = Some(last_answer_area(answer, path, scroll_max, cx));
         }
 
         let mut bar_children: Vec<AnyElement> = Vec::new();
@@ -244,6 +244,7 @@ impl Tenca {
                             format!("chat-md-{}-{index}", path.display()),
                             message.content.clone(),
                             false,
+                            path,
                             cx,
                         ));
                     }
@@ -258,6 +259,7 @@ impl Tenca {
                         format!("chat-md-stream-{}", path.display()),
                         pending.answer.clone(),
                         true,
+                        path,
                         cx,
                     ));
                 }
@@ -382,7 +384,48 @@ fn divider_line(cx: &mut Context<Tenca>) -> AnyElement {
         .into_any_element()
 }
 
-fn last_answer_area(answer: String, max_height: Pixels, cx: &mut Context<Tenca>) -> AnyElement {
+fn answer_text_view(
+    id: String,
+    text: &str,
+    path: &Path,
+    stream_fade: bool,
+    cx: &mut Context<Tenca>,
+) -> TextView {
+    let seek_path = path.to_path_buf();
+    let has_audio = session::audio_path(path).is_file();
+    let display = if has_audio {
+        chat_core::link_time_citations(text)
+    } else {
+        text.to_string()
+    };
+    let weak = cx.weak_entity();
+    let view = TextView::markdown(id, display)
+        .selectable(true)
+        .scrollable(false)
+        .stream_fade(stream_fade)
+        .text_sm()
+        .line_height(rems(1.45))
+        .w_full()
+        .min_w_0();
+    if has_audio {
+        view.on_link_click(move |url: &gpui::SharedString, _, _, cx| {
+            if let Some(at) = chat_core::parse_time_link(url.as_ref()) {
+                let _ = weak.update(cx, |this, cx| this.seek_to_time(&seek_path, at, cx));
+            } else {
+                cx.open_url(url.as_ref());
+            }
+        })
+    } else {
+        view
+    }
+}
+
+fn last_answer_area(
+    answer: String,
+    path: &Path,
+    max_height: Pixels,
+    cx: &mut Context<Tenca>,
+) -> AnyElement {
     let primary = cx.theme().primary;
     let muted = cx.theme().muted_foreground;
     div()
@@ -425,7 +468,13 @@ fn last_answer_area(answer: String, max_height: Pixels, cx: &mut Context<Tenca>)
                         .w_full()
                         .max_h(max_height)
                         .overflow_y_scrollbar()
-                        .child(Label::new(answer).text_sm().line_height(rems(1.4)).w_full()),
+                        .child(answer_text_view(
+                            "chat-last-answer-md".to_string(),
+                            &answer,
+                            path,
+                            false,
+                            cx,
+                        )),
                 ),
         )
         .child(
@@ -442,7 +491,12 @@ fn last_answer_area(answer: String, max_height: Pixels, cx: &mut Context<Tenca>)
         .into_any_element()
 }
 
-fn pending_area(pending: &ChatPending, max_height: Pixels, cx: &mut Context<Tenca>) -> AnyElement {
+fn pending_area(
+    pending: &ChatPending,
+    path: &Path,
+    max_height: Pixels,
+    cx: &mut Context<Tenca>,
+) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let mut area = div()
         .v_flex()
@@ -480,15 +534,13 @@ fn pending_area(pending: &ChatPending, max_height: Pixels, cx: &mut Context<Tenc
                         .min_w_0()
                         .max_h(max_height)
                         .overflow_y_scrollbar()
-                        .child(
-                            TextView::markdown("chat-stream-preview", pending.answer.clone())
-                                .selectable(true)
-                                .scrollable(false)
-                                .stream_fade(true)
-                                .text_sm()
-                                .line_height(rems(1.4))
-                                .w_full(),
-                        ),
+                        .child(answer_text_view(
+                            "chat-stream-preview".to_string(),
+                            &pending.answer,
+                            path,
+                            true,
+                            cx,
+                        )),
                 ),
         );
     }
@@ -571,6 +623,7 @@ fn assistant_bubble(
     id: String,
     text: String,
     stream_fade: bool,
+    path: &Path,
     cx: &mut Context<Tenca>,
 ) -> AnyElement {
     let primary = cx.theme().primary;
@@ -595,16 +648,10 @@ fn assistant_bubble(
                 ),
         )
         .child(
-            div().flex_1().min_w_0().child(
-                TextView::markdown(id, text)
-                    .selectable(true)
-                    .scrollable(false)
-                    .stream_fade(stream_fade)
-                    .text_sm()
-                    .line_height(rems(1.45))
-                    .w_full()
-                    .min_w_0(),
-            ),
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(answer_text_view(id, &text, path, stream_fade, cx)),
         )
         .into_any_element()
 }
