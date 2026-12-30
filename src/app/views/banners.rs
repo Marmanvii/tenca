@@ -11,7 +11,11 @@ pub(crate) fn toast_palette(kind: NoticeKind, cx: &mut Context<Tenca>) -> (Hsla,
         NoticeKind::Warning => cx.theme().warning,
         NoticeKind::Error => cx.theme().danger,
     };
-    let tint = if kind == NoticeKind::Warning { 0.16 } else { 0.10 };
+    let tint = match kind {
+        NoticeKind::Warning => 0.22,
+        NoticeKind::Error => 0.14,
+        NoticeKind::Info | NoticeKind::Success => 0.16,
+    };
     let fill = cx.theme().popover.blend(accent.opacity(tint));
     let icon = if kind == NoticeKind::Warning {
         cx.theme().foreground
