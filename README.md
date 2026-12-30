@@ -14,7 +14,7 @@ Tenca records your microphone and system audio, turns conversations into searcha
       <img src="assets/screenshots/meeting.png" alt="Tenca meeting workspace with transcript, notes and audio">
     </td>
     <td width="50%">
-      <img src="assets/screenshots/chat.png" alt="Meeting chat with a streamed answer and clickable timestamp citations">
+      <img src="assets/screenshots/meetings.png" alt="Meetings list with summary filters, duration and line counts, and pagination">
     </td>
   </tr>
   <tr>
