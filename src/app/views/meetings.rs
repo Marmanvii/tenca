@@ -624,7 +624,7 @@ impl Tenca {
                     .icon(IconName::ChevronRight)
                     .disabled(page >= page_count)
                     .accessibility_label(tr!("Next page"))
-                    .on_click(cx.listener(|this, _, _, cx| {
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         if this.meetings_page < page_count {
                             this.meetings_page += 1;
                             cx.notify();
