@@ -18,6 +18,7 @@ impl Tenca {
         } else {
             session::search(&text)
         };
+        self.meetings_page = 1;
     }
 
     pub(crate) fn refresh_sessions(&mut self, cx: &mut Context<Self>) {

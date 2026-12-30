@@ -60,6 +60,19 @@ pub(crate) enum SpeakerFilter {
     Them(Option<usize>),
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum MeetingsFilter {
+    All,
+    SummaryReady,
+    NoSummary,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum MeetingsSort {
+    Newest,
+    Oldest,
+}
+
 pub(crate) fn speaker_matches(
     filter: SpeakerFilter,
     channel: usize,
@@ -409,6 +422,9 @@ pub(crate) struct Tenca {
     sessions: Vec<session::Entry>,
     search_query: String,
     search_results: Vec<session::Entry>,
+    meetings_filter: MeetingsFilter,
+    meetings_sort: MeetingsSort,
+    meetings_page: usize,
     viewing: Option<Open>,
     route: Route,
     live: bool,

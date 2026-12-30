@@ -13,6 +13,9 @@ pub struct Entry {
     pub name: String,
     pub path: PathBuf,
     pub title: String,
+    pub duration_secs: Option<u64>,
+    pub transcript_lines: usize,
+    pub has_summary: bool,
 }
 
 pub fn list() -> Vec<Entry> {
@@ -36,8 +39,30 @@ pub fn list_in(dir: &Path) -> Vec<Entry> {
             if name.ends_with(".summary") {
                 continue;
             }
-            let title = title_of(&path);
-            entries.push(Entry { name, path, title });
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            let parsed = crate::meeting::parse(&text);
+            let title = if parsed.title.trim().is_empty() {
+                name.clone()
+            } else {
+                parsed.title.trim().to_string()
+            };
+            let duration_secs = parsed
+                .duration
+                .filter(|seconds| *seconds > 0)
+                .or_else(|| audio_duration(&path));
+            let transcript_lines = parsed.lines.len();
+            let has_summary = parsed
+                .summary
+                .as_ref()
+                .is_some_and(|summary| !summary.markdown.trim().is_empty());
+            entries.push(Entry {
+                name,
+                path,
+                title,
+                duration_secs,
+                transcript_lines,
+                has_summary,
+            });
         }
     }
     entries.sort_by(|a, b| b.name.cmp(&a.name));
@@ -144,6 +169,16 @@ pub fn directory() -> PathBuf {
 
 pub fn audio_path(meeting: &Path) -> PathBuf {
     meeting.with_extension("wav")
+}
+
+fn audio_duration(meeting: &Path) -> Option<u64> {
+    let reader = hound::WavReader::open(audio_path(meeting)).ok()?;
+    let spec = reader.spec();
+    if spec.sample_rate == 0 {
+        return None;
+    }
+    let seconds = reader.duration() as f64 / spec.sample_rate as f64;
+    (seconds > 0.0).then_some(seconds.round() as u64)
 }
 
 pub fn chat_path(meeting: &Path) -> PathBuf {
@@ -390,5 +425,24 @@ mod tests {
         assert_eq!(list_in(&dir).len(), 1);
         assert_eq!(search_in(&dir, "hiring").len(), 0);
         assert_eq!(search_in(&dir, "budget").len(), 1);
+    }
+
+    #[test]
+    fn entries_carry_list_metadata() {
+        let dir = std::env::temp_dir().join("tenca-list-metadata-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("2026-12-10-1500.md");
+        std::fs::write(
+            &path,
+            "---\ntitle: Budget review\nstarted: 2026-12-10 15:00\nduration: 2520\n---\n\n## Transcript\n**You** `00:01` · 15:00 · one\n**Them** `00:02` · 15:00 · two\n\n## Summary\n- Keep the beta small.\n",
+        )
+        .unwrap();
+        let entries = list_in(&dir);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].title, "Budget review");
+        assert_eq!(entries[0].duration_secs, Some(2520));
+        assert_eq!(entries[0].transcript_lines, 2);
+        assert!(entries[0].has_summary);
     }
 }
