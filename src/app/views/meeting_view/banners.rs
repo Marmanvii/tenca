@@ -25,8 +25,9 @@ impl Tenca {
                     .border_color(accent.opacity(0.40))
                     .bg(fill)
                     .shadow_sm()
-                    .px_4()
-                    .py_3()
+                    .pl(px(16.))
+                    .pr(px(10.))
+                    .py_2()
                     .child(Icon::new(IconName::CircleAlert).text_color(icon_color))
                     .child(
                         div().flex_1().min_w_0().child(
@@ -72,8 +73,9 @@ impl Tenca {
                     .border_color(accent.opacity(0.40))
                     .bg(fill)
                     .shadow_sm()
-                    .px_4()
-                    .py_3()
+                    .pl(px(16.))
+                    .pr(px(10.))
+                    .py_2()
                     .child(Icon::new(IconName::CircleAlert).text_color(icon_color))
                     .child(
                         div().flex_1().min_w_0().child(
@@ -125,7 +127,8 @@ impl Tenca {
                     .border_color(accent.opacity(0.35))
                     .bg(fill)
                     .shadow_sm()
-                    .px_4()
+                    .pl(px(16.))
+                    .pr(px(10.))
                     .py_2()
                     .child(Icon::new(IconName::Info).text_color(icon_color))
                     .child(
@@ -165,7 +168,8 @@ impl Tenca {
                     .border_color(accent.opacity(0.35))
                     .bg(fill)
                     .shadow_sm()
-                    .px_4()
+                    .pl(px(16.))
+                    .pr(px(10.))
                     .py_2()
                     .child(Icon::new(IconName::Info).text_color(icon_color))
                     .child(

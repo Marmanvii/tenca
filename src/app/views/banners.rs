@@ -292,7 +292,8 @@ pub(crate) fn update_available_banner(release: &updates::Release, cx: &mut Conte
         .border_color(accent.opacity(0.35))
         .bg(fill)
         .shadow_sm()
-        .px_4()
+        .pl(px(16.))
+        .pr(px(10.))
         .py_3()
         .child(Icon::new(IconName::Download).text_color(icon_color))
         .child(
@@ -348,7 +349,8 @@ pub(crate) fn update_consent_banner(cx: &mut Context<Tenca>) -> Div {
         .border_color(accent.opacity(0.40))
         .bg(fill)
         .shadow_sm()
-        .px_4()
+        .pl(px(16.))
+        .pr(px(10.))
         .py_3()
         .child(Icon::new(IconName::Bell).text_color(icon_color))
         .child(
@@ -394,7 +396,7 @@ pub(crate) fn notice_banner(notice: &Notice, cx: &mut Context<Tenca>) -> Div {
 
     div()
         .h_flex()
-        .items_start()
+        .items_center()
         .gap_3()
         .w_full()
         .rounded_lg()
@@ -402,9 +404,10 @@ pub(crate) fn notice_banner(notice: &Notice, cx: &mut Context<Tenca>) -> Div {
         .border_color(accent.opacity(0.35))
         .bg(fill)
         .shadow_sm()
-        .px_4()
-        .py_3()
-        .child(Icon::new(icon).text_color(icon_color).mt(px(2.)))
+        .pl(px(16.))
+        .pr(px(10.))
+        .py_2()
+        .child(Icon::new(icon).text_color(icon_color))
         .child(
             div()
                 .flex_1()
