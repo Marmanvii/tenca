@@ -28,7 +28,6 @@ context.translateBy(x: 100 - 24 * bodyScale, y: 100 - 24 * bodyScale)
 context.scaleBy(x: bodyScale, y: bodyScale)
 
 let emerald = CGColor(srgbRed: 0.0, green: 195.0 / 255.0, blue: 137.0 / 255.0, alpha: 1)
-let cream = CGColor(srgbRed: 1.0, green: 243.0 / 255.0, blue: 220.0 / 255.0, alpha: 1)
 let ink = CGColor(srgbRed: 7.0 / 255.0, green: 55.0 / 255.0, blue: 45.0 / 255.0, alpha: 1)
 
 let tile = CGPath(
@@ -39,14 +38,6 @@ let tile = CGPath(
 )
 context.addPath(tile)
 context.setFillColor(emerald)
-context.fillPath()
-
-let medallion = CGPath(
-    ellipseIn: CGRect(x: 128 - 88, y: 128 - 88, width: 176, height: 176),
-    transform: nil
-)
-context.addPath(medallion)
-context.setFillColor(cream)
 context.fillPath()
 
 let bird = CGMutablePath()
