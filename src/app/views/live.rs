@@ -507,7 +507,7 @@ impl Tenca {
             page.overflow_y_scroll()
                 .track_scroll(&self.live_page_scroll)
         } else {
-            page
+            page.h_full()
         };
         let frame = div()
             .relative()
