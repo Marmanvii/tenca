@@ -12,6 +12,9 @@ impl Tenca {
 
     pub(crate) fn apply_search(&mut self, cx: &mut Context<Self>) {
         let text = self.query.read(cx).value().trim().to_string();
+        if self.search_query != text {
+            self.meetings_page = 1;
+        }
         self.search_query = text.clone();
         self.search_results = if text.is_empty() {
             self.sessions.clone()

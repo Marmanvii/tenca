@@ -90,7 +90,13 @@ impl Render for Tenca {
             .child(TitleBar::new());
 
         if matches!(route, Route::Welcome) {
-            return root.child(self.welcome_view(cx)).into_any_element();
+            let content = div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .child(self.welcome_view(cx));
+            let overlay = self.toast_overlay(cx);
+            return root.child(content.children(overlay)).into_any_element();
         }
 
         let sidebar_signature = self.sidebar_signature();
@@ -125,7 +131,22 @@ impl Render for Tenca {
             }
         };
 
-        root.child(div().h_flex().flex_1().min_h_0().child(sidebar).child(body))
-            .into_any_element()
+        let content = div()
+            .relative()
+            .flex_1()
+            .h_full()
+            .min_h_0()
+            .min_w_0()
+            .child(body)
+            .children(self.toast_overlay(cx));
+        root.child(
+            div()
+                .h_flex()
+                .flex_1()
+                .min_h_0()
+                .child(sidebar)
+                .child(content),
+        )
+        .into_any_element()
     }
 }

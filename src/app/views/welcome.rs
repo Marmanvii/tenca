@@ -77,7 +77,6 @@ impl Tenca {
             column(620.)
                 .child(intro)
                 .child(permissions)
-                .children(self.notice_view(cx))
                 .child(actions)
                 .child(
                     Label::new(if platform::MACOS {

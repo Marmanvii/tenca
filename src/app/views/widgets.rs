@@ -82,6 +82,15 @@ pub(crate) fn ghost_button(id: impl Into<ElementId>) -> Button {
     Button::new(id).ghost().compact()
 }
 
+pub(crate) fn toast_close_button(key: String, cx: &mut Context<Tenca>) -> Button {
+    let id = format!("toast-close-{key}");
+    ghost_button(id)
+        .icon(IconName::X)
+        .tooltip(tr!("Dismiss"))
+        .accessibility_label(tr!("Dismiss"))
+        .on_click(cx.listener(move |this, _, _, cx| this.dismiss_toast(key.clone(), cx)))
+}
+
 pub(crate) fn outline_button(id: impl Into<ElementId>) -> Button {
     Button::new(id).outline().compact()
 }

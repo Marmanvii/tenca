@@ -285,6 +285,14 @@ fn link_time_citations_marks_bracketed_timestamps_only() {
         link_time_citations("[[00:24]](tenca-time:24)"),
         "[[00:24]](tenca-time:24)"
     );
+    assert_eq!(
+        link_time_citations("See [06:53][07:00][07:05][07:08] and [16:35][16:46]."),
+        "See [[06:53]](tenca-time:413)[[07:00]](tenca-time:420)[[07:05]](tenca-time:425)[[07:08]](tenca-time:428) and [[16:35]](tenca-time:995)[[16:46]](tenca-time:1006)."
+    );
+    assert_eq!(
+        link_time_citations("[details][00:24]"),
+        "[details][00:24]"
+    );
 }
 
 #[test]

@@ -31,8 +31,15 @@ use crate::app::util::DownloadRate;
 use crate::app::views::live::LiveNotesCache;
 use crate::app::views::sidebar::SidebarCache;
 use tenca::tr;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(crate) const COUNT_PULSE_DURATION: Duration = Duration::from_millis(320);
+
+static NEXT_TOAST_ID: AtomicU64 = AtomicU64::new(1);
+
+pub(crate) fn next_toast_id() -> u64 {
+    NEXT_TOAST_ID.fetch_add(1, Ordering::Relaxed)
+}
 
 #[derive(Clone, PartialEq, Hash)]
 pub(crate) enum Route {
@@ -58,6 +65,19 @@ pub(crate) enum SpeakerFilter {
     All,
     You,
     Them(Option<usize>),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum MeetingsFilter {
+    All,
+    SummaryReady,
+    NoSummary,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum MeetingsSort {
+    Newest,
+    Oldest,
 }
 
 pub(crate) fn speaker_matches(
@@ -127,6 +147,8 @@ impl SettingsSection {
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum NoticeKind {
     Info,
+    Success,
+    Warning,
     Error,
 }
 
@@ -212,6 +234,7 @@ impl NoticeMessage {
 }
 
 pub(crate) struct Notice {
+    id: u64,
     kind: NoticeKind,
     message: NoticeMessage,
     fix: Option<&'static str>,
@@ -221,6 +244,7 @@ pub(crate) struct Notice {
 impl Notice {
     fn info(message: impl Into<String>) -> Self {
         Self {
+            id: next_toast_id(),
             kind: NoticeKind::Info,
             message: NoticeMessage::text(message),
             fix: None,
@@ -230,6 +254,7 @@ impl Notice {
 
     fn error(message: impl Into<String>, fix: Option<&'static str>) -> Self {
         Self {
+            id: next_toast_id(),
             kind: NoticeKind::Error,
             message: NoticeMessage::text(message),
             fix,
@@ -239,6 +264,7 @@ impl Notice {
 
     fn info_key(key: &'static str) -> Self {
         Self {
+            id: next_toast_id(),
             kind: NoticeKind::Info,
             message: NoticeMessage::key(key),
             fix: None,
@@ -248,6 +274,7 @@ impl Notice {
 
     fn info_args(key: &'static str, args: &[(&'static str, NoticeArg)]) -> Self {
         Self {
+            id: next_toast_id(),
             kind: NoticeKind::Info,
             message: NoticeMessage::args(key, args),
             fix: None,
@@ -255,8 +282,39 @@ impl Notice {
         }
     }
 
+    fn success_key(key: &'static str) -> Self {
+        Self {
+            id: next_toast_id(),
+            kind: NoticeKind::Success,
+            message: NoticeMessage::key(key),
+            fix: None,
+            progress: None,
+        }
+    }
+
+    fn success_args(key: &'static str, args: &[(&'static str, NoticeArg)]) -> Self {
+        Self {
+            id: next_toast_id(),
+            kind: NoticeKind::Success,
+            message: NoticeMessage::args(key, args),
+            fix: None,
+            progress: None,
+        }
+    }
+
+    fn warning_key(key: &'static str) -> Self {
+        Self {
+            id: next_toast_id(),
+            kind: NoticeKind::Warning,
+            message: NoticeMessage::key(key),
+            fix: None,
+            progress: None,
+        }
+    }
+
     fn error_key(key: &'static str, fix: Option<&'static str>) -> Self {
         Self {
+            id: next_toast_id(),
             kind: NoticeKind::Error,
             message: NoticeMessage::key(key),
             fix,
@@ -270,11 +328,32 @@ impl Notice {
         fix: Option<&'static str>,
     ) -> Self {
         Self {
+            id: next_toast_id(),
             kind: NoticeKind::Error,
             message: NoticeMessage::args(key, args),
             fix,
             progress: None,
         }
+    }
+
+    pub(crate) fn id(&self) -> u64 {
+        self.id
+    }
+
+    pub(crate) fn timeout(&self) -> Option<Duration> {
+        if self.progress.is_some() || self.fix.is_some() {
+            return None;
+        }
+        let message = self.message.render();
+        if message.ends_with('…') {
+            return None;
+        }
+        Some(match self.kind {
+            NoticeKind::Success => Duration::from_secs(4),
+            NoticeKind::Info => Duration::from_secs(5),
+            NoticeKind::Warning => Duration::from_secs(6),
+            NoticeKind::Error => Duration::from_secs(8),
+        })
     }
 }
 
@@ -287,12 +366,14 @@ pub(crate) struct Finishing {
 }
 
 pub(crate) struct UndoNote {
+    id: u64,
     path: PathBuf,
     index: usize,
     note: Note,
 }
 
 pub(crate) struct UndoSummary {
+    id: u64,
     path: PathBuf,
     markdown: String,
     model: Option<String>,
@@ -398,6 +479,8 @@ pub(crate) struct Tenca {
     title_input: Option<Entity<InputState>>,
     subscriptions: Vec<Subscription>,
     notice: Option<Notice>,
+    toast_closing: HashSet<String>,
+    toast_scheduled: HashSet<String>,
     meters: Option<Entity<AudioMeters>>,
     mic_silent: bool,
     transcript: Entity<LiveTranscript>,
@@ -409,6 +492,9 @@ pub(crate) struct Tenca {
     sessions: Vec<session::Entry>,
     search_query: String,
     search_results: Vec<session::Entry>,
+    meetings_filter: MeetingsFilter,
+    meetings_sort: MeetingsSort,
+    meetings_page: usize,
     viewing: Option<Open>,
     route: Route,
     live: bool,

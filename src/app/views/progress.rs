@@ -115,7 +115,6 @@ impl Tenca {
                     cx,
                 ))
                 .child(divider(cx))
-                .children(self.notice_view(cx))
                 .children(tip),
         )
     }

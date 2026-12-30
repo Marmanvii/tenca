@@ -17,7 +17,7 @@ impl Tenca {
             return;
         }
         if self.engine_applying {
-            self.notice = Some(Notice::info_key(
+            self.notice = Some(Notice::warning_key(
                 "Finish applying the engine settings before starting a meeting.",
             ));
             cx.notify();

@@ -499,7 +499,6 @@ impl Tenca {
 
         let page = column(960.)
             .id("live-page")
-            .children(self.notice_view(cx))
             .child(top)
             .child(status)
             .children(silence_hint)
@@ -508,7 +507,7 @@ impl Tenca {
             page.overflow_y_scroll()
                 .track_scroll(&self.live_page_scroll)
         } else {
-            page
+            page.h_full()
         };
         let frame = div()
             .relative()
