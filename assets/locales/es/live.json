@@ -24,5 +24,10 @@
   "Transcription failed. {message}": "La transcripción falló. {message}",
   "{count} line": "{count} línea",
   "{count} lines": "{count} líneas",
-  "{title}, saving to Documents/Tenca": "{title}, guardando en Documents/Tenca"
+  "Ask about what has been transcribed…": "Pregunta sobre lo transcrito hasta ahora…",
+  "Ask anything about what has been transcribed so far.": "Pregunta lo que quieras sobre lo transcrito hasta ahora.",
+  "Ask the transcript": "Pregunta a la transcripción",
+  "Chat becomes available once transcription starts.": "El chat estará disponible cuando empiece la transcripción.",
+  "Saving to Documents/Tenca": "Guardando en Documents/Tenca",
+  "Transcript so far": "Transcripción hasta ahora"
 }

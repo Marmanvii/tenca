@@ -74,6 +74,12 @@ impl Tenca {
                 .auto_grow(1, 3)
                 .submit_on_enter(true)
         });
+        let live_chat_input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .placeholder(tr!("Ask about what has been transcribed…"))
+                .auto_grow(1, 3)
+                .submit_on_enter(true)
+        });
         let transcript = cx.new(|_| LiveTranscript::new());
         let notes_weak = cx.weak_entity();
         let notes_view = cx.new(move |_| crate::app::views::live::LiveNotesCache::new(notes_weak));
@@ -148,6 +154,13 @@ impl Tenca {
                 move |this, _, event: &InputEvent, window, cx| match event {
                     InputEvent::Change => cx.notify(),
                     InputEvent::PressEnter { shift: false, .. } => this.send_chat(window, cx),
+                    _ => {}
+                }
+            }),
+            cx.subscribe_in(&live_chat_input, window, {
+                move |this, _, event: &InputEvent, window, cx| match event {
+                    InputEvent::Change => cx.notify(),
+                    InputEvent::PressEnter { shift: false, .. } => this.send_live_chat(window, cx),
                     _ => {}
                 }
             }),
@@ -274,6 +287,12 @@ impl Tenca {
             chat_error: None,
             chat_load_errors: HashMap::new(),
             chat_clear_confirm: false,
+            live_chat: chat_core::ChatThread::default(),
+            live_chat_input,
+            live_chat_scroll: ScrollHandle::new(),
+            live_chat_pending: None,
+            live_chat_error: None,
+            live_chat_clear_pending: false,
             focus_handle: cx.focus_handle(),
             speaker: SpeakerFilter::All,
             confirm_delete: false,

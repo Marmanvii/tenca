@@ -400,6 +400,18 @@ pub(crate) struct ChatFailure {
     pub(crate) kind: ChatFailureKind,
 }
 
+#[derive(Clone)]
+pub(crate) struct LiveChatPending {
+    pub(crate) question: String,
+    pub(crate) answer: String,
+}
+
+#[derive(Clone)]
+pub(crate) struct LiveChatFailure {
+    pub(crate) question: String,
+    pub(crate) kind: ChatFailureKind,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Copied {
     Markdown,
@@ -531,6 +543,12 @@ pub(crate) struct Tenca {
     chat_error: Option<ChatFailure>,
     chat_load_errors: HashMap<PathBuf, String>,
     chat_clear_confirm: bool,
+    live_chat: chat_core::ChatThread,
+    live_chat_input: Entity<TextareaState>,
+    live_chat_scroll: ScrollHandle,
+    live_chat_pending: Option<LiveChatPending>,
+    live_chat_error: Option<LiveChatFailure>,
+    live_chat_clear_pending: bool,
     focus_handle: FocusHandle,
     speaker: SpeakerFilter,
     confirm_delete: bool,

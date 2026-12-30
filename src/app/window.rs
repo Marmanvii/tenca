@@ -31,6 +31,13 @@ impl Tenca {
         self.chat_input.update(cx, |state, cx| {
             state.set_placeholder(tr!("Ask about this meeting…"), window, cx);
         });
+        self.live_chat_input.update(cx, |state, cx| {
+            state.set_placeholder(
+                tr!("Ask about what has been transcribed…"),
+                window,
+                cx,
+            );
+        });
         if let Some(draft) = self.summary_preset_draft.as_ref() {
             let name = draft.name.clone();
             let instructions = draft.instructions.clone();

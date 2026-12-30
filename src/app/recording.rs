@@ -245,6 +245,7 @@ impl Tenca {
             transcript.reset(mode, cx);
         });
         self.notes.clear();
+        self.reset_live_chat();
         self.note_enter = None;
         self.pulse_seen.remove("live-notes");
         self.clear_note_edit();
@@ -283,6 +284,7 @@ impl Tenca {
         self.mic_silent = false;
         self.note_focus_pending = false;
         self.notice = None;
+        self.reset_live_chat();
         let meeting = meeting::read(&path).unwrap_or_default();
         let title = if meeting.title.is_empty() {
             path.file_stem()
@@ -349,6 +351,7 @@ impl Tenca {
         self.mic_silent = false;
         self.note_focus_pending = false;
         self.live = false;
+        self.reset_live_chat();
         self.sync_tray();
         self.transcript.update(cx, |transcript, cx| {
             transcript.clear(cx);

@@ -1,5 +1,6 @@
 pub(crate) mod banners;
 pub(crate) mod live;
+pub(crate) mod live_chat;
 pub(crate) mod meeting_view;
 pub(crate) mod meetings;
 pub(crate) mod progress;

@@ -26,6 +26,15 @@ fn rec_dot(elapsed: f64, cx: &mut Context<Tenca>) -> impl IntoElement {
 
 pub(crate) fn listening_dots(elapsed: f64, animate: bool, cx: &mut App) -> Div {
     let color = cx.theme().primary;
+    listening_dots_colored(elapsed, animate, color, cx)
+}
+
+pub(crate) fn listening_dots_colored(
+    elapsed: f64,
+    animate: bool,
+    color: gpui::Hsla,
+    cx: &mut App,
+) -> Div {
     let mut row = div().h_flex().items_center().gap(px(3.)).flex_shrink_0();
     for index in 0..LISTENING_DOT_COUNT {
         let opacity = if animate {
@@ -145,7 +154,6 @@ impl Tenca {
     ) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let border = cx.theme().border;
-        let sample_surface = cx.theme().popover;
         let reduce_motion = cx.reduce_motion();
         let notes_glow = if reduce_motion {
             0.0
@@ -209,50 +217,26 @@ impl Tenca {
             }
         }
 
-        let mut notes_card = div()
-            .v_flex()
+        let notes_list = div()
+            .id("live-notes")
+            .flex_1()
             .min_h_0()
             .w_full()
-            .rounded(px(12.))
-            .border_1()
-            .border_color(border)
-            .bg(sample_surface)
-            .overflow_hidden()
-            .child(
-                div()
-                    .id("live-notes")
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .overflow_y_scrollbar()
-                    .px_4()
-                    .py_3()
-                    .child(note_rows),
-            );
-        if stack_notes {
-            notes_card = notes_card.h(px(notes_height_px)).flex_shrink_0();
-        } else {
-            notes_card = notes_card.flex_1();
-        }
+            .overflow_y_scrollbar()
+            .px(px(14.))
+            .py(px(10.))
+            .child(note_rows);
 
-        let mut notes_pane = div()
+        let composer = div()
             .v_flex()
-            .gap_3()
-            .min_h_0()
-            .child(
-                div()
-                    .h_flex()
-                    .items_center()
-                    .gap_2()
-                    .w_full()
-                    .h(px(PANE_HEADER_HEIGHT))
-                    .child(section_heading(
-                        tr!("Notes"),
-                        self.notes.len().to_string(),
-                        notes_glow,
-                        cx,
-                    )),
-            )
+            .gap_1()
+            .w_full()
+            .flex_shrink_0()
+            .border_t_1()
+            .border_color(border)
+            .px(px(14.))
+            .pt(px(10.))
+            .pb(px(10.))
             .child(
                 Textarea::new(&self.note_input)
                     .accessibility_id("live-note-input")
@@ -262,13 +246,36 @@ impl Tenca {
             .child(
                 Label::new(tr!("Enter saves, Shift+Enter adds a line"))
                     .text_xs()
-                    .text_color(cx.theme().muted_foreground),
+                    .text_color(muted),
+            );
+
+        let mut notes_pane = div()
+            .v_flex()
+            .min_h_0()
+            .w_full()
+            .h_full()
+            .bg(cx.theme().background.opacity(0.55))
+            .child(
+                div()
+                    .h_flex()
+                    .items_center()
+                    .gap_2()
+                    .w_full()
+                    .h(px(PANE_HEADER_HEIGHT))
+                    .px(px(14.))
+                    .border_b_1()
+                    .border_color(border)
+                    .child(section_heading(
+                        tr!("Notes"),
+                        self.notes.len().to_string(),
+                        notes_glow,
+                        cx,
+                    )),
             )
-            .child(notes_card);
+            .child(notes_list)
+            .child(composer);
         if stack_notes {
-            notes_pane = notes_pane.w_full().flex_shrink_0();
-        } else {
-            notes_pane = notes_pane.w(px(280.)).h_full().flex_shrink_0();
+            notes_pane = notes_pane.h(px(notes_height_px)).flex_shrink_0();
         }
         notes_pane.into_any_element()
     }
@@ -286,6 +293,13 @@ impl Tenca {
                 window.focus(&focus, cx);
             });
         }
+        if self.live_chat_clear_pending {
+            self.live_chat_clear_pending = false;
+            let input = self.live_chat_input.clone();
+            window.defer(cx, move |window, cx| {
+                input.update(cx, |state, cx| state.set_value("", window, cx));
+            });
+        }
         let elapsed = self
             .started
             .map(|at| at.elapsed().as_secs_f64())
@@ -296,10 +310,32 @@ impl Tenca {
             .as_ref()
             .map(|session| session.display_title())
             .unwrap_or_else(|| tr!("Meeting"));
-        let subtitle = tr!("{title}, saving to Documents/Tenca", title = session_title);
+        let subtitle = tr!("Saving to Documents/Tenca");
         let meters = self.meters.clone();
         let border = cx.theme().border;
-        let status_surface = cx.theme().muted;
+        let streaming = self.config.transcription_mode == TranscriptionMode::Streaming;
+        let dark = Theme::global(cx).is_dark();
+        let strip_bg = if dark {
+            cx.theme().muted
+        } else {
+            cx.theme().foreground
+        };
+        let strip_fg = if dark {
+            cx.theme().foreground
+        } else {
+            cx.theme().background
+        };
+        let strip_muted = if dark {
+            cx.theme().muted_foreground
+        } else {
+            cx.theme().accent
+        };
+        let strip_divider = strip_fg.opacity(0.14);
+        let listening_color = if dark {
+            cx.theme().primary
+        } else {
+            cx.theme().accent
+        };
 
         let sidebar_width = if self.config.ui.sidebar_collapsed {
             64.
@@ -311,7 +347,7 @@ impl Tenca {
             - px(72.);
         let stack_notes = content_width < px(760.);
         let viewport_height = window.viewport_size().height.as_f32();
-        let transcript_height_px = (viewport_height * 0.4).clamp(220.0, 320.0);
+        let transcript_height_px = (viewport_height * 0.5).clamp(320.0, 440.0);
         let notes_height_px = (viewport_height * 0.34).clamp(200.0, 280.0);
 
         let stop_shortcut = if platform::MACOS { "⌘." } else { "Ctrl ." };
@@ -327,43 +363,44 @@ impl Tenca {
             .accessibility_id("stop-recording")
             .danger()
             .icon(IconName::Square)
-            .label(tr!("Stop"))
+            .label(tr!("Stop recording"))
             .tooltip(stop_tip)
             .on_click(cx.listener(|this, _, window, cx| this.stop(window, cx)));
 
         let top = div()
-            .v_flex()
-            .gap_4()
             .w_full()
             .flex_shrink_0()
             .child(page_heading(
                 IconName::Mic,
-                tr!("Recording"),
+                session_title,
                 subtitle,
                 stop,
                 cx,
-            ))
-            .child(divider(cx));
+            ));
 
-        let status = div()
+        let mut status = div()
             .h_flex()
             .items_center()
-            .gap_5()
+            .gap_3()
             .w_full()
             .flex_shrink_0()
-            .rounded_lg()
-            .border_1()
-            .border_color(border)
-            .bg(status_surface)
-            .px_4()
-            .py_3()
+            .rounded(px(12.))
+            .bg(strip_bg)
+            .px(px(18.))
+            .py(px(10.))
             .child(
                 div()
                     .h_flex()
                     .items_center()
-                    .gap_3()
+                    .gap_2()
                     .flex_shrink_0()
                     .child(rec_dot(elapsed, cx))
+                    .child(
+                        Label::new(tr!("Recording"))
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(strip_muted),
+                    )
                     .child(
                         div()
                             .id("live-recording-time")
@@ -372,15 +409,67 @@ impl Tenca {
                             .aria_value(elapsed_text.clone())
                             .child(
                                 Label::new(elapsed_text)
-                                    .text_3xl()
-                                    .line_height(rems(2.5))
+                                    .text_xl()
+                                    .line_height(rems(1.5))
                                     .font_family(cx.theme().mono_font_family.clone())
-                                    .font_weight(FontWeight::MEDIUM),
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(strip_fg),
                             ),
                     ),
             )
-            .child(div().w(px(1.)).h(px(40.)).flex_shrink_0().bg(border))
-            .children(meters);
+            .child(
+                div()
+                    .w(px(1.))
+                    .h(px(26.))
+                    .flex_shrink_0()
+                    .bg(strip_divider),
+            )
+            .child(
+                Label::new(if streaming {
+                    tr!("Streaming")
+                } else {
+                    tr!("Batch")
+                })
+                .text_xs()
+                .text_color(strip_muted),
+            )
+            .child(
+                div()
+                    .w(px(1.))
+                    .h(px(26.))
+                    .flex_shrink_0()
+                    .bg(strip_divider),
+            );
+        if let Some(meters) = meters {
+            status = status.child(meters);
+        }
+        if !stack_notes {
+            let live_status = if streaming {
+                div()
+                    .h_flex()
+                    .items_center()
+                    .gap_2()
+                    .flex_shrink_0()
+                    .child(listening_dots_colored(
+                        elapsed,
+                        !cx.reduce_motion(),
+                        listening_color,
+                        cx,
+                    ))
+                    .child(
+                        Label::new(tr!("Listening for speech…"))
+                            .text_xs()
+                            .text_color(strip_muted),
+                    )
+                    .into_any_element()
+            } else {
+                Label::new(tr!("Transcript after stop"))
+                    .text_xs()
+                    .text_color(strip_muted)
+                    .into_any_element()
+            };
+            status = status.child(live_status);
+        }
 
         let silence_hint = self.mic_silent.then(|| {
             div()
@@ -440,18 +529,32 @@ impl Tenca {
                 cx.notify();
             });
         }
-        let mut transcript_pane = div().v_flex().min_w_0().min_h_0().child(
-            self.transcript
-                .clone()
-                .cached(gpui::StyleRefinement::default().size_full()),
-        );
+        let mut transcript_col = div()
+            .v_flex()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .h_full()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .w_full()
+                    .child(
+                        self.transcript
+                            .clone()
+                            .cached(gpui::StyleRefinement::default().size_full()),
+                    ),
+            );
+        if streaming {
+            transcript_col = transcript_col.child(self.live_chat_dock(cx));
+        }
         if stack_notes {
-            transcript_pane = transcript_pane
+            transcript_col = transcript_col
                 .w_full()
                 .h(px(transcript_height_px))
                 .flex_shrink_0();
-        } else {
-            transcript_pane = transcript_pane.flex_1().h_full();
         }
 
         let notes_signature = self.live_notes_signature(stack_notes, notes_height_px);
@@ -460,41 +563,55 @@ impl Tenca {
                 cx.notify();
             }
         });
-        let notes_pane = if stack_notes {
-            self.notes_view.clone().into_any_element()
-        } else {
-            self.notes_view
-                .clone()
-                .cached(
-                    gpui::StyleRefinement::default()
-                        .w(px(280.))
-                        .h_full()
-                        .flex_shrink_0(),
-                )
-                .into_any_element()
-        };
 
         let panes = if stack_notes {
+            let notes_pane = self.notes_view.clone().into_any_element();
             div()
                 .v_flex()
                 .items_stretch()
-                .gap_4()
                 .w_full()
                 .min_w_0()
                 .flex_shrink_0()
-                .child(transcript_pane)
-                .child(notes_pane)
+                .rounded(px(12.))
+                .border_1()
+                .border_color(border)
+                .bg(cx.theme().popover)
+                .overflow_hidden()
+                .child(transcript_col)
+                .child(
+                    div()
+                        .w_full()
+                        .border_t_1()
+                        .border_color(border)
+                        .child(notes_pane),
+                )
         } else {
+            let notes_pane = self
+                .notes_view
+                .clone()
+                .cached(gpui::StyleRefinement::default().size_full());
             div()
                 .h_flex()
                 .items_stretch()
-                .gap_6()
                 .flex_1()
                 .min_h_0()
                 .w_full()
                 .min_w_0()
-                .child(transcript_pane)
-                .child(notes_pane)
+                .rounded(px(12.))
+                .border_1()
+                .border_color(border)
+                .bg(cx.theme().popover)
+                .overflow_hidden()
+                .child(transcript_col)
+                .child(
+                    div()
+                        .h_full()
+                        .w(px(304.))
+                        .flex_shrink_0()
+                        .border_l_1()
+                        .border_color(border)
+                        .child(notes_pane),
+                )
         };
 
         let page = column(960.)
