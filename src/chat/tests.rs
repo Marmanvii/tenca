@@ -273,8 +273,8 @@ fn link_time_citations_marks_bracketed_timestamps_only() {
         "````\n```\n[00:24]\n```\n````"
     );
     assert_eq!(
-        link_time_citations("[details][00:24] and [00:24]: https://example.com"),
-        "[details][00:24] and [00:24]: https://example.com"
+        link_time_citations("[details][00:24]\n[00:24]: https://example.com"),
+        "[details][00:24]\n[00:24]: https://example.com"
     );
     assert_eq!(
         link_time_citations("At [00:24]: continue."),
