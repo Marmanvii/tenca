@@ -19,6 +19,12 @@ pub(crate) fn chat_error_text(kind: &ChatFailureKind) -> String {
         ChatFailureKind::Llm(llm::LlmError::EmptyContent) => {
             tr!("The chat endpoint returned an empty answer. Try again.")
         }
+        ChatFailureKind::Llm(llm::LlmError::Incomplete) => {
+            tr!("The chat response stopped unexpectedly. Try again.")
+        }
+        ChatFailureKind::Llm(llm::LlmError::Provider { detail }) => {
+            tr!("The chat endpoint returned an error: {detail}", detail = detail)
+        }
         ChatFailureKind::Message(message) => message.clone(),
     }
 }

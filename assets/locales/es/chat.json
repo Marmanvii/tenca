@@ -20,6 +20,7 @@
   "Set a summary endpoint and model in Settings to use chat.": "Configura un endpoint y un modelo de resumen en Ajustes para usar el chat.",
   "The chat endpoint": "El endpoint del chat",
   "The chat endpoint didn't answer. Check the endpoint URL and your internet connection.": "El endpoint del chat no respondió. Revisa la URL del endpoint y tu conexión a internet.",
+  "The chat endpoint returned an error: {detail}": "El endpoint del chat devolvió un error: {detail}",
   "The chat endpoint returned a response Tenca couldn't read.": "El endpoint del chat devolvió una respuesta que Tenca no pudo leer.",
   "The chat endpoint returned a response without an answer. Check the model in Settings.": "El endpoint del chat devolvió una respuesta sin contenido. Revisa el modelo en Ajustes.",
   "The chat endpoint returned an empty answer. Try again.": "El endpoint del chat devolvió una respuesta vacía. Inténtalo de nuevo.",

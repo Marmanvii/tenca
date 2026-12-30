@@ -12,6 +12,8 @@ pub enum LlmError {
     InvalidJson,
     MissingContent,
     EmptyContent,
+    Incomplete,
+    Provider { detail: String },
 }
 
 pub fn error_detail(text: &str) -> String {
@@ -188,10 +190,17 @@ where
         });
     }
 
-    let mut reader = BufReader::new(response.body_mut().as_reader());
+    let mut reader = BufReader::new(
+        response
+            .body_mut()
+            .with_config()
+            .limit(10 * 1024 * 1024)
+            .reader(),
+    );
     let mut content = String::new();
     let mut raw = String::new();
     let mut saw_sse = false;
+    let mut saw_terminal = false;
     let mut saw_content_field = false;
     let mut line = String::new();
     loop {
@@ -208,6 +217,7 @@ where
             saw_sse = true;
             let data = rest.trim_start();
             if data == "[DONE]" {
+                saw_terminal = true;
                 break;
             }
             if data.is_empty() {
@@ -215,7 +225,15 @@ where
             }
             let value: serde_json::Value =
                 serde_json::from_str(data).map_err(|_| LlmError::InvalidJson)?;
+            if !value["error"].is_null() {
+                return Err(LlmError::Provider {
+                    detail: error_detail(data),
+                });
+            }
             let choice = &value["choices"][0];
+            if !choice["finish_reason"].is_null() || !value["finish_reason"].is_null() {
+                saw_terminal = true;
+            }
             let delta = choice["delta"]["content"]
                 .as_str()
                 .or_else(|| choice["message"]["content"].as_str());
@@ -247,6 +265,9 @@ where
         return Ok(text);
     }
 
+    if !saw_terminal {
+        return Err(LlmError::Incomplete);
+    }
     let content = content.trim().to_string();
     if content.is_empty() {
         return Err(if saw_content_field {

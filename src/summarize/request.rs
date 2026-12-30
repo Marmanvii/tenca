@@ -158,6 +158,10 @@ fn summary_error(err: LlmError) -> anyhow::Error {
             "{}",
             tr!("The summary endpoint returned an empty summary. Try again.")
         ),
+        LlmError::Incomplete | LlmError::Provider { .. } => anyhow!(
+            "{}",
+            tr!("The summary endpoint returned a response Tenca couldn't read.")
+        ),
     }
 }
 

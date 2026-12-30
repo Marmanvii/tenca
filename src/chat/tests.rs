@@ -257,8 +257,28 @@ fn link_time_citations_marks_bracketed_timestamps_only() {
     );
     assert_eq!(link_time_citations("`[00:24]`"), "`[00:24]`");
     assert_eq!(
+        link_time_citations("``[00:24]`` and ```[00:25]```"),
+        "``[00:24]`` and ```[00:25]```"
+    );
+    assert_eq!(
         link_time_citations("```\n[00:24]\n```"),
         "```\n[00:24]\n```"
+    );
+    assert_eq!(
+        link_time_citations("~~~\n[00:24]\n~~~"),
+        "~~~\n[00:24]\n~~~"
+    );
+    assert_eq!(
+        link_time_citations("````\n```\n[00:24]\n```\n````"),
+        "````\n```\n[00:24]\n```\n````"
+    );
+    assert_eq!(
+        link_time_citations("[details][00:24] and [00:24]: https://example.com"),
+        "[details][00:24] and [00:24]: https://example.com"
+    );
+    assert_eq!(
+        link_time_citations("At [00:24]: continue."),
+        "At [[00:24]](tenca-time:24): continue."
     );
     assert_eq!(link_time_citations("[12:99] and [1]"), "[12:99] and [1]");
     assert_eq!(

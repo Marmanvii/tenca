@@ -100,7 +100,7 @@ impl Tenca {
 
         let scroll_max =
             px(((window.viewport_size().height.as_f32() - 540.).clamp(180., 420.) - 110.).max(70.));
-        let last_answer = thread.last_assistant_text().map(chat_core::plain_text);
+        let last_answer = thread.last_assistant_text().map(str::to_string);
 
         let mut preview_area: Option<AnyElement> = None;
         if history_open {

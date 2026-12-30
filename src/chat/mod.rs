@@ -333,35 +333,115 @@ fn parse_citation_at(text: &str, start: usize) -> Option<(&str, u64, usize)> {
     Some((label, seconds, start + 1 + close + 1))
 }
 
+fn fence_run_at_line_start(text: &str, line_start: usize) -> Option<(usize, u8, usize)> {
+    let rest = &text[line_start..];
+    let bytes = rest.as_bytes();
+    let mut offset = 0;
+    while offset < bytes.len() && offset < 3 && bytes[offset] == b' ' {
+        offset += 1;
+    }
+    let fence_byte = *bytes.get(offset)?;
+    if fence_byte != b'`' && fence_byte != b'~' {
+        return None;
+    }
+    let run_len = bytes[offset..]
+        .iter()
+        .take_while(|byte| **byte == fence_byte)
+        .count();
+    if run_len < 3 {
+        return None;
+    }
+    Some((offset, fence_byte, run_len))
+}
+
+fn line_rest_is_blank(text: &str, from: usize) -> bool {
+    text[from..]
+        .chars()
+        .take_while(|ch| *ch != '\n')
+        .all(|ch| matches!(ch, ' ' | '\t' | '\r'))
+}
+
+fn line_prefix_is_blank(text: &str, index: usize) -> bool {
+    let start = text[..index].rfind('\n').map_or(0, |line| line + 1);
+    text[start..index]
+        .chars()
+        .all(|ch| matches!(ch, ' ' | '\t'))
+}
+
+fn is_reference_link(text: &str, start: usize, end: usize) -> bool {
+    let previous = text[..start].chars().next_back();
+    let after = text[end..].chars().next();
+    matches!(previous, Some('[' | ']' | '!'))
+        || matches!(after, Some('(' | '[' | ']'))
+        || (after == Some(':') && line_prefix_is_blank(text, start))
+}
+
 /// Turn bracketed transcript timestamps in an answer into internal Markdown
 /// links without touching existing links or code spans.
 pub fn link_time_citations(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let bytes = text.as_bytes();
     let mut index = 0;
-    let mut in_fence = false;
-    let mut in_code = false;
+    let mut line_start = true;
+    let mut fence: Option<(u8, usize)> = None;
+    let mut inline_code: Option<usize> = None;
     while index < bytes.len() {
-        if bytes[index..].starts_with(b"```") {
-            in_fence = !in_fence;
-            out.push_str("```");
-            index += 3;
+        if let Some((fence_byte, fence_len)) = fence {
+            if line_start {
+                if let Some((indent, run_byte, run_len)) = fence_run_at_line_start(text, index) {
+                    if run_byte == fence_byte && run_len >= fence_len {
+                        let run_end = index + indent + run_len;
+                        if line_rest_is_blank(text, run_end) {
+                            out.push_str(&text[index..run_end]);
+                            index = run_end;
+                            fence = None;
+                            line_start = false;
+                            continue;
+                        }
+                    }
+                }
+            }
+            let ch = text[index..].chars().next().unwrap_or('\0');
+            out.push(ch);
+            index += ch.len_utf8();
+            line_start = ch == '\n';
             continue;
         }
-        if !in_fence && bytes[index] == b'`' {
-            in_code = !in_code;
-            out.push('`');
-            index += 1;
+
+        if line_start && inline_code.is_none() {
+            if let Some((indent, run_byte, run_len)) = fence_run_at_line_start(text, index) {
+                let run_end = index + indent + run_len;
+                out.push_str(&text[index..run_end]);
+                index = run_end;
+                fence = Some((run_byte, run_len));
+                line_start = false;
+                continue;
+            }
+        }
+
+        if bytes[index] == b'`' {
+            let run_len = bytes[index..]
+                .iter()
+                .take_while(|byte| **byte == b'`')
+                .count();
+            let run_end = index + run_len;
+            out.push_str(&text[index..run_end]);
+            match inline_code {
+                Some(open_len) if open_len == run_len => inline_code = None,
+                None => inline_code = Some(run_len),
+                _ => {}
+            }
+            index = run_end;
+            line_start = false;
             continue;
         }
-        if !in_fence
-            && !in_code
+
+        if inline_code.is_none()
             && bytes[index] == b'['
             && !(index > 0 && bytes[index - 1] == b'[')
         {
             if let Some((label, seconds, end)) = parse_citation_at(text, index) {
-                let after = text[end..].chars().next();
-                if !matches!(after, Some('(' | '[' | ']')) {
+                if !is_reference_link(text, index, end) {
                     out.push('[');
                     out.push('[');
                     out.push_str(label);
@@ -379,6 +459,7 @@ pub fn link_time_citations(text: &str) -> String {
         let ch = text[index..].chars().next().unwrap_or('\0');
         out.push(ch);
         index += ch.len_utf8();
+        line_start = ch == '\n';
     }
     out
 }
