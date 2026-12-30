@@ -258,12 +258,11 @@ impl Tenca {
         (!toasts.is_empty()).then(|| {
             div()
                 .absolute()
-                .left(px(0.))
-                .right(px(0.))
+                .left(px(24.))
+                .right(px(24.))
                 .bottom(px(20.))
                 .h_flex()
                 .justify_center()
-                .px(px(24.))
                 .child(
                     div()
                         .v_flex()
