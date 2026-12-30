@@ -3,7 +3,7 @@
 pub mod store;
 
 use crate::config::SummaryConfig;
-use crate::llm::{chat_completion, LlmError};
+use crate::llm::{chat_completion, chat_completion_stream, LlmError};
 use crate::meeting::Meeting;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -179,6 +179,20 @@ pub fn ask(
 ) -> Result<String, LlmError> {
     let messages = build_messages(meeting, history, question);
     chat_completion(settings, &messages, 0.2)
+}
+
+pub fn ask_stream<F>(
+    settings: &SummaryConfig,
+    meeting: &Meeting,
+    history: &[ChatMessage],
+    question: &str,
+    on_delta: F,
+) -> Result<String, LlmError>
+where
+    F: FnMut(&str),
+{
+    let messages = build_messages(meeting, history, question);
+    chat_completion_stream(settings, &messages, 0.2, on_delta)
 }
 
 pub fn has_context(meeting: &Meeting) -> bool {

@@ -303,6 +303,7 @@ pub(crate) struct UndoSummary {
 pub(crate) struct ChatPending {
     pub(crate) path: PathBuf,
     pub(crate) question: String,
+    pub(crate) answer: String,
 }
 
 #[derive(Clone)]

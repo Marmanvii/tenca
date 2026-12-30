@@ -25,5 +25,6 @@
   "The chat endpoint returned an empty answer. Try again.": "The chat endpoint returned an empty answer. Try again.",
   "The chat history at {path} couldn't be read because the file is malformed.": "The chat history at {path} couldn't be read because the file is malformed.",
   "The chat history at {path} uses an unsupported version ({version}).": "The chat history at {path} uses an unsupported version ({version}).",
+  "The chat response stopped unexpectedly. Try again.": "The chat response stopped unexpectedly. Try again.",
   "Thinking…": "Thinking…"
 }

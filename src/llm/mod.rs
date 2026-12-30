@@ -2,6 +2,7 @@
 
 use crate::config::SummaryConfig;
 use crate::tr;
+use std::io::{BufRead, BufReader};
 use std::time::Duration;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -140,6 +141,119 @@ pub fn chat_completion(
         .to_string();
     if content.is_empty() {
         return Err(LlmError::EmptyContent);
+    }
+    Ok(content)
+}
+
+pub fn chat_completion_stream<F>(
+    settings: &SummaryConfig,
+    messages: &[serde_json::Value],
+    temperature: f32,
+    mut on_delta: F,
+) -> Result<String, LlmError>
+where
+    F: FnMut(&str),
+{
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(180)))
+        .timeout_connect(Some(Duration::from_secs(8)))
+        .http_status_as_error(false)
+        .build()
+        .into();
+
+    let body = serde_json::json!({
+        "model": settings.model.trim(),
+        "temperature": temperature,
+        "messages": messages,
+        "stream": true,
+    });
+    let payload = serde_json::to_vec(&body).map_err(|_| LlmError::InvalidJson)?;
+
+    let key = settings.api_key.trim();
+    let mut request = agent
+        .post(&endpoint(&settings.base_url))
+        .header("Content-Type", "application/json")
+        .header("X-Title", "Tenca");
+    if !key.is_empty() {
+        request = request.header("Authorization", &format!("Bearer {key}"));
+    }
+
+    let mut response = request.send(&payload).map_err(|_| LlmError::Transport)?;
+    let status = response.status().as_u16();
+    if !(200..300).contains(&status) {
+        let text = response.body_mut().read_to_string().unwrap_or_default();
+        return Err(LlmError::Http {
+            status,
+            detail: error_detail(&text),
+        });
+    }
+
+    let mut reader = BufReader::new(response.body_mut().as_reader());
+    let mut content = String::new();
+    let mut raw = String::new();
+    let mut saw_sse = false;
+    let mut saw_content_field = false;
+    let mut line = String::new();
+    loop {
+        line.clear();
+        let read = reader.read_line(&mut line).map_err(|_| LlmError::Transport)?;
+        if read == 0 {
+            break;
+        }
+        let trimmed = line.trim_end_matches(['\r', '\n']);
+        if trimmed.is_empty() || trimmed.starts_with(':') {
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("data:") {
+            saw_sse = true;
+            let data = rest.trim_start();
+            if data == "[DONE]" {
+                break;
+            }
+            if data.is_empty() {
+                continue;
+            }
+            let value: serde_json::Value =
+                serde_json::from_str(data).map_err(|_| LlmError::InvalidJson)?;
+            let choice = &value["choices"][0];
+            let delta = choice["delta"]["content"]
+                .as_str()
+                .or_else(|| choice["message"]["content"].as_str());
+            if let Some(delta) = delta {
+                saw_content_field = true;
+                if !delta.is_empty() {
+                    content.push_str(delta);
+                    on_delta(delta);
+                }
+            }
+        } else {
+            raw.push_str(trimmed);
+            raw.push('\n');
+        }
+    }
+
+    if !saw_sse {
+        let json: serde_json::Value =
+            serde_json::from_str(&raw).map_err(|_| LlmError::InvalidJson)?;
+        let text = json["choices"][0]["message"]["content"]
+            .as_str()
+            .ok_or(LlmError::MissingContent)?
+            .trim()
+            .to_string();
+        if text.is_empty() {
+            return Err(LlmError::EmptyContent);
+        }
+        on_delta(&text);
+        return Ok(text);
+    }
+
+    let content = content.trim().to_string();
+    if content.is_empty() {
+        return Err(if saw_content_field {
+            LlmError::EmptyContent
+        } else {
+            LlmError::MissingContent
+        });
     }
     Ok(content)
 }

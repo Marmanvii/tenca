@@ -114,7 +114,7 @@ impl Tenca {
         if history_open {
             preview_area = None;
         } else if let Some(pending) = &pending {
-            preview_area = Some(pending_area(pending, cx));
+            preview_area = Some(pending_area(pending, scroll_max, cx));
         } else if let Some(error) = &error {
             preview_area = Some(error_area(error, cx));
         } else if let Some(answer) = last_answer {
@@ -250,7 +250,15 @@ impl Tenca {
             }
             if let Some(pending) = &pending {
                 rows.push(user_bubble(pending.question.clone(), cx));
-                rows.push(thinking_row(cx));
+                if pending.answer.trim().is_empty() {
+                    rows.push(thinking_row(cx));
+                } else {
+                    rows.push(assistant_bubble(
+                        format!("chat-md-stream-{}", path.display()),
+                        pending.answer.clone(),
+                        cx,
+                    ));
+                }
             }
             if let Some(error) = &error {
                 rows.push(user_bubble(error.question.clone(), cx));
@@ -432,9 +440,9 @@ fn last_answer_area(answer: String, max_height: Pixels, cx: &mut Context<Tenca>)
         .into_any_element()
 }
 
-fn pending_area(pending: &ChatPending, cx: &mut Context<Tenca>) -> AnyElement {
+fn pending_area(pending: &ChatPending, max_height: Pixels, cx: &mut Context<Tenca>) -> AnyElement {
     let muted = cx.theme().muted_foreground;
-    div()
+    let mut area = div()
         .v_flex()
         .gap_2()
         .w_full()
@@ -445,16 +453,43 @@ fn pending_area(pending: &ChatPending, cx: &mut Context<Tenca>) -> AnyElement {
                 .text_sm()
                 .line_height(rems(1.4))
                 .w_full(),
-        )
-        .child(
+        );
+    if pending.answer.trim().is_empty() {
+        area = area.child(
             div()
                 .h_flex()
                 .items_center()
                 .gap_2()
                 .child(Spinner::new().icon(IconName::LoaderCircle).color(muted))
                 .child(Label::new(tr!("Thinking…")).text_sm().text_color(muted)),
-        )
-        .into_any_element()
+        );
+    } else {
+        area = area.child(
+            div()
+                .h_flex()
+                .items_start()
+                .gap_2()
+                .w_full()
+                .child(Spinner::new().icon(IconName::LoaderCircle).color(muted))
+                .child(
+                    div()
+                        .id("chat-stream-preview-scroll")
+                        .flex_1()
+                        .min_w_0()
+                        .max_h(max_height)
+                        .overflow_y_scrollbar()
+                        .child(
+                            TextView::markdown("chat-stream-preview", pending.answer.clone())
+                                .selectable(true)
+                                .scrollable(false)
+                                .text_sm()
+                                .line_height(rems(1.4))
+                                .w_full(),
+                        ),
+                ),
+        );
+    }
+    area.into_any_element()
 }
 
 fn error_area(error: &ChatFailure, cx: &mut Context<Tenca>) -> AnyElement {

@@ -133,3 +133,75 @@ fn chat_completion_distinguishes_bad_and_empty_responses() {
     );
     server.join().unwrap();
 }
+
+#[test]
+fn chat_completion_stream_emits_sse_deltas_and_returns_content() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 4096];
+        let header_end = loop {
+            let n = stream.read(&mut chunk).unwrap();
+            assert!(n > 0, "client closed before headers");
+            buf.extend_from_slice(&chunk[..n]);
+            if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                break pos + 4;
+            }
+        };
+        let headers = String::from_utf8_lossy(&buf[..header_end]).to_lowercase();
+        let length: usize = headers
+            .lines()
+            .find_map(|line| line.strip_prefix("content-length:"))
+            .and_then(|value| value.trim().parse().ok())
+            .unwrap_or(0);
+        while buf.len() < header_end + length {
+            let n = stream.read(&mut chunk).unwrap();
+            assert!(n > 0);
+            buf.extend_from_slice(&chunk[..n]);
+        }
+        let request = String::from_utf8_lossy(&buf).to_string();
+        assert!(request.contains("\"stream\":true"), "{request}");
+        let body = concat!(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Freeze \"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"hiring.\"}}]}\n\n",
+            "data: [DONE]\n\n"
+        );
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n{body}"
+        )
+        .unwrap();
+    });
+    let settings = SummaryConfig {
+        base_url: format!("http://{addr}/v1"),
+        model: "test/model".to_string(),
+        api_key: "test-key".to_string(),
+        ..SummaryConfig::default()
+    };
+    let messages = vec![serde_json::json!({"role":"user","content":"hi"})];
+    let mut chunks = Vec::new();
+    let answer = chat_completion_stream(&settings, &messages, 0.2, |delta| {
+        chunks.push(delta.to_string());
+    })
+    .unwrap();
+    assert_eq!(answer, "Freeze hiring.");
+    assert_eq!(chunks, vec!["Freeze ", "hiring."]);
+    server.join().unwrap();
+}
+
+#[test]
+fn chat_completion_stream_falls_back_to_plain_json() {
+    let body = r#"{"choices":[{"message":{"content":"  Hello there.  "}}]}"#;
+    let (settings, server) = mock_server(200, body);
+    let messages = vec![serde_json::json!({"role":"user","content":"hi"})];
+    let mut chunks = Vec::new();
+    let answer = chat_completion_stream(&settings, &messages, 0.2, |delta| {
+        chunks.push(delta.to_string());
+    })
+    .unwrap();
+    assert_eq!(answer, "Hello there.");
+    assert_eq!(chunks, vec!["Hello there."]);
+    server.join().unwrap();
+}
