@@ -371,9 +371,13 @@ fn line_prefix_is_blank(text: &str, index: usize) -> bool {
 fn is_reference_link(text: &str, start: usize, end: usize) -> bool {
     let previous = text[..start].chars().next_back();
     let after = text[end..].chars().next();
-    matches!(previous, Some('[' | ']' | '!'))
-        || matches!(after, Some('(' | '[' | ']'))
-        || (after == Some(':') && line_prefix_is_blank(text, start))
+    if matches!(previous, Some('[' | '!' | ']')) || matches!(after, Some('(' | ']')) {
+        return true;
+    }
+    if after == Some('[') {
+        return parse_citation_at(text, end).is_none();
+    }
+    after == Some(':') && line_prefix_is_blank(text, start)
 }
 
 /// Turn bracketed transcript timestamps in an answer into internal Markdown
@@ -385,6 +389,7 @@ pub fn link_time_citations(text: &str) -> String {
     let mut line_start = true;
     let mut fence: Option<(u8, usize)> = None;
     let mut inline_code: Option<usize> = None;
+    let mut last_citation_end: Option<usize> = None;
     while index < bytes.len() {
         if let Some((fence_byte, fence_len)) = fence {
             if line_start {
@@ -441,7 +446,8 @@ pub fn link_time_citations(text: &str) -> String {
             && !(index > 0 && bytes[index - 1] == b'[')
         {
             if let Some((label, seconds, end)) = parse_citation_at(text, index) {
-                if !is_reference_link(text, index, end) {
+                let adjacent = last_citation_end == Some(index);
+                if adjacent || !is_reference_link(text, index, end) {
                     out.push('[');
                     out.push('[');
                     out.push_str(label);
@@ -451,6 +457,7 @@ pub fn link_time_citations(text: &str) -> String {
                     out.push_str(TIME_LINK_PREFIX);
                     out.push_str(&seconds.to_string());
                     out.push(')');
+                    last_citation_end = Some(end);
                     index = end;
                     continue;
                 }
