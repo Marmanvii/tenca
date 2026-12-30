@@ -390,6 +390,15 @@ impl Tenca {
             let muted = cx.theme().muted_foreground;
             let ink = cx.theme().foreground;
             let primary = cx.theme().primary;
+            let sidebar_width = if self.config.ui.sidebar_collapsed {
+                64.
+            } else {
+                272.
+            };
+            let card_width =
+                ((window.viewport_size().width - px(sidebar_width)).max(px(0.)).min(px(800.)))
+                    - px(76.);
+            let show_detail_columns = card_width >= px(640.);
             let header = div()
                 .h_flex()
                 .items_center()
@@ -416,7 +425,7 @@ impl Tenca {
                             .text_color(muted),
                     ),
                 )
-                .child(
+                .children(show_detail_columns.then(|| {
                     div()
                         .w(px(82.))
                         .flex_shrink_0()
@@ -427,9 +436,9 @@ impl Tenca {
                                 .text_xs()
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(muted),
-                        ),
-                )
-                .child(
+                        )
+                }))
+                .children(show_detail_columns.then(|| {
                     div()
                         .w(px(76.))
                         .flex_shrink_0()
@@ -440,8 +449,8 @@ impl Tenca {
                                 .text_xs()
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(muted),
-                        ),
-                )
+                        )
+                }))
                 .child(
                     div().w(px(132.)).flex_shrink_0().child(
                         Label::new(tr!("Summary").to_uppercase())
@@ -538,7 +547,7 @@ impl Tenca {
                                 .truncate(),
                         ),
                     )
-                    .child(
+                    .children(show_detail_columns.then(|| {
                         div()
                             .w(px(82.))
                             .flex_shrink_0()
@@ -549,9 +558,9 @@ impl Tenca {
                                     .text_xs()
                                     .font_family(cx.theme().mono_font_family.clone())
                                     .text_color(duration_color),
-                            ),
-                    )
-                    .child(
+                            )
+                    }))
+                    .children(show_detail_columns.then(|| {
                         div()
                             .w(px(76.))
                             .flex_shrink_0()
@@ -562,8 +571,8 @@ impl Tenca {
                                     .text_xs()
                                     .font_family(cx.theme().mono_font_family.clone())
                                     .text_color(if entry.transcript_lines > 0 { ink } else { muted }),
-                            ),
-                    )
+                            )
+                    }))
                     .child(div().w(px(132.)).flex_shrink_0().child(summary_cell)),
                 );
             }
