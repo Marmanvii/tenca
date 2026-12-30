@@ -53,6 +53,13 @@ impl Tenca {
         }
         let fraction = (at.max(0.0) / duration).clamp(0.0, 1.0) as f32;
         self.seek_audio(meeting, fraction, cx);
+        if let Some(player) = self.playback.as_ref() {
+            if player.path() == &audio_path && !player.finished() && player.is_paused() {
+                player.toggle_pause();
+                self.follow_playback = true;
+                cx.notify();
+            }
+        }
     }
 
     pub(crate) fn follow_current_line(&mut self, cx: &mut Context<Self>) {

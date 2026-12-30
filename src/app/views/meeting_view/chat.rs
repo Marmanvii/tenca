@@ -3,6 +3,7 @@ use crate::app::prelude::*;
 use crate::app::views::ease_out_cubic;
 use crate::app::*;
 use gpui::Animation;
+use std::sync::{Arc, Mutex};
 use tenca::tr;
 
 impl Tenca {
@@ -390,16 +391,14 @@ fn answer_text_view(
     path: &Path,
     stream_fade: bool,
     cx: &mut Context<Tenca>,
-) -> TextView {
-    let seek_path = path.to_path_buf();
+) -> AnyElement {
     let has_audio = session::audio_path(path).is_file();
     let display = if has_audio {
         chat_core::link_time_citations(text)
     } else {
         text.to_string()
     };
-    let weak = cx.weak_entity();
-    let view = TextView::markdown(id, display)
+    let view = TextView::markdown(id.clone(), display)
         .selectable(true)
         .scrollable(false)
         .stream_fade(stream_fade)
@@ -407,17 +406,66 @@ fn answer_text_view(
         .line_height(rems(1.45))
         .w_full()
         .min_w_0();
-    if has_audio {
-        view.on_link_click(move |url: &gpui::SharedString, _, _, cx| {
+    if !has_audio {
+        return view.into_any_element();
+    }
+
+    let weak = cx.weak_entity();
+    let seek_path = path.to_path_buf();
+    let hovered = Arc::new(Mutex::new(None::<f64>));
+    let hovered_hover = hovered.clone();
+    let hovered_click = hovered.clone();
+    let hovered_up = hovered.clone();
+    let down_pos = Arc::new(Mutex::new(None::<Point<Pixels>>));
+    let down_down = down_pos.clone();
+    let down_up = down_pos.clone();
+    let seek_path_click = seek_path.clone();
+    let weak_click = weak.clone();
+    let view = view
+        .on_link_hover(move |url, _, _| {
+            let value = url.and_then(|url| chat_core::parse_time_link(url.as_ref()));
+            if let Ok(mut slot) = hovered_hover.lock() {
+                *slot = value;
+            }
+        })
+        .on_link_click(move |url: &gpui::SharedString, _, _, cx| {
+            if let Ok(mut slot) = hovered_click.lock() {
+                *slot = None;
+            }
             if let Some(at) = chat_core::parse_time_link(url.as_ref()) {
-                let _ = weak.update(cx, |this, cx| this.seek_to_time(&seek_path, at, cx));
+                let _ = weak_click.update(cx, |this, cx| {
+                    this.seek_to_time(&seek_path_click, at, cx)
+                });
             } else {
                 cx.open_url(url.as_ref());
             }
+        });
+    div()
+        .id(format!("chat-answer-wrap-{id}"))
+        .w_full()
+        .min_w_0()
+        .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, _, _| {
+            if let Ok(mut slot) = down_down.lock() {
+                *slot = Some(event.position);
+            }
         })
-    } else {
-        view
-    }
+        .on_mouse_up(MouseButton::Left, move |event: &MouseUpEvent, _, cx| {
+            let start = down_up.lock().ok().and_then(|mut slot| slot.take());
+            let Some(start) = start else {
+                return;
+            };
+            let dx = (start.x - event.position.x).as_f32().abs();
+            let dy = (start.y - event.position.y).as_f32().abs();
+            if dx > 4.0 || dy > 4.0 {
+                return;
+            }
+            let at = hovered_up.lock().ok().and_then(|mut slot| slot.take());
+            if let Some(at) = at {
+                let _ = weak.update(cx, |this, cx| this.seek_to_time(&seek_path, at, cx));
+            }
+        })
+        .child(view)
+        .into_any_element()
 }
 
 fn last_answer_area(
