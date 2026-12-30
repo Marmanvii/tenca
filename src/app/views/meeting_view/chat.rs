@@ -3,6 +3,7 @@ use crate::app::prelude::*;
 use crate::app::views::ease_out_cubic;
 use crate::app::*;
 use gpui::Animation;
+use std::sync::{Arc, Mutex};
 use tenca::tr;
 
 impl Tenca {
@@ -82,16 +83,7 @@ impl Tenca {
                                 .text_sm()
                                 .font_weight(FontWeight::SEMIBOLD),
                         )
-                        .child(
-                            div().flex_1().min_w_0().child(
-                                Label::new(tr!(
-                                    "Answers use the transcript, notes and summary"
-                                ))
-                                .text_xs()
-                                .text_color(muted)
-                                .truncate(),
-                            ),
-                        )
+                        .child(div().flex_1())
                         .child(
                             Icon::new(IconName::ChevronUp)
                                 .size(px(13.))
@@ -108,17 +100,17 @@ impl Tenca {
 
         let scroll_max =
             px(((window.viewport_size().height.as_f32() - 540.).clamp(180., 420.) - 110.).max(70.));
-        let last_answer = thread.last_assistant_text().map(chat_core::plain_text);
+        let last_answer = thread.last_assistant_text().map(str::to_string);
 
         let mut preview_area: Option<AnyElement> = None;
         if history_open {
             preview_area = None;
         } else if let Some(pending) = &pending {
-            preview_area = Some(pending_area(pending, cx));
+            preview_area = Some(pending_area(pending, path, scroll_max, cx));
         } else if let Some(error) = &error {
             preview_area = Some(error_area(error, cx));
         } else if let Some(answer) = last_answer {
-            preview_area = Some(last_answer_area(answer, scroll_max, cx));
+            preview_area = Some(last_answer_area(answer, path, scroll_max, cx));
         }
 
         let mut bar_children: Vec<AnyElement> = Vec::new();
@@ -243,6 +235,8 @@ impl Tenca {
                         rows.push(assistant_bubble(
                             format!("chat-md-{}-{index}", path.display()),
                             message.content.clone(),
+                            false,
+                            path,
                             cx,
                         ));
                     }
@@ -250,7 +244,17 @@ impl Tenca {
             }
             if let Some(pending) = &pending {
                 rows.push(user_bubble(pending.question.clone(), cx));
-                rows.push(thinking_row(cx));
+                if pending.answer.trim().is_empty() {
+                    rows.push(thinking_row(cx));
+                } else {
+                    rows.push(assistant_bubble(
+                        format!("chat-md-stream-{}", path.display()),
+                        pending.answer.clone(),
+                        true,
+                        path,
+                        cx,
+                    ));
+                }
             }
             if let Some(error) = &error {
                 rows.push(user_bubble(error.question.clone(), cx));
@@ -372,7 +376,95 @@ fn divider_line(cx: &mut Context<Tenca>) -> AnyElement {
         .into_any_element()
 }
 
-fn last_answer_area(answer: String, max_height: Pixels, cx: &mut Context<Tenca>) -> AnyElement {
+fn answer_text_view(
+    id: String,
+    text: &str,
+    path: &Path,
+    stream_fade: bool,
+    cx: &mut Context<Tenca>,
+) -> AnyElement {
+    let has_audio = session::audio_path(path).is_file();
+    let display = if has_audio {
+        chat_core::link_time_citations(text)
+    } else {
+        text.to_string()
+    };
+    let view = TextView::markdown(id.clone(), display)
+        .selectable(true)
+        .scrollable(false)
+        .stream_fade(stream_fade)
+        .text_sm()
+        .line_height(rems(1.45))
+        .w_full()
+        .min_w_0();
+    if !has_audio {
+        return view.into_any_element();
+    }
+
+    let weak = cx.weak_entity();
+    let seek_path = path.to_path_buf();
+    let hovered = Arc::new(Mutex::new(None::<f64>));
+    let hovered_hover = hovered.clone();
+    let hovered_click = hovered.clone();
+    let hovered_up = hovered.clone();
+    let down_pos = Arc::new(Mutex::new(None::<Point<Pixels>>));
+    let down_down = down_pos.clone();
+    let down_up = down_pos.clone();
+    let seek_path_click = seek_path.clone();
+    let weak_click = weak.clone();
+    let view = view
+        .on_link_hover(move |url, _, _| {
+            let value = url.and_then(|url| chat_core::parse_time_link(url.as_ref()));
+            if let Ok(mut slot) = hovered_hover.lock() {
+                *slot = value;
+            }
+        })
+        .on_link_click(move |url: &gpui::SharedString, _, _, cx| {
+            if let Ok(mut slot) = hovered_click.lock() {
+                *slot = None;
+            }
+            if let Some(at) = chat_core::parse_time_link(url.as_ref()) {
+                let _ = weak_click.update(cx, |this, cx| {
+                    this.seek_to_time(&seek_path_click, at, cx)
+                });
+            } else {
+                cx.open_url(url.as_ref());
+            }
+        });
+    div()
+        .id(format!("chat-answer-wrap-{id}"))
+        .w_full()
+        .min_w_0()
+        .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, _, _| {
+            if let Ok(mut slot) = down_down.lock() {
+                *slot = Some(event.position);
+            }
+        })
+        .on_mouse_up(MouseButton::Left, move |event: &MouseUpEvent, _, cx| {
+            let start = down_up.lock().ok().and_then(|mut slot| slot.take());
+            let Some(start) = start else {
+                return;
+            };
+            let dx = (start.x - event.position.x).as_f32().abs();
+            let dy = (start.y - event.position.y).as_f32().abs();
+            if dx > 4.0 || dy > 4.0 {
+                return;
+            }
+            let at = hovered_up.lock().ok().and_then(|mut slot| slot.take());
+            if let Some(at) = at {
+                let _ = weak.update(cx, |this, cx| this.seek_to_time(&seek_path, at, cx));
+            }
+        })
+        .child(view)
+        .into_any_element()
+}
+
+fn last_answer_area(
+    answer: String,
+    path: &Path,
+    max_height: Pixels,
+    cx: &mut Context<Tenca>,
+) -> AnyElement {
     let primary = cx.theme().primary;
     let muted = cx.theme().muted_foreground;
     div()
@@ -415,7 +507,13 @@ fn last_answer_area(answer: String, max_height: Pixels, cx: &mut Context<Tenca>)
                         .w_full()
                         .max_h(max_height)
                         .overflow_y_scrollbar()
-                        .child(Label::new(answer).text_sm().line_height(rems(1.4)).w_full()),
+                        .child(answer_text_view(
+                            "chat-last-answer-md".to_string(),
+                            &answer,
+                            path,
+                            false,
+                            cx,
+                        )),
                 ),
         )
         .child(
@@ -432,9 +530,14 @@ fn last_answer_area(answer: String, max_height: Pixels, cx: &mut Context<Tenca>)
         .into_any_element()
 }
 
-fn pending_area(pending: &ChatPending, cx: &mut Context<Tenca>) -> AnyElement {
+fn pending_area(
+    pending: &ChatPending,
+    path: &Path,
+    max_height: Pixels,
+    cx: &mut Context<Tenca>,
+) -> AnyElement {
     let muted = cx.theme().muted_foreground;
-    div()
+    let mut area = div()
         .v_flex()
         .gap_2()
         .w_full()
@@ -445,16 +548,42 @@ fn pending_area(pending: &ChatPending, cx: &mut Context<Tenca>) -> AnyElement {
                 .text_sm()
                 .line_height(rems(1.4))
                 .w_full(),
-        )
-        .child(
+        );
+    if pending.answer.trim().is_empty() {
+        area = area.child(
             div()
                 .h_flex()
                 .items_center()
                 .gap_2()
                 .child(Spinner::new().icon(IconName::LoaderCircle).color(muted))
                 .child(Label::new(tr!("Thinking…")).text_sm().text_color(muted)),
-        )
-        .into_any_element()
+        );
+    } else {
+        area = area.child(
+            div()
+                .h_flex()
+                .items_start()
+                .gap_2()
+                .w_full()
+                .child(Spinner::new().icon(IconName::LoaderCircle).color(muted))
+                .child(
+                    div()
+                        .id("chat-stream-preview-scroll")
+                        .flex_1()
+                        .min_w_0()
+                        .max_h(max_height)
+                        .overflow_y_scrollbar()
+                        .child(answer_text_view(
+                            "chat-stream-preview".to_string(),
+                            &pending.answer,
+                            path,
+                            true,
+                            cx,
+                        )),
+                ),
+        );
+    }
+    area.into_any_element()
 }
 
 fn error_area(error: &ChatFailure, cx: &mut Context<Tenca>) -> AnyElement {
@@ -529,7 +658,13 @@ fn user_bubble(text: String, cx: &mut Context<Tenca>) -> AnyElement {
         .into_any_element()
 }
 
-fn assistant_bubble(id: String, text: String, cx: &mut Context<Tenca>) -> AnyElement {
+fn assistant_bubble(
+    id: String,
+    text: String,
+    stream_fade: bool,
+    path: &Path,
+    cx: &mut Context<Tenca>,
+) -> AnyElement {
     let primary = cx.theme().primary;
     div()
         .w_full()
@@ -552,15 +687,10 @@ fn assistant_bubble(id: String, text: String, cx: &mut Context<Tenca>) -> AnyEle
                 ),
         )
         .child(
-            div().flex_1().min_w_0().child(
-                TextView::markdown(id, text)
-                    .selectable(true)
-                    .scrollable(false)
-                    .text_sm()
-                    .line_height(rems(1.45))
-                    .w_full()
-                    .min_w_0(),
-            ),
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(answer_text_view(id, &text, path, stream_fade, cx)),
         )
         .into_any_element()
 }

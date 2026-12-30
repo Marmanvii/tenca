@@ -45,18 +45,26 @@ impl Tenca {
             &input,
             window,
             move |this, _, event: &InputEvent, _window, cx| {
-                if let InputEvent::Change = event {
-                    let title = this
-                        .title_input
-                        .as_ref()
-                        .map(|input| input.read(cx).value().to_string())
-                        .unwrap_or_default();
-                    if let Err(err) = session::set_title(&path, &title) {
-                        eprintln!("title: {err:#}");
-                        this.notice = Some(Notice::error(err.to_string(), None));
+                match event {
+                    InputEvent::Change => {
+                        let title = this
+                            .title_input
+                            .as_ref()
+                            .map(|input| input.read(cx).value().to_string())
+                            .unwrap_or_default();
+                        if let Err(err) = session::set_title(&path, &title) {
+                            eprintln!("title: {err:#}");
+                            this.notice = Some(Notice::error(err.to_string(), None));
+                        }
+                        this.refresh_sessions(cx);
+                        cx.notify();
                     }
-                    this.refresh_sessions(cx);
-                    cx.notify();
+                    InputEvent::PressEnter { .. } => {
+                        this.renaming = false;
+                        this.refresh_sessions(cx);
+                        cx.notify();
+                    }
+                    _ => {}
                 }
             },
         );

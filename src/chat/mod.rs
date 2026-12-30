@@ -3,7 +3,7 @@
 pub mod store;
 
 use crate::config::SummaryConfig;
-use crate::llm::{chat_completion, LlmError};
+use crate::llm::{chat_completion, chat_completion_stream, LlmError};
 use crate::meeting::Meeting;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -181,6 +181,20 @@ pub fn ask(
     chat_completion(settings, &messages, 0.2)
 }
 
+pub fn ask_stream<F>(
+    settings: &SummaryConfig,
+    meeting: &Meeting,
+    history: &[ChatMessage],
+    question: &str,
+    on_delta: F,
+) -> Result<String, LlmError>
+where
+    F: FnMut(&str),
+{
+    let messages = build_messages(meeting, history, question);
+    chat_completion_stream(settings, &messages, 0.2, on_delta)
+}
+
 pub fn has_context(meeting: &Meeting) -> bool {
     !meeting.lines.is_empty()
         || !meeting.notes.is_empty()
@@ -278,6 +292,182 @@ pub fn plain_text(text: &str) -> String {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Prefix used by Markdown links that represent transcript timestamps.
+pub const TIME_LINK_PREFIX: &str = "tenca-time:";
+
+fn parse_clock_label(label: &str) -> Option<u64> {
+    let parts: Vec<&str> = label.split(':').collect();
+    if parts.len() != 2 && parts.len() != 3 {
+        return None;
+    }
+    if parts.iter().any(|part| {
+        part.is_empty()
+            || part.len() > 3
+            || !part.bytes().all(|byte| byte.is_ascii_digit())
+    }) {
+        return None;
+    }
+    let values: Vec<u64> = parts
+        .iter()
+        .map(|part| part.parse::<u64>().ok())
+        .collect::<Option<Vec<_>>>()?;
+    match values.as_slice() {
+        [minutes, seconds] if *seconds < 60 => Some(minutes * 60 + seconds),
+        [hours, minutes, seconds] if *minutes < 60 && *seconds < 60 => {
+            Some(hours * 3600 + minutes * 60 + seconds)
+        }
+        _ => None,
+    }
+}
+
+fn parse_citation_at(text: &str, start: usize) -> Option<(&str, u64, usize)> {
+    let rest = text.get(start + 1..)?;
+    let close = rest.find(']')?;
+    let label = &rest[..close];
+    if label.is_empty() || label.len() > 12 {
+        return None;
+    }
+    let seconds = parse_clock_label(label)?;
+    Some((label, seconds, start + 1 + close + 1))
+}
+
+fn fence_run_at_line_start(text: &str, line_start: usize) -> Option<(usize, u8, usize)> {
+    let rest = &text[line_start..];
+    let bytes = rest.as_bytes();
+    let mut offset = 0;
+    while offset < bytes.len() && offset < 3 && bytes[offset] == b' ' {
+        offset += 1;
+    }
+    let fence_byte = *bytes.get(offset)?;
+    if fence_byte != b'`' && fence_byte != b'~' {
+        return None;
+    }
+    let run_len = bytes[offset..]
+        .iter()
+        .take_while(|byte| **byte == fence_byte)
+        .count();
+    if run_len < 3 {
+        return None;
+    }
+    Some((offset, fence_byte, run_len))
+}
+
+fn line_rest_is_blank(text: &str, from: usize) -> bool {
+    text[from..]
+        .chars()
+        .take_while(|ch| *ch != '\n')
+        .all(|ch| matches!(ch, ' ' | '\t' | '\r'))
+}
+
+fn line_prefix_is_blank(text: &str, index: usize) -> bool {
+    let start = text[..index].rfind('\n').map_or(0, |line| line + 1);
+    text[start..index]
+        .chars()
+        .all(|ch| matches!(ch, ' ' | '\t'))
+}
+
+fn is_reference_link(text: &str, start: usize, end: usize) -> bool {
+    let previous = text[..start].chars().next_back();
+    let after = text[end..].chars().next();
+    matches!(previous, Some('[' | ']' | '!'))
+        || matches!(after, Some('(' | '[' | ']'))
+        || (after == Some(':') && line_prefix_is_blank(text, start))
+}
+
+/// Turn bracketed transcript timestamps in an answer into internal Markdown
+/// links without touching existing links or code spans.
+pub fn link_time_citations(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let bytes = text.as_bytes();
+    let mut index = 0;
+    let mut line_start = true;
+    let mut fence: Option<(u8, usize)> = None;
+    let mut inline_code: Option<usize> = None;
+    while index < bytes.len() {
+        if let Some((fence_byte, fence_len)) = fence {
+            if line_start {
+                if let Some((indent, run_byte, run_len)) = fence_run_at_line_start(text, index) {
+                    if run_byte == fence_byte && run_len >= fence_len {
+                        let run_end = index + indent + run_len;
+                        if line_rest_is_blank(text, run_end) {
+                            out.push_str(&text[index..run_end]);
+                            index = run_end;
+                            fence = None;
+                            line_start = false;
+                            continue;
+                        }
+                    }
+                }
+            }
+            let ch = text[index..].chars().next().unwrap_or('\0');
+            out.push(ch);
+            index += ch.len_utf8();
+            line_start = ch == '\n';
+            continue;
+        }
+
+        if line_start && inline_code.is_none() {
+            if let Some((indent, run_byte, run_len)) = fence_run_at_line_start(text, index) {
+                let run_end = index + indent + run_len;
+                out.push_str(&text[index..run_end]);
+                index = run_end;
+                fence = Some((run_byte, run_len));
+                line_start = false;
+                continue;
+            }
+        }
+
+        if bytes[index] == b'`' {
+            let run_len = bytes[index..]
+                .iter()
+                .take_while(|byte| **byte == b'`')
+                .count();
+            let run_end = index + run_len;
+            out.push_str(&text[index..run_end]);
+            match inline_code {
+                Some(open_len) if open_len == run_len => inline_code = None,
+                None => inline_code = Some(run_len),
+                _ => {}
+            }
+            index = run_end;
+            line_start = false;
+            continue;
+        }
+
+        if inline_code.is_none()
+            && bytes[index] == b'['
+            && !(index > 0 && bytes[index - 1] == b'[')
+        {
+            if let Some((label, seconds, end)) = parse_citation_at(text, index) {
+                if !is_reference_link(text, index, end) {
+                    out.push('[');
+                    out.push('[');
+                    out.push_str(label);
+                    out.push(']');
+                    out.push(']');
+                    out.push('(');
+                    out.push_str(TIME_LINK_PREFIX);
+                    out.push_str(&seconds.to_string());
+                    out.push(')');
+                    index = end;
+                    continue;
+                }
+            }
+        }
+        let ch = text[index..].chars().next().unwrap_or('\0');
+        out.push(ch);
+        index += ch.len_utf8();
+        line_start = ch == '\n';
+    }
+    out
+}
+
+pub fn parse_time_link(url: &str) -> Option<f64> {
+    let rest = url.strip_prefix(TIME_LINK_PREFIX)?;
+    let rest = rest.strip_prefix("//").unwrap_or(rest);
+    rest.parse::<u64>().ok().map(|seconds| seconds as f64)
 }
 
 /// Plain-text preview for the bar, bounded at a word boundary with an ellipsis.

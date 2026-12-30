@@ -20,10 +20,12 @@
   "Set a summary endpoint and model in Settings to use chat.": "Set a summary endpoint and model in Settings to use chat.",
   "The chat endpoint": "The chat endpoint",
   "The chat endpoint didn't answer. Check the endpoint URL and your internet connection.": "The chat endpoint didn't answer. Check the endpoint URL and your internet connection.",
+  "The chat endpoint returned an error: {detail}": "The chat endpoint returned an error: {detail}",
   "The chat endpoint returned a response Tenca couldn't read.": "The chat endpoint returned a response Tenca couldn't read.",
   "The chat endpoint returned a response without an answer. Check the model in Settings.": "The chat endpoint returned a response without an answer. Check the model in Settings.",
   "The chat endpoint returned an empty answer. Try again.": "The chat endpoint returned an empty answer. Try again.",
   "The chat history at {path} couldn't be read because the file is malformed.": "The chat history at {path} couldn't be read because the file is malformed.",
   "The chat history at {path} uses an unsupported version ({version}).": "The chat history at {path} uses an unsupported version ({version}).",
+  "The chat response stopped unexpectedly. Try again.": "The chat response stopped unexpectedly. Try again.",
   "Thinking…": "Thinking…"
 }

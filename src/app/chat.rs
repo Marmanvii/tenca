@@ -19,8 +19,19 @@ pub(crate) fn chat_error_text(kind: &ChatFailureKind) -> String {
         ChatFailureKind::Llm(llm::LlmError::EmptyContent) => {
             tr!("The chat endpoint returned an empty answer. Try again.")
         }
+        ChatFailureKind::Llm(llm::LlmError::Incomplete) => {
+            tr!("The chat response stopped unexpectedly. Try again.")
+        }
+        ChatFailureKind::Llm(llm::LlmError::Provider { detail }) => {
+            tr!("The chat endpoint returned an error: {detail}", detail = detail)
+        }
         ChatFailureKind::Message(message) => message.clone(),
     }
+}
+
+enum ChatStreamEvent {
+    Delta(String),
+    Done(Result<String, ChatFailureKind>),
 }
 
 impl Tenca {
@@ -221,6 +232,7 @@ impl Tenca {
         self.chat_pending = Some(ChatPending {
             path: path.clone(),
             question: question.clone(),
+            answer: String::new(),
         });
         if self.chat_history_open {
             self.chat_history_scroll.scroll_to_bottom();
@@ -229,67 +241,132 @@ impl Tenca {
 
         let request_path = path;
         let request_question = question;
-        cx.spawn(|this: WeakEntity<Self>, cx: &mut AsyncApp| {
+        let thread_path = request_path.clone();
+        let thread_question = request_question.clone();
+        let (tx, rx) = std::sync::mpsc::channel::<ChatStreamEvent>();
+        std::thread::spawn(move || {
+            let result = (|| -> Result<String, ChatFailureKind> {
+                let meeting = meeting::read(&thread_path)
+                    .map_err(|err| ChatFailureKind::Message(err.to_string()))?;
+                let delta_tx = tx.clone();
+                chat_core::ask_stream(
+                    &settings,
+                    &meeting,
+                    &history,
+                    &thread_question,
+                    move |delta| {
+                        let _ = delta_tx.send(ChatStreamEvent::Delta(delta.to_string()));
+                    },
+                )
+                .map_err(ChatFailureKind::Llm)
+            })();
+            let _ = tx.send(ChatStreamEvent::Done(result));
+        });
+        cx.spawn(move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let mut cx = cx.clone();
             async move {
-                let task_path = request_path.clone();
-                let task_question = request_question.clone();
-                let result = cx
-                    .background_executor()
-                    .spawn(async move {
-                        let meeting = meeting::read(&task_path)
-                            .map_err(|err| ChatFailureKind::Message(err.to_string()))?;
-                        chat_core::ask(&settings, &meeting, &history, &task_question)
-                            .map_err(ChatFailureKind::Llm)
-                    })
-                    .await;
-                this.update(&mut cx, |this, cx| {
-                    let matches = this.chat_pending.as_ref().is_some_and(|pending| {
-                        pending.path == request_path && pending.question == request_question
-                    });
-                    if !matches {
-                        return;
-                    }
-                    this.chat_pending = None;
-                    match result {
-                        Ok(answer) => {
-                            if !request_path.is_file() {
-                                cx.notify();
-                                return;
+                loop {
+                    let mut chunk = String::new();
+                    let mut done: Option<Result<String, ChatFailureKind>> = None;
+                    loop {
+                        match rx.try_recv() {
+                            Ok(ChatStreamEvent::Delta(delta)) => chunk.push_str(&delta),
+                            Ok(ChatStreamEvent::Done(result)) => {
+                                done = Some(result);
+                                break;
                             }
-                            let save_result = {
-                                let thread = this.chats.entry(request_path.clone()).or_default();
-                                thread.push_pair(&request_question, &answer);
-                                chat_core::store::save(&session::chat_path(&request_path), thread)
-                            };
-                            if let Err(err) = save_result {
-                                this.notice = Some(Notice::error(err.to_string(), None));
-                            } else {
-                                this.chat_load_errors.remove(&request_path);
-                            }
-                            if this.route == Route::Meeting(request_path.clone())
-                                && this.chat_history_open
-                            {
-                                this.chat_history_scroll.scroll_to_bottom();
+                            Err(TryRecvError::Empty) => break,
+                            Err(TryRecvError::Disconnected) => {
+                                done = Some(Err(ChatFailureKind::Message(tr!(
+                                    "The chat response stopped unexpectedly. Try again."
+                                ))));
+                                break;
                             }
                         }
-                        Err(kind) => {
-                            if !request_path.is_file() {
-                                cx.notify();
-                                return;
-                            }
-                            this.chat_error = Some(ChatFailure {
-                                path: request_path,
-                                question: request_question,
-                                kind,
+                    }
+                    let finished = done.is_some();
+                    if !chunk.is_empty() || finished {
+                        let update_path = request_path.clone();
+                        let update_question = request_question.clone();
+                        let update_chunk = chunk;
+                        let update_done = done;
+                        this.update(&mut cx, |this, cx| {
+                            let matches = this.chat_pending.as_ref().is_some_and(|pending| {
+                                pending.path == update_path && pending.question == update_question
                             });
-                        }
+                            if !matches {
+                                return;
+                            }
+                            if !update_chunk.is_empty() {
+                                if let Some(pending) = this.chat_pending.as_mut() {
+                                    pending.answer.push_str(&update_chunk);
+                                }
+                                if this.chat_history_open {
+                                    this.chat_history_scroll.scroll_to_bottom();
+                                }
+                            }
+                            if let Some(result) = update_done {
+                                this.chat_pending = None;
+                                this.finish_chat_request(
+                                    update_path,
+                                    update_question,
+                                    result,
+                                    cx,
+                                );
+                            }
+                            cx.notify();
+                        })
+                        .ok();
                     }
-                    cx.notify();
-                })
-                .ok();
+                    if finished {
+                        break;
+                    }
+                    cx.background_executor()
+                        .timer(Duration::from_millis(30))
+                        .await;
+                }
             }
         })
         .detach();
+    }
+
+    fn finish_chat_request(
+        &mut self,
+        path: PathBuf,
+        question: String,
+        result: Result<String, ChatFailureKind>,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(answer) => {
+                if !path.is_file() {
+                    return;
+                }
+                let save_result = {
+                    let thread = self.chats.entry(path.clone()).or_default();
+                    thread.push_pair(&question, &answer);
+                    chat_core::store::save(&session::chat_path(&path), thread)
+                };
+                if let Err(err) = save_result {
+                    self.notice = Some(Notice::error(err.to_string(), None));
+                } else {
+                    self.chat_load_errors.remove(&path);
+                }
+                if self.route == Route::Meeting(path.clone()) && self.chat_history_open {
+                    self.chat_history_scroll.scroll_to_bottom();
+                }
+            }
+            Err(kind) => {
+                if !path.is_file() {
+                    return;
+                }
+                self.chat_error = Some(ChatFailure {
+                    path,
+                    question,
+                    kind,
+                });
+            }
+        }
+        cx.notify();
     }
 }

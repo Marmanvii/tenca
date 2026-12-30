@@ -244,3 +244,53 @@ fn thread_helpers_trim_and_find_last_answer() {
     assert!(!thread.has_messages());
     assert_eq!(thread.last_assistant_text(), None);
 }
+
+#[test]
+fn link_time_citations_marks_bracketed_timestamps_only() {
+    assert_eq!(
+        link_time_citations("Decided [00:24] and [1:02:03]."),
+        "Decided [[00:24]](tenca-time:24) and [[1:02:03]](tenca-time:3723)."
+    );
+    assert_eq!(
+        link_time_citations("See [00:24](https://example.com) and [00:24][ref]."),
+        "See [00:24](https://example.com) and [00:24][ref]."
+    );
+    assert_eq!(link_time_citations("`[00:24]`"), "`[00:24]`");
+    assert_eq!(
+        link_time_citations("``[00:24]`` and ```[00:25]```"),
+        "``[00:24]`` and ```[00:25]```"
+    );
+    assert_eq!(
+        link_time_citations("```\n[00:24]\n```"),
+        "```\n[00:24]\n```"
+    );
+    assert_eq!(
+        link_time_citations("~~~\n[00:24]\n~~~"),
+        "~~~\n[00:24]\n~~~"
+    );
+    assert_eq!(
+        link_time_citations("````\n```\n[00:24]\n```\n````"),
+        "````\n```\n[00:24]\n```\n````"
+    );
+    assert_eq!(
+        link_time_citations("[details][00:24]\n[00:24]: https://example.com"),
+        "[details][00:24]\n[00:24]: https://example.com"
+    );
+    assert_eq!(
+        link_time_citations("At [00:24]: continue."),
+        "At [[00:24]](tenca-time:24): continue."
+    );
+    assert_eq!(link_time_citations("[12:99] and [1]"), "[12:99] and [1]");
+    assert_eq!(
+        link_time_citations("[[00:24]](tenca-time:24)"),
+        "[[00:24]](tenca-time:24)"
+    );
+}
+
+#[test]
+fn parse_time_link_reads_seconds() {
+    assert_eq!(parse_time_link("tenca-time:24"), Some(24.0));
+    assert_eq!(parse_time_link("tenca-time://3723"), Some(3723.0));
+    assert_eq!(parse_time_link("tenca-time:bad"), None);
+    assert_eq!(parse_time_link("https://example.com"), None);
+}
