@@ -83,16 +83,7 @@ impl Tenca {
                                 .text_sm()
                                 .font_weight(FontWeight::SEMIBOLD),
                         )
-                        .child(
-                            div().flex_1().min_w_0().child(
-                                Label::new(tr!(
-                                    "Answers use the transcript, notes and summary"
-                                ))
-                                .text_xs()
-                                .text_color(muted)
-                                .truncate(),
-                            ),
-                        )
+                        .child(div().flex_1())
                         .child(
                             Icon::new(IconName::ChevronUp)
                                 .size(px(13.))
