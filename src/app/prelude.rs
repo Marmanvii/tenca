@@ -21,7 +21,7 @@ pub use gpui_kit::component::*;
 pub use gpui_kit::*;
 pub use std::borrow::Cow;
 pub use std::cell::Cell;
-pub use std::collections::HashMap;
+pub use std::collections::{HashMap, HashSet};
 pub use std::path::{Path, PathBuf};
 pub use std::rc::Rc;
 pub use std::sync::mpsc::{Receiver, TryRecvError};

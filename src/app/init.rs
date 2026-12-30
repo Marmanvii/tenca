@@ -222,6 +222,8 @@ impl Tenca {
             title_input: None,
             subscriptions,
             notice: None,
+            toast_closing: HashSet::new(),
+            toast_scheduled: HashSet::new(),
             meters: None,
             mic_silent: false,
             transcript,
@@ -340,7 +342,7 @@ impl Tenca {
             weak.update(cx, |tenca, cx| {
                 if tenca.handle.is_some() || tenca.finishing.is_some() {
                     if tenca.handle.is_some() && tenca.finishing.is_none() {
-                        tenca.notice = Some(Notice::info_key(
+                        tenca.notice = Some(Notice::warning_key(
                             "Stop the recording before closing this window.",
                         ));
                         cx.notify();

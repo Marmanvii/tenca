@@ -1,5 +1,6 @@
 use crate::app::prelude::*;
-use crate::app::views::{ghost_button, outline_button};
+use crate::app::views::banners::toast_palette;
+use crate::app::views::{outline_button, toast_close_button};
 use crate::app::*;
 use tenca::tr;
 
@@ -12,6 +13,7 @@ impl Tenca {
         if self.confirm_delete {
             let delete_path = path.to_path_buf();
             let delete_blocked = self.summary_target.as_deref() == Some(path);
+            let (accent, fill, icon_color) = toast_palette(NoticeKind::Error, cx);
             Some(
                 div()
                     .h_flex()
@@ -20,11 +22,12 @@ impl Tenca {
                     .w_full()
                     .rounded_lg()
                     .border_1()
-                    .border_color(cx.theme().danger.opacity(0.35))
-                    .bg(cx.theme().popover)
+                    .border_color(accent.opacity(0.40))
+                    .bg(fill)
                     .shadow_sm()
                     .px_4()
                     .py_3()
+                    .child(Icon::new(IconName::CircleAlert).text_color(icon_color))
                     .child(
                         div().flex_1().min_w_0().child(
                             Label::new(tr!("Delete this meeting? Its markdown file and recording are removed from disk."))
@@ -42,15 +45,7 @@ impl Tenca {
                                 this.delete_meeting(&delete_path, cx)
                             })),
                     )
-                    .child(
-                        ghost_button("cancel-delete")
-                            .icon(IconName::X)
-                            .label(tr!("Cancel"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.confirm_delete = false;
-                                cx.notify();
-                            })),
-                    ),
+                    .child(toast_close_button("confirm-delete".to_string(), cx)),
             )
         } else {
             None
@@ -65,6 +60,7 @@ impl Tenca {
     ) -> Option<Div> {
         if self.confirm_audio_delete && has_audio && !self.confirm_delete {
             let audio_meeting = path.to_path_buf();
+            let (accent, fill, icon_color) = toast_palette(NoticeKind::Error, cx);
             Some(
                 div()
                     .h_flex()
@@ -73,11 +69,12 @@ impl Tenca {
                     .w_full()
                     .rounded_lg()
                     .border_1()
-                    .border_color(cx.theme().danger.opacity(0.35))
-                    .bg(cx.theme().popover)
+                    .border_color(accent.opacity(0.40))
+                    .bg(fill)
                     .shadow_sm()
                     .px_4()
                     .py_3()
+                    .child(Icon::new(IconName::CircleAlert).text_color(icon_color))
                     .child(
                         div().flex_1().min_w_0().child(
                             Label::new(tr!("Delete the meeting audio? The transcript, notes, summary and markdown stay."))
@@ -94,15 +91,7 @@ impl Tenca {
                                 this.delete_audio(&audio_meeting, cx)
                             })),
                     )
-                    .child(
-                        ghost_button("cancel-delete-audio")
-                            .icon(IconName::X)
-                            .label(tr!("Cancel"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.confirm_audio_delete = false;
-                                cx.notify();
-                            })),
-                    ),
+                    .child(toast_close_button("confirm-audio-delete".to_string(), cx)),
             )
         } else {
             None
@@ -124,6 +113,8 @@ impl Tenca {
                     .split_whitespace()
                     .collect::<Vec<_>>()
                     .join(" ");
+                let key = format!("undo-note-{}", undo.id);
+                let (accent, fill, icon_color) = toast_palette(NoticeKind::Info, cx);
                 div()
                     .h_flex()
                     .items_center()
@@ -131,12 +122,12 @@ impl Tenca {
                     .w_full()
                     .rounded_lg()
                     .border_1()
-                    .border_color(cx.theme().border)
-                    .bg(cx.theme().popover)
+                    .border_color(accent.opacity(0.35))
+                    .bg(fill)
                     .shadow_sm()
                     .px_4()
                     .py_2()
-                    .child(Icon::new(IconName::Info).text_color(cx.theme().muted_foreground))
+                    .child(Icon::new(IconName::Info).text_color(icon_color))
                     .child(
                         Label::new(tr!("Note deleted: \"{snippet}\"", snippet = snippet))
                             .text_sm()
@@ -149,6 +140,7 @@ impl Tenca {
                             .label(tr!("Undo"))
                             .on_click(cx.listener(|this, _, _, cx| this.undo_delete_note(cx))),
                     )
+                    .child(toast_close_button(key, cx))
             })
     }
 
@@ -160,7 +152,9 @@ impl Tenca {
         self.undo_summary
             .as_ref()
             .filter(|undo| undo.path.as_path() == path)
-            .map(|_| {
+            .map(|undo| {
+                let key = format!("undo-summary-{}", undo.id);
+                let (accent, fill, icon_color) = toast_palette(NoticeKind::Info, cx);
                 div()
                     .h_flex()
                     .items_center()
@@ -168,12 +162,12 @@ impl Tenca {
                     .w_full()
                     .rounded_lg()
                     .border_1()
-                    .border_color(cx.theme().border)
-                    .bg(cx.theme().popover)
+                    .border_color(accent.opacity(0.35))
+                    .bg(fill)
                     .shadow_sm()
                     .px_4()
                     .py_2()
-                    .child(Icon::new(IconName::Info).text_color(cx.theme().muted_foreground))
+                    .child(Icon::new(IconName::Info).text_color(icon_color))
                     .child(
                         Label::new(tr!("The previous summary was replaced."))
                             .text_sm()
@@ -185,6 +179,7 @@ impl Tenca {
                             .label(tr!("Undo"))
                             .on_click(cx.listener(|this, _, _, cx| this.undo_summary_replace(cx))),
                     )
+                    .child(toast_close_button(key, cx))
             })
     }
 }

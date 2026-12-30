@@ -438,6 +438,7 @@ impl Tenca {
                                 }
                             }
                             this.undo_summary = previous.clone().map(|previous| UndoSummary {
+                                id: next_toast_id(),
                                 path: active_path.clone(),
                                 markdown: previous.markdown,
                                 model: previous.model,

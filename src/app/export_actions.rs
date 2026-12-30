@@ -11,7 +11,7 @@ impl Tenca {
             return;
         };
         if platform::copy(&kind.text(meeting)) {
-            self.notice = Some(Notice::info_args(
+            self.notice = Some(Notice::success_args(
                 "Copied {kind}.",
                 &[("kind", NoticeArg::key(kind.label_key()))],
             ));
@@ -101,7 +101,7 @@ impl Tenca {
                                     .file_name()
                                     .map(|name| name.to_string_lossy().to_string())
                                     .unwrap_or_else(|| target.display().to_string());
-                                this.notice = Some(Notice::info_args(
+                                this.notice = Some(Notice::success_args(
                                     "Saved {name}.",
                                     &[("name", name.into())],
                                 ));

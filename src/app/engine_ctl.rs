@@ -241,7 +241,7 @@ impl Tenca {
                             match result {
                                 Ok(()) => {
                                     this.model_cache.insert(model, true);
-                                    this.notice = Some(Notice::info_args(
+                                    this.notice = Some(Notice::success_args(
                                         "Downloaded {label}.",
                                         &[("label", label.into())],
                                     ));
@@ -285,7 +285,7 @@ impl Tenca {
                 self.model_downloads.remove(&model);
                 self.download_rates.remove(&model);
                 if freed > 0 {
-                    self.notice = Some(Notice::info_args(
+                    self.notice = Some(Notice::success_args(
                         "Deleted {label} (freed {size}).",
                         &[
                             ("label", label.into()),
@@ -293,7 +293,7 @@ impl Tenca {
                         ],
                     ));
                 } else {
-                    self.notice = Some(Notice::info_args(
+                    self.notice = Some(Notice::success_args(
                         "Deleted {label}.",
                         &[("label", label.into())],
                     ));
@@ -368,7 +368,7 @@ impl Tenca {
                                 this.engine_status = this.engine.status(&base);
                                 match result {
                                     Ok(()) => {
-                                        this.notice = Some(Notice::info_args(
+                                        this.notice = Some(Notice::success_args(
                                             "Local engine ready with {model}.",
                                             &[("model", this.engine_status.model.clone().into())],
                                         ));

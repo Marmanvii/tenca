@@ -173,6 +173,7 @@ impl Tenca {
             return;
         }
         self.undo_note = removed.map(|note| UndoNote {
+            id: next_toast_id(),
             path: path.to_path_buf(),
             index,
             note,

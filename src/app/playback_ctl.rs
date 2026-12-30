@@ -137,7 +137,7 @@ impl Tenca {
         match std::fs::remove_file(&audio_path) {
             Ok(()) => {
                 self.confirm_audio_delete = false;
-                self.notice = Some(Notice::info_key("Deleted meeting audio."));
+                self.notice = Some(Notice::success_key("Deleted meeting audio."));
             }
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
                 self.confirm_audio_delete = false;

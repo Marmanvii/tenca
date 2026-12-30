@@ -4,6 +4,48 @@ use crate::app::views::*;
 use crate::app::*;
 use tenca::tr;
 
+pub(crate) fn toast_palette(kind: NoticeKind, cx: &mut Context<Tenca>) -> (Hsla, Hsla, Hsla) {
+    let accent = match kind {
+        NoticeKind::Info => cx.theme().info,
+        NoticeKind::Success => cx.theme().success,
+        NoticeKind::Warning => cx.theme().warning,
+        NoticeKind::Error => cx.theme().danger,
+    };
+    let tint = if kind == NoticeKind::Warning { 0.16 } else { 0.10 };
+    let fill = cx.theme().popover.blend(accent.opacity(tint));
+    let icon = if kind == NoticeKind::Warning {
+        cx.theme().foreground
+    } else {
+        accent
+    };
+    (accent, fill, icon)
+}
+
+fn toast_animated(key: &str, closing: bool, body: Div) -> AnyElement {
+    let frame = div().relative().w_full().child(body);
+    if closing {
+        frame
+            .with_animation(
+                format!("toast-out-{key}"),
+                Animation::new(Duration::from_millis(160))
+                    .with_easing(ease_out_cubic)
+                    .with_max_fps(60.0),
+                |el, delta| el.opacity(1.0 - delta).top(px(4.0 * delta)),
+            )
+            .into_any_element()
+    } else {
+        frame
+            .with_animation(
+                format!("toast-in-{key}"),
+                Animation::new(Duration::from_millis(180))
+                    .with_easing(ease_out_cubic)
+                    .with_max_fps(60.0),
+                |el, delta| el.opacity(delta).top(px(6.0 * (1.0 - delta))),
+            )
+            .into_any_element()
+    }
+}
+
 impl Tenca {
     pub(crate) fn recording_banner(&self, cx: &mut Context<Self>) -> Option<Div> {
         self.handle.as_ref()?;
@@ -48,8 +90,90 @@ impl Tenca {
         )
     }
 
+    pub(crate) fn dismiss_toast(&mut self, key: String, cx: &mut Context<Self>) {
+        self.begin_toast_close(key, cx);
+    }
+
+    fn schedule_toast_timeout(&mut self, key: String, timeout: Duration, cx: &mut Context<Self>) {
+        if self.toast_closing.contains(&key) || !self.toast_scheduled.insert(key.clone()) {
+            return;
+        }
+        cx.spawn(move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let mut cx = cx.clone();
+            async move {
+                cx.background_executor().timer(timeout).await;
+                let _ = this.update(&mut cx, |this, cx| {
+                    if this.toast_scheduled.remove(&key) && !this.toast_closing.contains(&key) {
+                        this.begin_toast_close(key.clone(), cx);
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn begin_toast_close(&mut self, key: String, cx: &mut Context<Self>) {
+        if !self.toast_closing.insert(key.clone()) {
+            return;
+        }
+        cx.notify();
+        cx.spawn(move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let mut cx = cx.clone();
+            async move {
+                cx.background_executor()
+                    .timer(Duration::from_millis(160))
+                    .await;
+                let _ = this.update(&mut cx, |this, cx| {
+                    if this.toast_closing.remove(&key) {
+                        this.remove_toast(&key, cx);
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn remove_toast(&mut self, key: &str, cx: &mut Context<Self>) {
+        if let Some(id) = key
+            .strip_prefix("notice-")
+            .and_then(|id| id.parse::<u64>().ok())
+        {
+            if self.notice.as_ref().is_some_and(|notice| notice.id() == id) {
+                self.notice = None;
+            }
+        } else if let Some(id) = key
+            .strip_prefix("undo-summary-")
+            .and_then(|id| id.parse::<u64>().ok())
+        {
+            if self
+                .undo_summary
+                .as_ref()
+                .is_some_and(|undo| undo.id == id)
+            {
+                self.undo_summary = None;
+            }
+        } else if let Some(id) = key
+            .strip_prefix("undo-note-")
+            .and_then(|id| id.parse::<u64>().ok())
+        {
+            if self.undo_note.as_ref().is_some_and(|undo| undo.id == id) {
+                self.undo_note = None;
+            }
+        } else if key == "confirm-delete" {
+            self.confirm_delete = false;
+        } else if key == "confirm-audio-delete" {
+            self.confirm_audio_delete = false;
+        } else if let Some(version) = key.strip_prefix("update-available-") {
+            self.config.updates.dismissed_version = Some(version.to_string());
+            self.config.save();
+        } else if key == "update-consent" {
+            self.set_auto_updates(false, cx);
+        }
+    }
+
     pub(crate) fn toast_overlay(&mut self, cx: &mut Context<Self>) -> Option<Div> {
-        let mut toasts: Vec<AnyElement> = Vec::new();
+        let mut entries: Vec<(String, Option<Duration>, Div)> = Vec::new();
         if !matches!(self.route, Route::Welcome | Route::Settings)
             && self.handle.is_none()
             && self.finishing.is_none()
@@ -60,33 +184,72 @@ impl Tenca {
                 if self.config.updates.dismissed_version.as_deref()
                     != Some(release.version.as_str())
                 {
-                    toasts.push(update_available_banner(release, cx).into_any_element());
+                    let key = format!("update-available-{}", release.version);
+                    entries.push((key, None, update_available_banner(release, cx)));
                 }
             }
             if self.config.updates.auto_check.is_none()
                 && updates::supported()
                 && !matches!(self.update, UpdateState::Available(_))
             {
-                toasts.push(update_consent_banner(cx).into_any_element());
+                entries.push((
+                    "update-consent".to_string(),
+                    None,
+                    update_consent_banner(cx),
+                ));
             }
         }
         if let Some(notice) = &self.notice {
-            toasts.push(notice_banner(notice, cx).into_any_element());
+            entries.push((
+                format!("notice-{}", notice.id()),
+                notice.timeout(),
+                notice_banner(notice, cx),
+            ));
         }
         if let Route::Meeting(path) = self.route.clone() {
             if let Some(banner) = self.meeting_delete_banner(&path, cx) {
-                toasts.push(banner.into_any_element());
+                entries.push(("confirm-delete".to_string(), None, banner));
             }
             let has_audio = session::audio_path(&path).is_file();
             if let Some(banner) = self.meeting_audio_delete_banner(&path, has_audio, cx) {
-                toasts.push(banner.into_any_element());
+                entries.push(("confirm-audio-delete".to_string(), None, banner));
             }
-            if let Some(banner) = self.meeting_note_undo_banner(&path, cx) {
-                toasts.push(banner.into_any_element());
+            if let Some(id) = self
+                .undo_note
+                .as_ref()
+                .filter(|undo| undo.path.as_path() == path.as_path())
+                .map(|undo| undo.id)
+            {
+                if let Some(banner) = self.meeting_note_undo_banner(&path, cx) {
+                    entries.push((
+                        format!("undo-note-{id}"),
+                        Some(Duration::from_secs(8)),
+                        banner,
+                    ));
+                }
             }
-            if let Some(banner) = self.meeting_summary_undo_banner(&path, cx) {
-                toasts.push(banner.into_any_element());
+            if let Some(id) = self
+                .undo_summary
+                .as_ref()
+                .filter(|undo| undo.path.as_path() == path.as_path())
+                .map(|undo| undo.id)
+            {
+                if let Some(banner) = self.meeting_summary_undo_banner(&path, cx) {
+                    entries.push((
+                        format!("undo-summary-{id}"),
+                        Some(Duration::from_secs(8)),
+                        banner,
+                    ));
+                }
             }
+        }
+        let mut toasts: Vec<AnyElement> = Vec::new();
+        for (key, timeout, body) in entries {
+            if let Some(timeout) = timeout {
+                self.schedule_toast_timeout(key.clone(), timeout, cx);
+            }
+            let closing = self.toast_closing.contains(&key);
+            toasts.push(toast_animated(&key, closing, body));
         }
         (!toasts.is_empty()).then(|| {
             div()
@@ -111,10 +274,10 @@ impl Tenca {
 
 pub(crate) fn update_available_banner(release: &updates::Release, cx: &mut Context<Tenca>) -> Div {
     let version = release.version.clone();
+    let version_key = version.clone();
     let version_label = tr!("Tenca {version} is available", version = version);
-    let dismiss_version = version.clone();
-    let primary = cx.theme().primary;
     let muted = cx.theme().muted_foreground;
+    let (accent, fill, icon_color) = toast_palette(NoticeKind::Info, cx);
     div()
         .h_flex()
         .items_center()
@@ -122,12 +285,12 @@ pub(crate) fn update_available_banner(release: &updates::Release, cx: &mut Conte
         .w_full()
         .rounded_lg()
         .border_1()
-        .border_color(primary.opacity(0.28))
-        .bg(cx.theme().popover)
+        .border_color(accent.opacity(0.35))
+        .bg(fill)
         .shadow_sm()
         .px_4()
         .py_3()
-        .child(Icon::new(IconName::Download).text_color(primary))
+        .child(Icon::new(IconName::Download).text_color(icon_color))
         .child(
             div()
                 .v_flex()
@@ -162,21 +325,15 @@ pub(crate) fn update_available_banner(release: &updates::Release, cx: &mut Conte
                     cx.notify();
                 })),
         )
-        .child(
-            ghost_button("update-banner-dismiss")
-                .icon(IconName::X)
-                .tooltip(tr!("Dismiss"))
-                .accessibility_label(tr!("Dismiss update notice"))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.config.updates.dismissed_version = Some(dismiss_version.clone());
-                    this.config.save();
-                    cx.notify();
-                })),
-        )
+        .child(toast_close_button(
+            format!("update-available-{version_key}"),
+            cx,
+        ))
 }
 
 pub(crate) fn update_consent_banner(cx: &mut Context<Tenca>) -> Div {
     let muted = cx.theme().muted_foreground;
+    let (accent, fill, icon_color) = toast_palette(NoticeKind::Warning, cx);
     div()
         .h_flex()
         .items_center()
@@ -184,12 +341,12 @@ pub(crate) fn update_consent_banner(cx: &mut Context<Tenca>) -> Div {
         .w_full()
         .rounded_lg()
         .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().popover)
+        .border_color(accent.opacity(0.40))
+        .bg(fill)
         .shadow_sm()
         .px_4()
         .py_3()
-        .child(Icon::new(IconName::Bell).text_color(muted))
+        .child(Icon::new(IconName::Bell).text_color(icon_color))
         .child(
             div()
                 .v_flex()
@@ -219,21 +376,16 @@ pub(crate) fn update_consent_banner(cx: &mut Context<Tenca>) -> Div {
                 .label(tr!("Not now"))
                 .on_click(cx.listener(|this, _, _, cx| this.set_auto_updates(false, cx))),
         )
+        .child(toast_close_button("update-consent".to_string(), cx))
 }
 
 pub(crate) fn notice_banner(notice: &Notice, cx: &mut Context<Tenca>) -> Div {
-    let error = notice.kind == NoticeKind::Error;
-    let accent = if error {
-        cx.theme().danger
-    } else {
-        cx.theme().info
-    };
-    let border = accent.opacity(0.30);
-    let icon_color = accent;
-    let icon = if error {
-        IconName::CircleAlert
-    } else {
-        IconName::Info
+    let (accent, fill, icon_color) = toast_palette(notice.kind, cx);
+    let icon = match notice.kind {
+        NoticeKind::Error => IconName::CircleAlert,
+        NoticeKind::Success => IconName::CircleCheck,
+        NoticeKind::Warning => IconName::TriangleAlert,
+        NoticeKind::Info => IconName::Info,
     };
 
     div()
@@ -243,8 +395,8 @@ pub(crate) fn notice_banner(notice: &Notice, cx: &mut Context<Tenca>) -> Div {
         .w_full()
         .rounded_lg()
         .border_1()
-        .border_color(border)
-        .bg(cx.theme().popover)
+        .border_color(accent.opacity(0.35))
+        .bg(fill)
         .shadow_sm()
         .px_4()
         .py_3()
@@ -274,4 +426,8 @@ pub(crate) fn notice_banner(notice: &Notice, cx: &mut Context<Tenca>) -> Div {
                     platform::open(url);
                 })
         }))
+        .child(toast_close_button(
+            format!("notice-{}", notice.id()),
+            cx,
+        ))
 }
