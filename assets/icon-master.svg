@@ -1,7 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
   <title id="title">Songbird Seal app icon</title>
   <rect x="24" y="24" width="208" height="208" rx="47" fill="#00C389"/>
-  <circle cx="128" cy="128" r="88" fill="#FFF3DC"/>
   <g transform="translate(111.5 131.9) scale(0.7) translate(-115 -141)">
     <path d="M 180 94 C 169 84 153 78 137 79 C 121 80 108 91 102 107 C 96 123 92 140 87 155 C 81 172 68 187 52 198 C 48 201 49 205 55 202 C 73 192 88 177 101 162 C 115 168 134 166 148 156 C 160 147 168 132 167 117 C 166 105 159 96 151 92 C 161 94 171 94 180 94 Z" fill="#07372D"/>
   </g>
