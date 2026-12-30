@@ -250,7 +250,7 @@ impl Tenca {
                     .child(
                         Label::new(heading)
                             .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(muted),
                     )
                     .children(count_text.map(|text| Label::new(text).text_xs().text_color(muted))),

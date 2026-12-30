@@ -1,0 +1,11 @@
+Satoshi
+By Indian Type Foundry, distributed via Fontshare.
+
+License: ITF Free Font License
+https://www.fontshare.com/licenses/itf-ffl
+https://www.fontshare.com/fonts/satoshi
+
+The bundled Satoshi files are unmodified copies of the official Fontshare
+downloads. The ITF Free Font License permits personal and commercial use,
+including embedding the fonts in desktop applications. It does not permit
+modifying or redistributing the font files on their own.

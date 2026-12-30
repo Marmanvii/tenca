@@ -81,7 +81,7 @@ impl Tenca {
                         .child(
                             Label::new(tr!("Meeting audio"))
                                 .text_sm()
-                                .font_weight(FontWeight::MEDIUM),
+                                .font_weight(FontWeight::SEMIBOLD),
                         )
                         .child(
                             Label::new(tr!("WAV, 16 kHz, {time}", time = clock(duration)))

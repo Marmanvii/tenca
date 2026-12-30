@@ -74,7 +74,6 @@ pub(crate) fn sidebar_library_row(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
     let accent = cx.theme().accent;
-    let accent_foreground = cx.theme().accent_foreground;
     let foreground = cx.theme().foreground;
     let muted = cx.theme().muted_foreground;
     let title = title_of(entry);
@@ -106,13 +105,13 @@ pub(crate) fn sidebar_library_row(
                     } else {
                         FontWeight::MEDIUM
                     })
-                    .text_color(if active { accent_foreground } else { foreground })
+                    .text_color(foreground)
                     .truncate(),
             )
             .child(
                 Label::new(date)
                     .text_xs()
-                    .text_color(if active { accent_foreground } else { muted })
+                    .text_color(muted)
                     .truncate(),
             ),
     )
@@ -174,7 +173,7 @@ pub(crate) fn line_row(
             Label::new(who)
                 .selectable(true)
                 .text_xs()
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(FontWeight::SEMIBOLD)
                 .text_color(cx.theme().muted_foreground),
         ),
     )
