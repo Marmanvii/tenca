@@ -7,7 +7,8 @@ use tenca::tr;
 impl Tenca {
     pub(crate) fn live_chat_dock(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let configured = summarize::configured(&self.config.summary);
-        let has_lines = !self.transcript.read(cx).lines().is_empty();
+        let line_count = self.transcript.read(cx).lines().len();
+        let has_lines = line_count > 0;
         let busy = self.live_chat_pending.is_some();
         let input_text = self.live_chat_input.read(cx).value().trim().to_string();
         let can_send = configured && has_lines && !busy && !input_text.is_empty();
@@ -19,7 +20,7 @@ impl Tenca {
         let pending = self.live_chat_pending.clone();
         let error = self.live_chat_error.clone();
 
-        let header = div()
+        let mut header = div()
             .h_flex()
             .items_center()
             .gap_2()
@@ -29,13 +30,20 @@ impl Tenca {
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(muted),
-            )
-            .child(
-                Label::new(tr!("Transcript so far"))
+            );
+        if line_count > 0 {
+            let scope = if line_count == 1 {
+                tr!("{count} line", count = line_count)
+            } else {
+                tr!("{count} lines", count = line_count)
+            };
+            header = header.child(
+                Label::new(scope)
                     .text_xs()
                     .font_family(mono)
                     .text_color(muted),
             );
+        }
 
         let mut rows: Vec<AnyElement> = Vec::new();
         if !configured {

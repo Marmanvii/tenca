@@ -26,15 +26,6 @@ fn rec_dot(elapsed: f64, cx: &mut Context<Tenca>) -> impl IntoElement {
 
 pub(crate) fn listening_dots(elapsed: f64, animate: bool, cx: &mut App) -> Div {
     let color = cx.theme().primary;
-    listening_dots_colored(elapsed, animate, color, cx)
-}
-
-pub(crate) fn listening_dots_colored(
-    elapsed: f64,
-    animate: bool,
-    color: gpui::Hsla,
-    _cx: &mut App,
-) -> Div {
     let mut row = div().h_flex().items_center().gap(px(3.)).flex_shrink_0();
     for index in 0..LISTENING_DOT_COUNT {
         let opacity = if animate {
@@ -331,11 +322,6 @@ impl Tenca {
             cx.theme().accent
         };
         let strip_divider = strip_fg.opacity(0.14);
-        let listening_color = if dark {
-            cx.theme().primary
-        } else {
-            cx.theme().accent
-        };
 
         let sidebar_width = if self.config.ui.sidebar_collapsed {
             64.
@@ -442,33 +428,6 @@ impl Tenca {
             );
         if let Some(meters) = meters {
             status = status.child(meters);
-        }
-        if !stack_notes {
-            let live_status = if streaming {
-                div()
-                    .h_flex()
-                    .items_center()
-                    .gap_2()
-                    .flex_shrink_0()
-                    .child(listening_dots_colored(
-                        elapsed,
-                        !cx.reduce_motion(),
-                        listening_color,
-                        cx,
-                    ))
-                    .child(
-                        Label::new(tr!("Listening for speech…"))
-                            .text_xs()
-                            .text_color(strip_muted),
-                    )
-                    .into_any_element()
-            } else {
-                Label::new(tr!("Transcript after stop"))
-                    .text_xs()
-                    .text_color(strip_muted)
-                    .into_any_element()
-            };
-            status = status.child(live_status);
         }
 
         let silence_hint = self.mic_silent.then(|| {
