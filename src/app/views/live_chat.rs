@@ -164,7 +164,7 @@ impl Tenca {
 
         div()
             .v_flex()
-            .gap_2()
+            .gap_1()
             .w_full()
             .flex_shrink_0()
             .border_t_1()
