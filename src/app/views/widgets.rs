@@ -299,36 +299,3 @@ pub(crate) fn meter_bar(
     }
     bar
 }
-
-pub(crate) fn meter_column(
-    id: &'static str,
-    label: impl Into<SharedString>,
-    level: f32,
-    peak: f32,
-    cx: &mut App,
-) -> Div {
-    let label: SharedString = label.into();
-    let percent = meter_percent(level);
-    let muted = cx.theme().muted_foreground;
-    let mono = cx.theme().mono_font_family.clone();
-    div()
-        .v_flex()
-        .gap_1()
-        .flex_1()
-        .min_w_0()
-        .child(
-            div()
-                .h_flex()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .child(Label::new(label.clone()).text_xs().text_color(muted))
-                .child(
-                    Label::new(format!("{percent}%"))
-                        .text_xs()
-                        .font_family(mono)
-                        .text_color(muted),
-                ),
-        )
-        .child(meter_bar(id, label, level, peak, cx))
-}
