@@ -1,7 +1,7 @@
 //! Isolated live audio-level state and meter rendering.
 
 use crate::app::prelude::*;
-use crate::app::views::meter_column;
+use crate::app::views::{meter_curve, meter_percent};
 use tenca::tr;
 
 const ATTACK_TAU: f32 = 0.02;
@@ -131,27 +131,128 @@ pub(crate) fn meter_update_period(refresh: Option<Duration>) -> (Duration, Durat
 
 impl Render for AudioMeters {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let dark = Theme::global(cx).is_dark();
+        let muted = if dark {
+            cx.theme().muted_foreground
+        } else {
+            cx.theme().accent
+        };
+        let track = if dark {
+            cx.theme().background.opacity(0.35)
+        } else {
+            cx.theme().background.opacity(0.14)
+        };
+        let peak_color = if dark {
+            cx.theme().foreground.opacity(0.55)
+        } else {
+            cx.theme().background.opacity(0.55)
+        };
+        let mic = if dark {
+            cx.theme().primary
+        } else {
+            cx.theme().accent
+        };
+        let system = cx.theme().warning;
         div()
             .h_flex()
             .items_start()
             .gap_5()
             .flex_1()
             .min_w_0()
-            .child(meter_column(
+            .child(dark_meter_column(
                 "live-mic-level",
                 tr!("Microphone"),
                 self.mic,
                 self.mic_peak,
+                muted,
+                track,
+                mic,
+                peak_color,
                 cx,
             ))
-            .child(meter_column(
+            .child(dark_meter_column(
                 "live-system-level",
                 tr!("System audio"),
                 self.system,
                 self.system_peak,
+                muted,
+                track,
+                system,
+                peak_color,
                 cx,
             ))
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn dark_meter_column(
+    id: &'static str,
+    label: impl Into<SharedString>,
+    level: f32,
+    peak: f32,
+    muted: gpui::Hsla,
+    track: gpui::Hsla,
+    fill: gpui::Hsla,
+    peak_color: gpui::Hsla,
+    cx: &mut App,
+) -> Div {
+    let label: SharedString = label.into();
+    let level_curve = meter_curve(level);
+    let peak_curve = meter_curve(peak);
+    let percent = meter_percent(level);
+    let mono = cx.theme().mono_font_family.clone();
+    let mut bar = div()
+        .id(format!("{id}-track"))
+        .relative()
+        .w_full()
+        .h(px(6.))
+        .rounded_full()
+        .bg(track)
+        .overflow_hidden()
+        .role(gpui::Role::ProgressIndicator)
+        .aria_label(tr!("{label} level", label = label))
+        .aria_value(format!("{percent}%"))
+        .child(
+            div()
+                .absolute()
+                .left(px(0.))
+                .top(px(0.))
+                .bottom(px(0.))
+                .w(relative(level_curve))
+                .rounded_full()
+                .bg(fill),
+        );
+    if peak_curve > level_curve + 0.02 {
+        bar = bar.child(
+            div()
+                .absolute()
+                .left(relative((peak_curve * 0.985).clamp(0.0, 0.985)))
+                .top(px(0.))
+                .bottom(px(0.))
+                .w(px(2.))
+                .bg(peak_color),
+        );
+    }
+    div()
+        .v_flex()
+        .gap_1()
+        .flex_1()
+        .min_w_0()
+        .child(
+            div()
+                .h_flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(Label::new(label.clone()).text_xs().text_color(muted))
+                .child(
+                    Label::new(format!("{percent}%"))
+                        .text_xs()
+                        .font_family(mono)
+                        .text_color(muted),
+                ),
+        )
+        .child(bar)
 }
 
 #[cfg(test)]

@@ -103,6 +103,34 @@ impl LiveTranscript {
         }
     }
 
+    pub(crate) fn scroll_to_time(&mut self, at: f64, cx: &mut Context<Self>) {
+        if self.lines.is_empty() {
+            return;
+        }
+        let target_second = at.max(0.0) as u64;
+        let index = self
+            .lines
+            .iter()
+            .position(|line| line.at.max(0.0) as u64 == target_second)
+            .or_else(|| {
+                self.lines
+                    .iter()
+                    .enumerate()
+                    .min_by(|(_, left), (_, right)| {
+                        (left.at - at)
+                            .abs()
+                            .partial_cmp(&(right.at - at).abs())
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    })
+                    .map(|(index, _)| index)
+            })
+            .unwrap_or(0);
+        self.scroll.scroll_to_item(index, ScrollStrategy::Center);
+        self.auto_scroll = false;
+        self.needs_scroll = false;
+        cx.notify();
+    }
+
     pub(crate) fn push(&mut self, line: Line, cx: &mut Context<Self>) {
         self.auto_scroll = self.scroll.max_offset().y + self.scroll.offset().y <= px(24.);
         let now = std::time::Instant::now();
@@ -168,7 +196,6 @@ impl Render for LiveTranscript {
         }
         let muted = cx.theme().muted_foreground;
         let border = cx.theme().border;
-        let sample_surface = cx.theme().popover;
         let reduce_motion = cx.reduce_motion();
 
         let rows = v_virtual_list(
@@ -254,6 +281,9 @@ impl Render for LiveTranscript {
             .gap_3()
             .w_full()
             .h(px(PANE_HEADER_HEIGHT))
+            .px(px(16.))
+            .border_b_1()
+            .border_color(border)
             .child(section_label(tr!("Transcript")))
             .child(count_badge)
             .children(batch_badge)
@@ -310,10 +340,6 @@ impl Render for LiveTranscript {
             .flex_1()
             .min_h_0()
             .w_full()
-            .rounded_lg()
-            .border_1()
-            .border_color(border)
-            .bg(sample_surface)
             .overflow_hidden()
             .child(body.vertical_scrollbar(&self.scroll));
 

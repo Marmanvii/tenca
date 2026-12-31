@@ -370,3 +370,200 @@ impl Tenca {
         cx.notify();
     }
 }
+
+impl Tenca {
+    fn live_chat_meeting(&self, cx: &mut Context<Self>) -> Meeting {
+        let lines = self
+            .transcript
+            .read(cx)
+            .lines()
+            .iter()
+            .map(|line| meeting::Line {
+                at: line.at,
+                channel: line.channel,
+                speaker: line.speaker,
+                text: line.text.clone(),
+            })
+            .collect();
+        let title = self
+            .session
+            .as_ref()
+            .map(|session| session.display_title())
+            .unwrap_or_default();
+        Meeting {
+            title,
+            lines,
+            notes: self.notes.clone(),
+            ..Default::default()
+        }
+    }
+
+    pub(crate) fn reset_live_chat(&mut self) {
+        self.live_chat.clear();
+        self.live_chat_pending = None;
+        self.live_chat_error = None;
+        self.live_chat_clear_pending = true;
+    }
+
+    pub(crate) fn send_live_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.live_chat_pending.is_some()
+            || self.config.transcription_mode != TranscriptionMode::Streaming
+            || !summarize::configured(&self.config.summary)
+            || self.session.is_none()
+        {
+            return;
+        }
+        let question = self.live_chat_input.read(cx).value().trim().to_string();
+        if question.is_empty() {
+            return;
+        }
+        let meeting = self.live_chat_meeting(cx);
+        if meeting.lines.is_empty() {
+            return;
+        }
+        self.live_chat_input
+            .update(cx, |state, cx| state.set_value("", window, cx));
+        self.begin_live_chat_request(meeting, question, cx);
+    }
+
+    fn begin_live_chat_request(
+        &mut self,
+        meeting: Meeting,
+        question: String,
+        cx: &mut Context<Self>,
+    ) {
+        let history = self.live_chat.trimmed_history().to_vec();
+        let settings = self.config.summary.clone();
+        self.live_chat_error = None;
+        self.live_chat_request_seq = self.live_chat_request_seq.wrapping_add(1);
+        let request_id = self.live_chat_request_seq;
+        self.live_chat_pending = Some(LiveChatPending {
+            id: request_id,
+            question: question.clone(),
+            answer: String::new(),
+        });
+        self.live_chat_scroll.scroll_to_bottom();
+        cx.notify();
+
+        let request_question = question;
+        let thread_question = request_question.clone();
+        let (tx, rx) = std::sync::mpsc::channel::<ChatStreamEvent>();
+        std::thread::spawn(move || {
+            let delta_tx = tx.clone();
+            let result = chat_core::ask_stream(
+                &settings,
+                &meeting,
+                &history,
+                &thread_question,
+                move |delta| {
+                    let _ = delta_tx.send(ChatStreamEvent::Delta(delta.to_string()));
+                },
+            )
+            .map_err(ChatFailureKind::Llm);
+            let _ = tx.send(ChatStreamEvent::Done(result));
+        });
+        cx.spawn(move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let mut cx = cx.clone();
+            async move {
+                loop {
+                    let mut chunk = String::new();
+                    let mut done: Option<Result<String, ChatFailureKind>> = None;
+                    loop {
+                        match rx.try_recv() {
+                            Ok(ChatStreamEvent::Delta(delta)) => chunk.push_str(&delta),
+                            Ok(ChatStreamEvent::Done(result)) => {
+                                done = Some(result);
+                                break;
+                            }
+                            Err(TryRecvError::Empty) => break,
+                            Err(TryRecvError::Disconnected) => {
+                                done = Some(Err(ChatFailureKind::Message(tr!(
+                                    "The chat response stopped unexpectedly. Try again."
+                                ))));
+                                break;
+                            }
+                        }
+                    }
+                    let finished = done.is_some();
+                    if !chunk.is_empty() || finished {
+                        let update_question = request_question.clone();
+                        let update_chunk = chunk;
+                        let update_done = done;
+                        this.update(&mut cx, |this, cx| {
+                            let matches = this
+                                .live_chat_pending
+                                .as_ref()
+                                .is_some_and(|pending| pending.id == request_id);
+                            if !matches {
+                                return;
+                            }
+                            if !update_chunk.is_empty() {
+                                if let Some(pending) = this.live_chat_pending.as_mut() {
+                                    pending.answer.push_str(&update_chunk);
+                                }
+                                this.live_chat_scroll.scroll_to_bottom();
+                            }
+                            if let Some(result) = update_done {
+                                this.live_chat_pending = None;
+                                this.finish_live_chat_request(update_question, result, cx);
+                            }
+                            cx.notify();
+                        })
+                        .ok();
+                    }
+                    if finished {
+                        break;
+                    }
+                    cx.background_executor()
+                        .timer(Duration::from_millis(30))
+                        .await;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn finish_live_chat_request(
+        &mut self,
+        question: String,
+        result: Result<String, ChatFailureKind>,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(answer) => {
+                self.live_chat.push_pair(&question, &answer);
+                self.live_chat_scroll.scroll_to_bottom();
+            }
+            Err(kind) => {
+                self.live_chat_error = Some(LiveChatFailure { question, kind });
+            }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn retry_live_chat(&mut self, cx: &mut Context<Self>) {
+        if self.live_chat_pending.is_some()
+            || self.config.transcription_mode != TranscriptionMode::Streaming
+            || !summarize::configured(&self.config.summary)
+            || self.session.is_none()
+        {
+            return;
+        }
+        let Some(failure) = self.live_chat_error.take() else {
+            return;
+        };
+        let meeting = self.live_chat_meeting(cx);
+        if meeting.lines.is_empty() {
+            self.live_chat_error = Some(failure);
+            return;
+        }
+        self.begin_live_chat_request(meeting, failure.question, cx);
+    }
+
+    pub(crate) fn live_seek_to_time(&mut self, at: f64, cx: &mut Context<Self>) {
+        self.transcript.update(cx, |transcript, cx| {
+            transcript.scroll_to_time(at, cx);
+        });
+        cx.notify();
+    }
+}
