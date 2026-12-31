@@ -127,6 +127,7 @@ impl Tenca {
             .accessibility_id("live-chat-send")
             .primary()
             .compact()
+            .h(px(36.))
             .icon(IconName::Send)
             .label(tr!("Send"))
             .disabled(!can_send)
@@ -138,6 +139,9 @@ impl Tenca {
             .w_full()
             .child(
                 div()
+                    .h(px(36.))
+                    .flex()
+                    .items_center()
                     .flex_1()
                     .min_w_0()
                     .rounded(px(8.))
@@ -145,7 +149,6 @@ impl Tenca {
                     .border_color(border)
                     .bg(cx.theme().background)
                     .px_2()
-                    .py_1()
                     .child(
                         Textarea::new(&self.live_chat_input)
                             .accessibility_id("live-chat-input")
@@ -153,6 +156,7 @@ impl Tenca {
                             .appearance(false)
                             .bordered(false)
                             .disabled(input_disabled)
+                            .h(px(34.))
                             .w_full(),
                     ),
             )
