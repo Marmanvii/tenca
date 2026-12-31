@@ -293,6 +293,7 @@ impl Tenca {
             live_chat_pending: None,
             live_chat_error: None,
             live_chat_clear_pending: false,
+            live_chat_request_seq: 0,
             focus_handle: cx.focus_handle(),
             speaker: SpeakerFilter::All,
             confirm_delete: false,

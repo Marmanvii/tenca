@@ -107,17 +107,23 @@ impl LiveTranscript {
         if self.lines.is_empty() {
             return;
         }
+        let target_second = at.max(0.0) as u64;
         let index = self
             .lines
             .iter()
-            .enumerate()
-            .min_by(|(_, left), (_, right)| {
-                (left.at - at)
-                    .abs()
-                    .partial_cmp(&(right.at - at).abs())
-                    .unwrap_or(std::cmp::Ordering::Equal)
+            .position(|line| line.at.max(0.0) as u64 == target_second)
+            .or_else(|| {
+                self.lines
+                    .iter()
+                    .enumerate()
+                    .min_by(|(_, left), (_, right)| {
+                        (left.at - at)
+                            .abs()
+                            .partial_cmp(&(right.at - at).abs())
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    })
+                    .map(|(index, _)| index)
             })
-            .map(|(index, _)| index)
             .unwrap_or(0);
         self.scroll.scroll_to_item(index, ScrollStrategy::Center);
         self.auto_scroll = false;

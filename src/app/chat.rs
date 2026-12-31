@@ -435,7 +435,10 @@ impl Tenca {
         let history = self.live_chat.trimmed_history().to_vec();
         let settings = self.config.summary.clone();
         self.live_chat_error = None;
+        self.live_chat_request_seq = self.live_chat_request_seq.wrapping_add(1);
+        let request_id = self.live_chat_request_seq;
         self.live_chat_pending = Some(LiveChatPending {
+            id: request_id,
             question: question.clone(),
             answer: String::new(),
         });
@@ -490,7 +493,7 @@ impl Tenca {
                             let matches = this
                                 .live_chat_pending
                                 .as_ref()
-                                .is_some_and(|pending| pending.question == update_question);
+                                .is_some_and(|pending| pending.id == request_id);
                             if !matches {
                                 return;
                             }

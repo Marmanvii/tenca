@@ -402,6 +402,7 @@ pub(crate) struct ChatFailure {
 
 #[derive(Clone)]
 pub(crate) struct LiveChatPending {
+    pub(crate) id: u64,
     pub(crate) question: String,
     pub(crate) answer: String,
 }
@@ -549,6 +550,7 @@ pub(crate) struct Tenca {
     live_chat_pending: Option<LiveChatPending>,
     live_chat_error: Option<LiveChatFailure>,
     live_chat_clear_pending: bool,
+    live_chat_request_seq: u64,
     focus_handle: FocusHandle,
     speaker: SpeakerFilter,
     confirm_delete: bool,

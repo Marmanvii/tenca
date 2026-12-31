@@ -334,7 +334,7 @@ impl Tenca {
             .py_2()
             .child(
                 div()
-                    .h(px(36.))
+                    .min_h(px(36.))
                     .flex()
                     .items_center()
                     .flex_1()
@@ -351,7 +351,6 @@ impl Tenca {
                             .appearance(false)
                             .bordered(false)
                             .disabled(input_disabled)
-                            .h(px(34.))
                             .w_full(),
                     ),
             )
