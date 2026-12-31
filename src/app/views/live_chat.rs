@@ -14,6 +14,7 @@ impl Tenca {
         let can_send = configured && has_lines && !busy && !input_text.is_empty();
         let input_disabled = !configured || !has_lines;
         let muted = cx.theme().muted_foreground;
+        let primary = cx.theme().primary;
         let border = cx.theme().border;
         let mono = cx.theme().mono_font_family.clone();
         let thread = self.live_chat.clone();
@@ -26,10 +27,14 @@ impl Tenca {
             .gap_2()
             .w_full()
             .child(
+                Icon::new(IconName::Sparkles)
+                    .size(px(14.))
+                    .text_color(primary),
+            )
+            .child(
                 Label::new(tr!("Ask the transcript"))
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(muted),
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD),
             );
         if line_count > 0 {
             let scope = if line_count == 1 {
