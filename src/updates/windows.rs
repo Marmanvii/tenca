@@ -51,7 +51,7 @@ pub(super) fn apply_windows_archive_to(
         let script = windows_update_script(&payload, install, exe, &work, wait_pid, relaunch, &log);
         std::fs::write(&script_path, format!("\u{feff}{script}"))
             .context("could not write update script")?;
-        Command::new("powershell.exe")
+        crate::platform::hidden_command("powershell.exe")
             .args([
                 "-NoProfile",
                 "-NonInteractive",
@@ -79,7 +79,7 @@ pub(super) fn apply_windows_archive_to(
 pub(super) fn stage_windows_payload(archive: &Path, work: &Path) -> Result<PathBuf> {
     let extract = work.join("extract");
     std::fs::create_dir_all(work).context("could not create update directory")?;
-    let output = Command::new("powershell.exe")
+    let output = crate::platform::hidden_command("powershell.exe")
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -168,6 +168,10 @@ try {{
             foreach ($item in Get-ChildItem -LiteralPath $payload -File -Force) {{
                 Copy-Item -LiteralPath $item.FullName -Destination $target -Force
             }}
+            try {{
+                Add-Type -Namespace TencaShell -Name Native -MemberDefinition '[DllImport("shell32.dll")] public static extern void SHChangeNotify(int wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);'
+                [TencaShell.Native]::SHChangeNotify(0x08000000, 0x0000, [IntPtr]::Zero, [IntPtr]::Zero)
+            }} catch {{}}
             break
         }} catch {{
             if ((Get-Date) -ge $deadline) {{ throw }}

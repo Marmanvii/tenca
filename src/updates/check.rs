@@ -134,7 +134,7 @@ pub(super) fn expected_checksum(sums: &str, asset_name: &str) -> Result<String> 
 pub(super) fn sha256_file(path: &Path) -> Result<String> {
     #[cfg(target_os = "windows")]
     {
-        let output = Command::new("certutil")
+        let output = crate::platform::hidden_command("certutil")
             .args(["-hashfile"])
             .arg(path)
             .arg("SHA256")
