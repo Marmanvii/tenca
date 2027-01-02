@@ -47,7 +47,7 @@ pub fn download(release: &Release) -> Result<PathBuf> {
 }
 
 pub(super) fn curl(url: &str) -> Result<Vec<u8>> {
-    let out = Command::new("curl")
+    let out = crate::platform::hidden_command("curl")
         .args([
             "-fsSL",
             "--max-time",

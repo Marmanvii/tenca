@@ -156,7 +156,7 @@ pub fn spawn_removal(paths: &[PathBuf]) -> std::io::Result<()> {
         let uninstaller = installed_uninstaller();
         let script = windows_removal_script(paths, uninstaller.as_deref());
         // cmd parses quotes itself; raw_arg keeps the script as one command line.
-        std::process::Command::new("cmd")
+        crate::platform::hidden_command("cmd")
             .raw_arg(format!("/C {script}"))
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())

@@ -110,13 +110,24 @@ pub fn documents_dir() -> PathBuf {
     home().join("Documents/Tenca")
 }
 
+/// Build a command that does not flash a console window on Windows.
+pub(crate) fn hidden_command(program: &str) -> Command {
+    let mut command = Command::new(program);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    command
+}
+
 /// Opens a file, folder or URL with the desktop's default handler.
 pub fn open(path: impl AsRef<std::ffi::OsStr>) {
     let target = path.as_ref();
     #[cfg(target_os = "macos")]
     let _ = Command::new("open").arg(target).spawn();
     #[cfg(target_os = "windows")]
-    let _ = Command::new("cmd")
+    let _ = hidden_command("cmd")
         .args(["/C", "start", ""])
         .arg(target)
         .spawn();
@@ -181,7 +192,7 @@ pub fn notify(title: &str, body: &str) {
         let script = format!(
             "Add-Type -AssemblyName System.Windows.Forms;              Add-Type -AssemblyName System.Drawing;              $notify = New-Object System.Windows.Forms.NotifyIcon;              $notify.Icon = [System.Drawing.SystemIcons]::Information;              $notify.BalloonTipTitle = '{title}';              $notify.BalloonTipText = '{body}';              $notify.Visible = $true;              $notify.ShowBalloonTip(10000);              Start-Sleep -Seconds 11;              $notify.Dispose();"
         );
-        let _ = Command::new("powershell")
+        let _ = hidden_command("powershell")
             .args([
                 "-NoProfile",
                 "-NonInteractive",
@@ -367,7 +378,7 @@ pub fn copy(text: &str) -> bool {
     ];
 
     for (program, args) in candidates {
-        let mut command = Command::new(program);
+        let mut command = hidden_command(program);
         command
             .args(*args)
             .stdin(Stdio::piped())
