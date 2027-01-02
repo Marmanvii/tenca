@@ -24,6 +24,7 @@ UninstallDisplayName=Tenca
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
+ChangesAssociations=yes
 ShowLanguageDialog=no
 CloseApplications=yes
 RestartApplications=no
