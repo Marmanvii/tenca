@@ -332,8 +332,6 @@ impl Tenca {
     }
 
     pub(crate) fn uninstall_card(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        let support_size = uninstall::human_size(uninstall::dir_size(&uninstall::support_dir()));
-        let meetings_size = uninstall::human_size(uninstall::dir_size(&uninstall::documents_dir()));
         let brew = uninstall::installed_by_brew();
         let mut panel = div()
             .v_flex()
@@ -389,6 +387,9 @@ impl Tenca {
             );
         }
         if self.confirm_uninstall {
+            let support_size = uninstall::human_size(uninstall::dir_size(&uninstall::support_dir()));
+            let meetings_size =
+                uninstall::human_size(uninstall::dir_size(&uninstall::documents_dir()));
             panel = panel
                 .child(divider(cx))
                 .child(
